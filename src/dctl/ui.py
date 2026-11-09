@@ -1574,7 +1574,7 @@ class WS:
             self.sock.sendall(h + data)
 
 
-def terminal(handler, server, container=None):
+def terminal(handler, server, container=None, remote_cmd=None, answer=None):
     req = handler.headers
     key = req.get("Sec-WebSocket-Key", "")
     acc = base64.b64encode(hashlib.sha1((key + WS_GUID).encode()).digest()).decode()
@@ -1591,11 +1591,14 @@ def terminal(handler, server, container=None):
         if container:   # interactive shell inside a container (sudo asks its password in the terminal if needed)
             dk = "docker" if INFO.get(server, {}).get("docker", True) else "sudo docker"
             remote = [f"{dk} exec -it {q(container)} sh -c " + q("command -v bash >/dev/null && exec bash || exec sh")]
+        if remote_cmd:
+            remote = [remote_cmd]
         try:
             os.execvp("ssh", cmd + ["-tt"] + target(server) + remote)
         finally:
             os._exit(127)
     alive = True
+    ans = {"want": answer, "buf": b"", "until": time.time() + 120}   # answer one prompt (the mysql password) once
 
     def pump():                                          # pty -> browser
         nonlocal alive
@@ -1610,6 +1613,13 @@ def terminal(handler, server, container=None):
                     if not b:
                         break
                     ws.send(b)
+                    if ans["want"]:
+                        ans["buf"] = (ans["buf"] + b)[-256:]
+                        if ans["want"][0] in ans["buf"]:
+                            os.write(fd, ans["want"][1] + b"\r")
+                            ans["want"] = None
+                        elif time.time() > ans["until"]:
+                            ans["want"] = None
         except Exception:
             pass
         alive = False
@@ -2284,6 +2294,24 @@ def r_db_login(d):
     return {}
 
 
+def db_shell_cmd(s, inst, dbn=""):
+    """Interactive mysql client for the web terminal, with the same login as the Databases dialog.
+    A saved password is typed into mysql's own "Enter password:" prompt (never on a command line or in the env of ssh)."""
+    s, inst = _db_inst({"server": s, "inst": inst})
+    c = DB_CREDS.get((s, inst))
+    db = (" " + q(_db_name(dbn))) if dbn else ""
+    pw = (c or {}).get("pw") or ""
+    inner = (f"X=; P=; U={q((c or {}).get('user', ''))}; H={q((c or {}).get('host', ''))}; PT={q((c or {}).get('port', ''))}; "
+             + ("" if c or inst == "host" else DB_AUTO) + DB_CLIENT
+             + 'exec $X "$M" "$@"' + (" -p" if pw else "") + db)
+    if inst == "host":
+        cmd = "sh -c " + q(inner.replace("X=; ", "X=sudo; ", 1) if c and c.get("sudo") else inner)
+    else:   # sudo asks its own password in the terminal when docker needs root
+        dk = "docker" if INFO.get(s, {}).get("docker", True) else "sudo docker"
+        cmd = f"{dk} exec -it {q(inst[2:])} sh -c {q(inner)}"
+    return cmd, ((b"Enter password:", pw.encode()) if pw else None)
+
+
 def _db_fname(label, db):
     safe = lambda x: re.sub(r"[^A-Za-z0-9_.-]+", "_", x).strip("._") or "db"
     return f"{safe(db) if db else 'all-databases'}-{safe(label)}-{time.strftime('%Y%m%d-%H%M%S')}.sql.gz"
@@ -2494,6 +2522,12 @@ class H(BaseHTTPRequestHandler):
             server = qs.get("server", [""])[0]
             if server not in servers():
                 return self._send(404, "unknown server", "text/plain")
+            if qs.get("db"):
+                try:
+                    cmd, ans = db_shell_cmd(server, qs["db"][0], qs.get("dbn", [""])[0])
+                except RemoteError as e:
+                    return self._send(400, str(e), "text/plain")
+                return terminal(self, server, None, cmd, ans)
             ctr = qs.get("container", [""])[0] or None
             if ctr and (server, ctr) not in CONTAINERS:
                 return self._send(404, "unknown container", "text/plain")
@@ -3878,11 +3912,11 @@ function dbRender(){const el=$('#dbbody');if(!el||!DB.data)return;const d=DB.dat
       <b>${esc(i.label)}</b><span class="tag mut">${i.kind==='host'?'on the server':'container'}</span>
       <span class="dim small mono" title="${esc(i.image)}">${esc(i.version?(/mariadb/i.test(i.version)?'MariaDB ':'MySQL ')+i.version.replace(/-.*$/,''):i.image)}${i.user?' · '+esc(i.user):''}</span>
       <span class="grow"></span>
-      ${i.ok?`<button class="btn sm" data-da="expall" title="All databases in one file">${ic('download',13)} Export all</button><button class="btn sm" data-da="imp">${ic('upload',13)} Import…</button>`:''}
+      ${i.ok?`<button class="btn sm" data-da="shell" title="Open the mysql command line in the terminal">${ic('term',13)} SQL shell</button><button class="btn sm" data-da="expall" title="All databases in one file">${ic('download',13)} Export all</button><button class="btn sm" data-da="imp">${ic('upload',13)} Import…</button>`:''}
       <button class="btn sm ghost" data-da="login" title="Use a different MySQL user">${ic('lock',13)} ${i.login?'Login: '+esc(i.login.sudo&&!i.login.user?'sudo':i.login.user||'default'):'Log in…'}</button></div>
      ${i.ok?`<div class="fblist" style="margin-top:8px;max-height:34vh">${dbs.map(x=>`<div class="dbrow" data-db="${esc(x.name)}"><span class="mono" title="${esc(x.name)}">${ic('disk',13)} ${esc(x.name)}${x.system?' <span class="tag mut">system</span>':''}</span>
         <span class="dim small">${fmtB(x.size)}</span><span class="dim small">${x.tables} table${x.tables===1?'':'s'}</span>
-        <span class="dbacts"><button class="btn sm primary" data-da="exp">${ic('download',13)} Export</button><button class="btn sm" data-da="imp">${ic('upload',13)} Import…</button></span></div>`).join('')
+        <span class="dbacts"><button class="btn sm ghost" data-da="shell" title="mysql command line with this database selected">${ic('term',13)}</button><button class="btn sm primary" data-da="exp">${ic('download',13)} Export</button><button class="btn sm" data-da="imp">${ic('upload',13)} Import…</button></span></div>`).join('')
         ||'<div class="mut small" style="padding:12px">No databases yet. Use Import… to create one from a file.</div>'}</div>
         ${hid||DB.sys?`<label class="small dim" style="display:flex;gap:6px;align-items:center;margin-top:6px;cursor:pointer"><input type="checkbox" data-da="sys" ${DB.sys?'checked':''}> show system databases (${i.dbs.filter(x=>x.system).length})</label>`:''}`
       :`<div class="note ${i.need_login?'warn':'bad'}" style="margin-top:8px">${i.need_login?'Could not log in automatically. ':''}<span class="mono small" style="white-space:pre-wrap">${esc(i.error)}</span>
@@ -3892,6 +3926,7 @@ function dbClick(e){const b=e.target.closest('[data-da]');if(!b)return;const a=b
   if(a==='sys'){DB.sys=b.checked;dbRender();return}
   const box=b.closest('[data-inst]'),inst=b.dataset.inst||(box&&box.dataset.inst),row=b.closest('[data-db]'),fr=b.closest('[data-file]');
   if(a==='login')return dbLoginForm(inst);
+  if(a==='shell'){const i=dbInst(inst);closeModal();openTerm(DB.server,{db:inst,dbn:row?row.dataset.db:'',dbl:i?i.label:'mysql'});return}
   if(a==='exp'||a==='expall')return dbExport(inst,a==='exp'?row.dataset.db:'');
   if(a==='imp')return dbImportForm(fr?null:inst,row?row.dataset.db:null,fr?{file:fr.dataset.file}:{});
   if(a==='dl'){const x=document.createElement('a');x.href=dlUrl(DB.server,$('#dbdir').textContent+'/'+fr.dataset.file);x.download=fr.dataset.file;document.body.appendChild(x);x.click();x.remove();return}
@@ -4099,12 +4134,12 @@ async function openTerm(server,opts){opts=opts||{};
     theme:{background:'#05060a',foreground:'#d7dbea',cursor:'#9d8bff',selectionBackground:'rgba(124,92,255,.35)',black:'#1b1e2b',brightBlack:'#5c6378',
       red:'#ff5c7a',green:'#22e3a1',yellow:'#ffc94d',blue:'#7aa2ff',magenta:'#c49bff',cyan:'#22d3ee',white:'#d7dbea'}});
   const fit=new FitAddon.FitAddon();term.loadAddon(fit);term.open(el);
-  const tab={id,server,container:opts.container||'',el,term,fit,ws:null,state:'connecting',sg:{pending:true,y:null,x:0,suf:''}};T.tabs.push(tab);
+  const tab={id,server,container:opts.container||'',db:opts.db||'',dbn:opts.dbn||'',dbl:opts.dbl||'',el,term,fit,ws:null,state:'connecting',sg:{pending:true,y:null,x:0,suf:''}};T.tabs.push(tab);
   tab.sg.el=document.createElement('div');tab.sg.el.className='tsg';el.appendChild(tab.sg.el);
   showTermPanel();activateTerm(id);connectTerm(tab);
-  term.onData(d=>{sgKey(tab,d);if(tab.ws&&tab.ws.readyState===1)tab.ws.send('\x00'+d)});
-  term.onRender(()=>sgSoon(tab));term.onScroll(()=>sgSoon(tab));
-  if(!tab.container)histRemote(server);
+  term.onData(d=>{if(!tab.db)sgKey(tab,d);if(tab.ws&&tab.ws.readyState===1)tab.ws.send('\x00'+d)});   // no shell-history suggestions inside mysql
+  if(!tab.db){term.onRender(()=>sgSoon(tab));term.onScroll(()=>sgSoon(tab))}
+  if(!tab.container&&!tab.db)histRemote(server);
   term.attachCustomKeyEventHandler(e=>{
     if(e.type==='keydown'&&!e.altKey&&!e.metaKey&&!e.shiftKey&&tab.sg.suf&&((!e.ctrlKey&&(e.key==='ArrowRight'||e.key==='End'))||(e.ctrlKey&&e.key==='ArrowRight'))){
       if(sgAccept(tab,e.ctrlKey)){e.preventDefault();return false}}
@@ -4118,8 +4153,8 @@ async function openTerm(server,opts){opts=opts||{};
   term.onResize(({cols,rows})=>{if(tab.ws&&tab.ws.readyState===1)tab.ws.send('\x01'+JSON.stringify({c:cols,r:rows}))});
 }
 function connectTerm(tab){
-  tab.term.write(`\x1b[2mConnecting to ${tab.server}${tab.container?' › container '+tab.container:''}…\x1b[0m\r\n`);tab.state='connecting';renderTermTabs();
-  const ws=new WebSocket(`ws://${location.host}/ws/term?server=${encodeURIComponent(tab.server)}${tab.container?'&container='+encodeURIComponent(tab.container):''}&t=${encodeURIComponent(TOKEN)}`);
+  tab.term.write(`\x1b[2mConnecting to ${tab.server}${tab.container?' › container '+tab.container:''}${tab.db?' › '+tab.dbl+(tab.dbn?' › '+tab.dbn:''):''}…\x1b[0m\r\n`);tab.state='connecting';renderTermTabs();
+  const ws=new WebSocket(`ws://${location.host}/ws/term?server=${encodeURIComponent(tab.server)}${tab.container?'&container='+encodeURIComponent(tab.container):''}${tab.db?'&db='+encodeURIComponent(tab.db)+'&dbn='+encodeURIComponent(tab.dbn):''}&t=${encodeURIComponent(TOKEN)}`);
   ws.binaryType='arraybuffer';tab.ws=ws;
   ws.onopen=()=>{tab.state='open';renderTermTabs();try{tab.fit.fit()}catch(_){}ws.send('\x01'+JSON.stringify({c:tab.term.cols,r:tab.term.rows}));if(T.cur===tab.id)tab.term.focus()};
   ws.onmessage=e=>tab.term.write(new Uint8Array(e.data));
@@ -4194,9 +4229,9 @@ async function termPaste(term){const txt=await clipRead();term.focus();
 function activateTerm(id){T.cur=id;T.tabs.forEach(t=>t.el.classList.toggle('on',t.id===id));renderTermTabs();
   const t=curTab();if(t)requestAnimationFrame(()=>{try{t.fit.fit()}catch(_){}t.term.focus()})}
 function renderTermTabs(){
-  $('#ttabs').innerHTML=T.tabs.map(t=>`<a class="ttab ${t.id===T.cur?'on':''}" data-tid="${t.id}"><i class="tdot ${t.state}"></i>${esc(t.server)}${t.container?` <span class="dim">›</span> ${esc(t.container)}`:''}<span class="tx" data-tclose="${t.id}" title="Close session">${ic('x',12)}</span></a>`).join('');
+  $('#ttabs').innerHTML=T.tabs.map(t=>`<a class="ttab ${t.id===T.cur?'on':''}" data-tid="${t.id}"><i class="tdot ${t.state}"></i>${esc(t.server)}${t.container?` <span class="dim">›</span> ${esc(t.container)}`:''}${t.db?` <span class="dim">›</span> ${ic('disk',12)} ${esc(t.dbn||t.dbl)}`:''}<span class="tx" data-tclose="${t.id}" title="Close session">${ic('x',12)}</span></a>`).join('');
   const n=T.tabs.length;$('#termbtn').classList.toggle('hidden',!n);$('#termbtn span').textContent=n>1?`Terminal · ${n}`:'Terminal';
-  const t=curTab();$('#trecon').classList.toggle('hidden',!t||t.state!=='closed')}
+  const t=curTab();$('#trecon').classList.toggle('hidden',!t||t.state!=='closed');$('#tsudo').classList.toggle('hidden',!!(t&&t.db))}
 function showTermPanel(){$('#termp').classList.remove('hidden');const t=curTab();if(t)requestAnimationFrame(()=>{try{t.fit.fit()}catch(_){}t.term.focus()})}
 function hideTermPanel(){$('#termp').classList.add('hidden')}
 function closeTerm(id){const t=T.tabs.find(x=>x.id===id);if(!t)return;const ws=t.ws;t.ws=null;try{ws&&ws.close()}catch(_){}t.term.dispose();t.el.remove();
@@ -4206,7 +4241,7 @@ $('#ttabs').onclick=async e=>{const c=e.target.closest('[data-tclose]');if(c){e.
     if(t&&t.state==='open'&&!await confirmBox(`Close the terminal session on <b>${esc(t.server)}</b>? Anything running in it is stopped.`,'Close session',true))return;return closeTerm(+c.dataset.tclose)}
   const a=e.target.closest('[data-tid]');if(a)activateTerm(+a.dataset.tid)};
 $('#tmin').onclick=hideTermPanel;$('#tfiles').onclick=()=>{const t=curTab();if(t){hideTermPanel();openFiles(t.server)}};$('#termbtn').onclick=showTermPanel;
-$('#tnew').onclick=()=>{const t=curTab();if(t)openTerm(t.server,{container:t.container})};
+$('#tnew').onclick=()=>{const t=curTab();if(t)openTerm(t.server,{container:t.container,db:t.db,dbn:t.dbn,dbl:t.dbl})};
 $('#trecon').onclick=()=>{const t=curTab();if(t){t.term.reset();connectTerm(t)}};
 $('#tsudo').onclick=()=>{const t=curTab();if(t&&t.ws&&t.ws.readyState===1){t.ws.send('\x00sudo -i\r');t.term.focus()}};
 $('#tsugg').checked=T.sugg;$('#tsugg').onchange=e=>{T.sugg=e.target.checked;try{localStorage.setItem('dctl.suggest',T.sugg?'1':'0')}catch(_){}
