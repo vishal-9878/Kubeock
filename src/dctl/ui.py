@@ -2602,6 +2602,14 @@ body{margin:0;background:var(--bg);color:var(--fg);font:13.5px/1.5 var(--sans);o
 .bg i:nth-child(1){width:520px;height:520px;background:#7c5cff;top:-160px;left:-120px}
 .bg i:nth-child(2){width:460px;height:460px;background:#00d4ff;top:20%;right:-160px;animation-delay:-7s;opacity:.22}
 .bg i:nth-child(3){width:420px;height:420px;background:#ff3d9a;bottom:-200px;left:30%;animation-delay:-14s;opacity:.14}
+/* interactive layer: particles drawn on the canvas, plus a glow and a brighter grid that follow the mouse */
+.bg canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.bg em,.bg b{position:absolute;inset:0;pointer-events:none;opacity:var(--mo,0);transition:opacity .6s}
+.bg em{background:radial-gradient(520px circle at var(--mx,-999px) var(--my,-999px),rgba(124,92,255,.2),rgba(0,212,255,.08) 45%,transparent 70%)}
+.bg b{background-image:linear-gradient(rgba(150,130,255,.24) 1px,transparent 1px),linear-gradient(90deg,rgba(150,130,255,.24) 1px,transparent 1px);background-size:44px 44px;
+  -webkit-mask-image:radial-gradient(240px circle at var(--mx,-999px) var(--my,-999px),#000,transparent 75%);mask-image:radial-gradient(240px circle at var(--mx,-999px) var(--my,-999px),#000,transparent 75%)}
+body.nofx .bg canvas,body.nofx .bg em,body.nofx .bg b{display:none}
+#topfx.on{color:#c9bcff;border-color:rgba(124,92,255,.45)}
 @keyframes float{0%,100%{transform:translate(0,0) scale(1)}33%{transform:translate(60px,40px) scale(1.08)}66%{transform:translate(-40px,30px) scale(.95)}}
 
 /* generic */
@@ -2994,12 +3002,13 @@ body.embed>.top,body.embed>.bg,body.embed #backhome,body.embed #topnewtab{displa
 @media (max-width:1000px){.crow{grid-template-columns:100px 1fr 120px}.crow .c-ports,.crow .c-up{display:none}.dgauges{grid-template-columns:repeat(2,1fr)}.kbtn{min-width:0}.kbtn span{display:none}}
 @media (max-width:640px){.crow{grid-template-columns:1fr}.crow .bars{display:none}.top{padding:10px 14px}#crumb{display:none}}
 </style></head><body>
-<div class="bg"><i></i><i></i><i></i></div>
+<div class="bg"><i></i><i></i><i></i><canvas id="fx"></canvas><em></em><b></b></div>
 <header class="top">
   <div class="brand" id="logo"><img src="/icon.png" alt="" class="logo-img"><span>dctl</span></div>
   <nav class="ptabs" id="ptabs"><a data-pg="docker"><span class="mi" data-i="box"></span>Docker</a><a data-pg="pm2"><span class="mi" data-i="bolt"></span>PM2</a></nav>
   <nav id="crumb"></nav>
   <span class="grow"></span>
+  <button class="icon-btn" id="topfx" title="Background effects on / off"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></button>
   <button class="btn ghost" id="toprun" title="Run a command on one or many servers"></button>
   <button class="btn ghost hidden" id="termbtn" title="Show open terminals"><i id="tbtnic"></i><span>Terminal</span></button>
   <button class="kbtn" id="openpal"><span id="kbtnic"></span><span>Search servers, containers, PM2, ports…</span><kbd>Ctrl K</kbd></button>
@@ -3173,6 +3182,76 @@ $('#logo').onclick=()=>{if(!EMBED&&WT.cur)return wtShow(null);goHome()};$('#back
 
 // ---------- server tabs: each tab is this same app in an iframe, opened on one server ----------
 const EMBED=new URLSearchParams(location.search).get('embed')==='1';
+// ---------- interactive background: drifting particles that the mouse pulls into an orbit; a click sends a ripple ----------
+// Runs only in the main window; server tabs (iframes) forward their mouse here. Pauses when hidden, slows down when idle.
+const FX=EMBED?null:(()=>{
+  const cv=$('#fx'),bg=document.querySelector('.bg'),cx=cv&&cv.getContext('2d');
+  const COLS=['124,92,255','79,139,255','0,212,255','0,212,255','255,61,154'];
+  const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let on=(()=>{try{return localStorage.getItem('dctl.fx')!=='0'}catch(_){return true}})();
+  let W=0,H=0,dpr=1,P=[],R=[],raf=0,last=0,idle=0,odd=false;
+  const m={x:-999,y:-999,tx:-999,ty:-999,in:false,t:0};
+  function size(){dpr=Math.min(devicePixelRatio||1,1.5);W=innerWidth;H=innerHeight;cv.width=W*dpr;cv.height=H*dpr;cx.setTransform(dpr,0,0,dpr,0,0);
+    const n=Math.max(40,Math.min(150,Math.round(W*H/12000)));
+    while(P.length<n){const a=Math.random()*6.283,v=.08+Math.random()*.22;
+      P.push({x:Math.random()*W,y:Math.random()*H,vx:0,vy:0,bx:Math.cos(a)*v,by:Math.sin(a)*v,r:.7+Math.random()*1.6,c:COLS[Math.random()*COLS.length|0],tw:Math.random()*6.283})}
+    P.length=n;if(!raf)draw(performance.now(),true)}
+  function step(dt){const RA=260,mx=m.x,my=m.y,near=m.in;
+    for(const p of P){
+      if(near){const dx=mx-p.x,dy=my-p.y,d=Math.hypot(dx,dy)||1;
+        if(d<RA){const f=(1-d/RA);
+          const pull=d<46?-.9:.55;                                  // pulled in, but kept off the cursor itself
+          p.vx+=(dx/d*pull - dy/d*.75)*f*.09*dt;p.vy+=(dy/d*pull + dx/d*.75)*f*.09*dt}}   // + a sideways push = a swirl
+      for(const r of R){const dx=p.x-r.x,dy=p.y-r.y,d=Math.hypot(dx,dy)||1,w=Math.abs(d-r.rad);
+        if(w<40){const f=(1-w/40)*r.a*.8*dt;p.vx+=dx/d*f;p.vy+=dy/d*f}}
+      p.vx*=Math.pow(.955,dt);p.vy*=Math.pow(.955,dt);
+      p.x+=(p.vx+p.bx)*dt;p.y+=(p.vy+p.by)*dt;p.tw+=.03*dt;
+      if(p.x<-20)p.x=W+20;else if(p.x>W+20)p.x=-20;if(p.y<-20)p.y=H+20;else if(p.y>H+20)p.y=-20}
+    for(const r of R){r.rad+=6*dt;r.a*=Math.pow(.955,dt)}R=R.filter(r=>r.a>.02)}
+  function render(){cx.clearRect(0,0,W,H);const L=118,L2=L*L,mx=m.x,my=m.y,near=m.in;
+    cx.lineWidth=1;
+    for(let i=0;i<P.length;i++){const a=P[i];
+      for(let j=i+1;j<P.length;j++){const b=P[j],dx=a.x-b.x,dy=a.y-b.y,d2=dx*dx+dy*dy;if(d2>L2)continue;
+        let al=(1-Math.sqrt(d2)/L)*.16;
+        if(near){const md=Math.hypot((a.x+b.x)/2-mx,(a.y+b.y)/2-my);if(md<220)al+= (1-md/220)*.32}
+        cx.strokeStyle=`rgba(${a.c},${al.toFixed(3)})`;cx.beginPath();cx.moveTo(a.x,a.y);cx.lineTo(b.x,b.y);cx.stroke()}}
+    if(near)for(const p of P){const d=Math.hypot(p.x-mx,p.y-my);if(d<200){
+      cx.strokeStyle=`rgba(${p.c},${((1-d/200)*.6).toFixed(3)})`;cx.beginPath();cx.moveTo(p.x,p.y);cx.lineTo(mx,my);cx.stroke()}}
+    for(const p of P){const tw=.55+.45*Math.sin(p.tw),boost=near?Math.max(0,1-Math.hypot(p.x-mx,p.y-my)/200):0;
+      cx.fillStyle=`rgba(${p.c},${(.06+.1*boost)*tw+.03})`;cx.beginPath();cx.arc(p.x,p.y,p.r*4+boost*3,0,6.283);cx.fill();
+      cx.fillStyle=`rgba(${p.c},${Math.min(1,.45*tw+.25+boost*.5).toFixed(3)})`;cx.beginPath();cx.arc(p.x,p.y,p.r+boost*.8,0,6.283);cx.fill()}
+    for(const r of R){cx.strokeStyle=`rgba(150,130,255,${(r.a*.5).toFixed(3)})`;cx.lineWidth=1.5;cx.beginPath();cx.arc(r.x,r.y,r.rad,0,6.283);cx.stroke()}}
+  function draw(t,once){
+    if(!on||document.hidden){raf=0;return}
+    const dt=Math.min(3,(t-(last||t))/16.67)||1;last=t;
+    idle=m.in||R.length?0:idle+dt;odd=!odd;
+    if(!(idle>300&&odd)){                                       // after ~5 s without the mouse: every other frame
+      if(!reduce)step(odd&&idle>300?dt*2:dt);
+      m.x+=(m.tx-m.x)*.18;m.y+=(m.ty-m.y)*.18;
+      bg.style.setProperty('--mx',m.x.toFixed(1)+'px');bg.style.setProperty('--my',m.y.toFixed(1)+'px');
+      render()}
+    raf=(reduce||once)?0:requestAnimationFrame(draw)}
+  function kick(){if(on&&!raf&&!reduce&&!document.hidden){last=0;raf=requestAnimationFrame(draw)}}
+  function move(x,y){if(!m.in&&m.x<-900){m.x=x;m.y=y}m.tx=x;m.ty=y;m.in=true;bg.style.setProperty('--mo','1');kick();if(reduce)draw(performance.now(),true)}
+  function leave(){m.in=false;bg.style.setProperty('--mo','0')}
+  function click(x,y){if(!on||reduce)return;R.push({x,y,rad:4,a:1});if(R.length>4)R.shift();kick()}
+  function set(v){on=v;document.body.classList.toggle('nofx',!on);$('#topfx').classList.toggle('on',on);try{localStorage.setItem('dctl.fx',on?'1':'0')}catch(_){}
+    if(on){size();kick()}else{cancelAnimationFrame(raf);raf=0}}
+  if(!cx)return {move(){},leave(){},click(){}};
+  addEventListener('resize',()=>on&&size());
+  addEventListener('mousemove',e=>move(e.clientX,e.clientY),{passive:true});
+  document.addEventListener('mouseleave',leave);
+  addEventListener('pointerdown',e=>click(e.clientX,e.clientY),{passive:true});
+  document.addEventListener('visibilitychange',kick);
+  $('#topfx').onclick=()=>set(!on);
+  set(on);
+  return {move,leave,click}})();
+window.FX=FX;
+if(EMBED){   // a server tab: hand the mouse to the main window's background
+  const at=e=>{const r=frameElement.getBoundingClientRect();return [e.clientX+r.left,e.clientY+r.top]};
+  addEventListener('mousemove',e=>{try{parent.FX&&parent.FX.move(...at(e))}catch(_){}},{passive:true});
+  addEventListener('pointerdown',e=>{try{parent.FX&&parent.FX.click(...at(e))}catch(_){}},{passive:true});
+  document.addEventListener('mouseleave',()=>{try{parent.FX&&parent.FX.leave()}catch(_){}})}
 const WT={tabs:[],cur:null,n:0};
 function wtSave(){try{localStorage.setItem('dctl.tabs',JSON.stringify({tabs:WT.tabs.map(t=>({server:t.server,page:t.page})),cur:WT.tabs.findIndex(t=>t.id===WT.cur)}))}catch(_){}}
 function wtOpen(server,page,activate=true,go){if(EMBED)return parent.wtOpen(server,page||S.page,activate,go);page=page||S.page;
