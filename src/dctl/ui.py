@@ -1118,11 +1118,21 @@ def r_compose(d):
     p = compose_prefix(c)
     cmd = {"up": f"{p} up -d", "pull": f"{p} pull && $C -p {q(c['project'])} " + " ".join("-f " + q(f) for f in c["files"]) + " up -d",
            "ps": f"{p} ps", "restart-svc": f"{p} restart {q(c['service'])}"}.get(d["cmd"])
+    if d["cmd"] == "rebuild":           # up -d with options, for this service or the whole project
+        o = d.get("opts") or {}
+        svc = f" {q(c['service'])}" if o.get("service", True) and c.get("service") else ""
+        if svc and o.get("nodeps"):
+            svc = " --no-deps" + svc
+        flags = (" --build" if o.get("build", True) else "") + (" --force-recreate" if o.get("recreate", True) else "")
+        cmd = (f"{p} build --no-cache{svc.replace(' --no-deps', '')} && " if o.get("nocache") else "") + f"{p} up -d{flags}{svc}"
+        what = f"docker compose up -d{flags}{svc} ({c['project']})"
+    else:
+        what = f"docker compose {d['cmd']} ({c['project']})"
     if d["cmd"] != "ps":
-        guard(d, c["server"], f"docker compose {d['cmd']} ({c['project']})")
+        guard(d, c["server"], what)
     if not cmd:
         raise RemoteError("bad compose command")
-    return out_of(*drun(c["server"], cmd + " 2>&1", timeout=900))
+    return out_of(*drun(c["server"], cmd + " 2>&1", timeout=3600 if d["cmd"] == "rebuild" else 900))
 
 
 def r_logs(d):
@@ -4506,6 +4516,7 @@ function renderDetail(){
       <span class="vsep"></span>
       <button class="act accent" data-c="up" ${dis}>${ic('up',15)}<span>Compose up -d</span></button>
       <button class="act" data-c="pull" ${dis}>${ic('download',15)}<span>Pull &amp; up</span></button>
+      <button class="act" id="crebuild" ${dis} title="Rebuild / recreate this service: up -d --build --force-recreate ${esc(c.service||'')}">${ic('restart',15)}<span>Rebuild…</span></button>
       <button class="act" data-c="ps" ${dis}>${ic('list',15)}<span>Compose ps</span></button>
       <span class="vsep"></span>
       <button class="act accent" id="cshell" ${c.running?'':'disabled title="container is not running"'}>${ic('term',15)}<span>Shell</span></button>
@@ -4519,7 +4530,7 @@ function renderDetail(){
   $('#dclose').onclick=()=>closeDetail();
   $$('#detail [data-a]').forEach(b=>b.onclick=()=>doAction(b,b.dataset.a));
   $$('#detail [data-c]').forEach(b=>b.onclick=()=>doCompose(b,b.dataset.c));
-  $('#cshell').onclick=()=>openTerm(c.server,{container:c.name});
+  $('#cshell').onclick=()=>openTerm(c.server,{container:c.name});if(c.files.length)$('#crebuild').onclick=()=>rebuildDlg(c,$('#crebuild'));
   $('#crm').onclick=()=>removeC(c);$('#cfiles').onclick=()=>openFiles(c.server,null,{container:c.name,running:c.running});
   $$('#detail .tabs a').forEach(a=>a.onclick=async()=>{
     if(S.tab==='compose'&&a.dataset.t!=='compose'&&dirty()&&!await confirmBox('Leave the editor? Unsaved changes will be lost.','Leave',true))return;
@@ -4578,6 +4589,33 @@ async function doCompose(btn,cmd){const c=S.sel;
       if(cmd!=='ps')toast(`${esc(c.project)}: ${label} ${j.rc?'failed':'completed'}`,j.rc?'bad':'ok')}
     catch(e){out(head+`<span class="e">${esc(e.message)}</span>`);toast(esc(e.message),'bad')}});
   if(cmd!=='ps')scan(c.server)}
+// up -d with options (fresh container for one service, rebuild its image, …)
+const RB=(()=>{try{return JSON.parse(localStorage.getItem('dctl.rebuild'))||{}}catch(_){return{}}})();
+function rebuildDlg(c,btn){const o={service:true,build:true,recreate:true,nodeps:false,nocache:false,...RB},svc=c.service||'';
+  const cmdOf=()=>{const s=o.service&&svc?' '+svc:'';return (o.nocache?`docker compose build --no-cache${s} && `:'')+`docker compose up -d${o.build?' --build':''}${o.recreate?' --force-recreate':''}${s&&o.nodeps?' --no-deps':''}${s}`};
+  const opt=(k,l,d)=>`<label class="pk" style="margin-top:8px!important"><input type="checkbox" data-o="${k}" ${o[k]?'checked':''}><div><b>${l}</b><div class="small dim">${d}</div></div></label>`;
+  modal(`<h3>${ic('restart',20)} Rebuild / recreate</h3>
+   <p class="small mut" style="margin:0 0 6px">Project <b>${esc(c.project)}</b> on <b>${esc(c.server)}</b> · <span class="mono">${esc(c.workdir)}</span></p>
+   <div class="seg" id="rbs" style="margin:6px 0 4px"><button data-s="1" class="${o.service?'on':''}" ${svc?'':'disabled'}>Only ${esc(svc||'this service')}</button><button data-s="0" class="${o.service?'':'on'}">Whole project</button></div>
+   ${opt('build','Build the image','<code>--build</code>: rebuild from the Dockerfile first (no effect for services that only use an image)')}
+   ${opt('recreate','Fresh container','<code>--force-recreate</code>: replace the container even if nothing changed')}
+   <div id="rbnd">${opt('nodeps','Leave dependencies alone','<code>--no-deps</code>: don\'t start or touch the services this one depends on')}</div>
+   ${opt('nocache','Build without cache','<code>build --no-cache</code> first: slower, but every step of the Dockerfile runs again')}
+   <pre class="term" id="rbcmd" style="margin-top:12px;white-space:pre-wrap"></pre>
+   <div class="row end"><button class="btn ghost" id="mno">Cancel</button><button class="btn primary" id="rbgo">${ic('play',13)} Run</button></div>`);
+  const upd=()=>{$('#rbcmd').textContent='$ '+cmdOf();$('#rbnd').style.display=o.service&&svc?'':'none';
+    $$('#rbs button').forEach(b=>b.classList.toggle('on',(b.dataset.s==='1')===o.service))};upd();
+  $('#rbs').onclick=e=>{const b=e.target.closest('[data-s]');if(!b||b.disabled)return;o.service=b.dataset.s==='1';upd()};
+  $$('#mbox [data-o]').forEach(i=>i.onchange=()=>{o[i.dataset.o]=i.checked;upd()});
+  $('#mno').onclick=closeModal;
+  $('#rbgo').onclick=async()=>{closeModal();Object.assign(RB,o);try{localStorage.setItem('dctl.rebuild',JSON.stringify(RB))}catch(_){}
+    const label=cmdOf(),head=`<span class="p">$ ${esc(label)}</span>  <span class="ts">${esc(c.server)}:${esc(c.workdir)}</span>\n`;
+    out(head+'<span class="spin"></span> running… (a build can take a few minutes)');
+    await busy(btn,async()=>{try{const j=await api('/api/compose',{server:c.server,name:c.name,cmd:'rebuild',opts:o});
+        out(head+colorize(j.output||'(no output)')+`\n<span class="${j.rc?'e':'ok'}">${j.rc?'✗ exit '+j.rc:'✓ done'}</span>`);
+        toast(`${esc(o.service&&svc?svc:c.project)}: ${j.rc?'rebuild failed':'rebuilt'}`,j.rc?'bad':'ok')}
+      catch(e){out(head+`<span class="e">${esc(e.message)}</span>`);toast(esc(e.message),'bad')}});
+    scan(c.server)}}
 function colorize(t){return t.split('\n').map(l=>{const e=esc(l);
   if(/\b(error|fatal|panic|exception|failed|refused|denied)\b/i.test(l))return`<span class="e">${e}</span>`;
   if(/\b(warn|warning|deprecated)\b/i.test(l))return`<span class="w">${e}</span>`;
