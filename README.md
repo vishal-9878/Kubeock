@@ -21,8 +21,9 @@ dctl is a **desktop app** with its own window (Linux, macOS, Windows), plus a Ba
 
 ### Docker
 - **Containers across all servers** in one list: status, ports, uptime, live CPU and memory.
+- **Server tabs:** open several servers side by side in tabs (Ctrl+click or middle-click a server, **New tab** on a server page, or **+** in the tab bar). Each tab keeps its own view; terminals from all tabs share one panel; open tabs come back the next time.
 - **Start / stop / restart / remove**, for one container or many at once (checkbox selection).
-- **Docker Compose:** finds the compose file of any container, lets you edit it in the browser with validation, a diff review and an automatic backup, then runs `up -d` / `pull` / `ps`.
+- **Docker Compose:** finds the compose file of any container, lets you edit it in the browser with validation, a diff review and an automatic backup, then runs `up -d` / `pull` / `ps`. **Rebuild…** recreates one service: `up -d --build --force-recreate <service>`, optional `--no-deps` and `build --no-cache`.
 - **Logs** (follow, filter, highlight), **exec**, **inspect**.
 - **Interactive shell inside a container** (real terminal in the browser).
 - **Files inside a container:** browse and download files, or whole folders as `.tar`. This also works for stopped containers.

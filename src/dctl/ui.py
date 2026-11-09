@@ -573,6 +573,8 @@ def page_payload(pg, probe_new=False):
 def r_servers(d):
     pg = d.get("page") if d.get("page") in PAGES else "docker"
     names = page_servers(ensure_layout(), pg)
+    if d.get("only") in names:          # a server tab: no need to check the whole page
+        names = [d["only"]]
     with ThreadPoolExecutor(16) as ex:
         list(ex.map(probe, names))
     return page_payload(pg)
@@ -2456,7 +2458,7 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self._host_ok():
             return self._send(403, "forbidden", "text/plain")
-        if self.path in ("/", "/index.html"):
+        if urlparse(self.path).path in ("/", "/index.html"):        # "/?embed=1&server=…" = a server tab
             return self._send(200, HTML.replace("__TOKEN__", TOKEN).replace("__NOPTY__", "true" if IS_WIN else "false"), "text/html; charset=utf-8")
         u = urlparse(self.path)
         if u.path in ("/icon.png", "/favicon.ico"):
@@ -2862,6 +2864,15 @@ mark{background:rgba(255,214,10,.35);color:inherit;border-radius:2px}
 .empty .bigic{margin:0 auto 14px}
 
 /* drawer */
+#wtabs{display:flex;gap:3px;align-items:flex-end;padding:6px 14px 0;border-bottom:1px solid var(--line);background:rgba(8,9,15,.45);overflow-x:auto;flex:none;position:relative;z-index:4;scrollbar-width:none}
+#wtabs .wt{display:flex;align-items:center;gap:7px;padding:6px 8px 7px 12px;border:1px solid transparent;border-bottom:0;border-radius:10px 10px 0 0;color:var(--mut);cursor:pointer;font-size:12.5px;white-space:nowrap;max-width:230px;flex:none;user-select:none}
+#wtabs .wt:hover{color:var(--fg);background:rgba(255,255,255,.03)}#wtabs .wt.on{color:var(--fg);background:rgba(124,92,255,.10);border-color:var(--line2)}
+#wtabs .wt b{font-weight:600;overflow:hidden;text-overflow:ellipsis}#wtabs .wt .d{width:7px;height:7px;border-radius:50%;background:var(--ok);flex:none}#wtabs .wt .d.off{background:var(--bad)}
+#wtabs .wt .x{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:5px;opacity:.55}#wtabs .wt .x:hover{opacity:1;background:rgba(255,255,255,.08)}
+#wtabs .wtadd{padding:5px 9px;margin-bottom:3px;border-radius:8px;color:var(--mut);cursor:pointer;flex:none}#wtabs .wtadd:hover{color:var(--fg);background:rgba(255,255,255,.05)}
+#wframes{flex:1;min-height:0;position:relative}#wframes iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent}
+body.intab #home,body.intab #listv,body.intab #detail,body.intab #scrim,body.intab #bulkbar{display:none!important}
+body.embed>.top,body.embed>.bg,body.embed #backhome,body.embed #topnewtab{display:none!important}body.embed{background:transparent}
 #scrim{position:fixed;inset:0;background:rgba(3,4,8,.35);z-index:19;animation:fade .2s}
 #detail{position:fixed;top:0;right:0;bottom:0;width:min(860px,100vw);z-index:20;background:rgba(12,14,22,.92);backdrop-filter:blur(22px);border-left:1px solid var(--line2);
   box-shadow:-30px 0 80px -20px rgba(0,0,0,.8);display:flex;flex-direction:column;animation:slide .32s cubic-bezier(.2,.8,.2,1)}
@@ -2959,6 +2970,8 @@ mark{background:rgba(255,214,10,.35);color:inherit;border-radius:2px}
   <button class="btn ghost hidden" id="termbtn" title="Show open terminals"><i id="tbtnic"></i><span>Terminal</span></button>
   <button class="kbtn" id="openpal"><span id="kbtnic"></span><span>Search servers, containers, PM2, ports…</span><kbd>Ctrl K</kbd></button>
 </header>
+<nav id="wtabs" class="hidden"></nav>
+<div id="wframes" class="hidden"></div>
 
 <section id="home" class="view"></section>
 
@@ -2974,6 +2987,7 @@ mark{background:rgba(255,214,10,.35);color:inherit;border-radius:2px}
     <button class="btn ghost" id="topdb" title="MySQL / MariaDB: export or import databases"></button>
     <button class="btn ghost" id="toprun2" title="Run a command on this server"></button>
     <button class="btn primary" id="topterm" title="Open a shell on this server"></button>
+    <button class="btn ghost" id="topnewtab" title="Open this server in its own tab (or Ctrl+click / middle-click a server)"></button>
     <button class="btn ghost" id="srvopt" title="Move to group / remove this server from the page"></button>
   </div>
   <div id="lmon" class="lmon"></div>
@@ -3042,6 +3056,8 @@ const P={
 };
 const ic=(n,s=16)=>`<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${P[n]||''}</svg>`;
 $('#kbtnic').innerHTML=ic('search',15);$('#sic').innerHTML=ic('search',15);$('#palic').innerHTML=ic('search',18);
+$('#home').addEventListener('auxclick',e=>{const op=e.button===1&&e.target.closest('[data-open]');if(op&&!EMBED){e.preventDefault();wtOpen(op.dataset.open,S.page,false)}});
+$('#topnewtab').innerHTML=ic('plus',15)+' New tab';$('#topnewtab').onclick=()=>{const n=S.fserver;if(n){wtOpen(n);if(S.view==='list')goHome()}};
 $('#backhome').innerHTML=ic('back',18);$('#srvopt').innerHTML=ic('more',16);$('#srvopt').onclick=()=>S.fserver&&serverMenu(S.fserver);$('#rescan').innerHTML=ic('restart',15)+' Refresh';
 
 // ---------- api / ui primitives ----------
@@ -3119,7 +3135,47 @@ function setView(v){S.view=v;$('#home').classList.toggle('hidden',v!=='home');$(
 function renderCrumb(){$('#crumb').innerHTML=S.view==='list'?`<span class="dim">/</span><a id="cr-home">${PGT[S.page]} servers</a><span class="dim">/</span><b>${esc(S.fserver||'All servers')}</b>`:'';
   $('#cr-home')&&($('#cr-home').onclick=goHome)}
 async function goHome(){if(!await closeDetail())return;loadHome()}
-$('#logo').onclick=goHome;$('#backhome').onclick=goHome;
+$('#logo').onclick=()=>{if(!EMBED&&WT.cur)return wtShow(null);goHome()};$('#backhome').onclick=goHome;
+
+// ---------- server tabs: each tab is this same app in an iframe, opened on one server ----------
+const EMBED=new URLSearchParams(location.search).get('embed')==='1';
+const WT={tabs:[],cur:null,n:0};
+function wtSave(){try{localStorage.setItem('dctl.tabs',JSON.stringify({tabs:WT.tabs.map(t=>({server:t.server,page:t.page})),cur:WT.tabs.findIndex(t=>t.id===WT.cur)}))}catch(_){}}
+function wtOpen(server,page,activate=true){if(EMBED)return parent.wtOpen(server,page||S.page,activate);page=page||S.page;
+  let t=WT.tabs.find(x=>x.server===server&&x.page===page);
+  if(!t){t={id:++WT.n,server,page,frame:null};WT.tabs.push(t);wtSave()}
+  if(activate)wtShow(t.id);else{wtRender();toast(`Opened <b>${esc(server)}</b> in a new tab`,'ok',2000)}return t}
+function wtShow(id){const t=WT.tabs.find(x=>x.id===id)||null;WT.cur=t?t.id:null;
+  if(t&&!t.frame){t.frame=document.createElement('iframe');t.frame.src=`/?embed=1&page=${t.page}&server=${encodeURIComponent(t.server)}`;$('#wframes').appendChild(t.frame)}
+  WT.tabs.forEach(x=>{if(!x.frame)return;x.frame.style.display=x===t?'':'none';try{x.frame.contentWindow.wtActive&&x.frame.contentWindow.wtActive(x===t)}catch(_){}});
+  document.body.classList.toggle('intab',!!t);$('#wframes').classList.toggle('hidden',!t);
+  if(t)stopLive();else if(S.view==='list'&&$('#flive').checked&&!S.liveTimer)startLive();
+  wtRender();wtSave();if(t)setTimeout(()=>{try{t.frame.focus()}catch(_){}},30)}
+async function wtClose(id){const i=WT.tabs.findIndex(x=>x.id===id);if(i<0)return;const t=WT.tabs[i];
+  try{const w=t.frame&&t.frame.contentWindow;if(w&&w.dirty&&(w.dirty()||w.edDirty())&&!await confirmBox(`The <b>${esc(t.server)}</b> tab has unsaved changes. Close it anyway?`,'Close tab',true))return}catch(_){}
+  if(t.frame)t.frame.remove();WT.tabs.splice(i,1);
+  if(WT.cur===id){const n=WT.tabs[i]||WT.tabs[i-1];wtShow(n?n.id:null)}else{wtRender();wtSave()}}
+window.wtCloseFrame=w=>{const t=WT.tabs.find(x=>x.frame&&x.frame.contentWindow===w);if(t)wtClose(t.id)};
+window.wtLabel=(w,server,page)=>{const t=WT.tabs.find(x=>x.frame&&x.frame.contentWindow===w);if(t&&server&&(t.server!==server||t.page!==page)){t.server=server;t.page=page;wtRender();wtSave()}};
+function wtRender(){const el=$('#wtabs');el.classList.toggle('hidden',!WT.tabs.length);if(!WT.tabs.length){el.innerHTML='';return}
+  const st=n=>{const f=S.fleet.find(x=>x.name===n);return f&&OFF.includes(f.state)?'off':''};
+  el.innerHTML=`<div class="wt ${WT.cur?'':'on'}" data-wt="0" title="All servers">${ic('server',13)}<b>Servers</b></div>`
+    +WT.tabs.map(t=>`<div class="wt ${t.id===WT.cur?'on':''}" data-wt="${t.id}" title="${esc(t.server)} · ${PGT[t.page]} (middle-click to close)"><span class="d ${st(t.server)}"></span>${ic(t.page==='pm2'?'bolt':'box',12)}<b>${esc(t.server)}</b><span class="x" data-wx="${t.id}">${ic('x',11)}</span></div>`).join('')
+    +`<span class="wtadd" id="wtadd" title="Open a server in a new tab">${ic('plus',14)}</span>`}
+$('#wtabs').addEventListener('click',e=>{const x=e.target.closest('[data-wx]');if(x){e.stopPropagation();return wtClose(+x.dataset.wx)}
+  if(e.target.closest('#wtadd'))return wtPick();const t=e.target.closest('[data-wt]');if(t)wtShow(+t.dataset.wt||null)});
+$('#wtabs').addEventListener('auxclick',e=>{const t=e.button===1&&e.target.closest('[data-wt]');if(t&&+t.dataset.wt){e.preventDefault();wtClose(+t.dataset.wt)}});
+async function wtPick(){let list=S.fleet;if(S.layoutPage!==S.page||!list.length){try{const j=await api('/api/servers',{page:S.page});applyPage(j);list=S.fleet}catch(e){toast(esc(e.message),'bad');return}}
+  modal(`<h3>${ic('plus',18)} Open a server in a new tab</h3><div class="search" style="margin:8px 0"><span>${ic('search',14)}</span><input id="wtq" placeholder="Filter servers…" autocomplete="off"></div>
+    <div id="wtl" class="fblist" style="max-height:50vh"></div><div class="row end" style="margin-top:10px"><button class="btn ghost" id="mno">Close</button></div>`);
+  const draw=()=>{const q=$('#wtq').value.toLowerCase();$('#wtl').innerHTML=list.filter(s=>!q||(s.name+' '+(s.host||'')).toLowerCase().includes(q)).map(s=>
+    `<div class="dbrow" data-pick="${esc(s.name)}" style="cursor:pointer;grid-template-columns:14px minmax(140px,1fr) auto"><span class="d" style="width:8px;height:8px;border-radius:50%;background:${OFF.includes(s.state)?'var(--bad)':'var(--ok)'}"></span><span><b>${esc(s.name)}</b> <span class="dim small mono">${esc(s.host||'')}</span></span><span class="dim small">${WT.tabs.some(t=>t.server===s.name&&t.page===S.page)?'open':''}</span></div>`).join('')||'<div class="mut small" style="padding:12px">No servers</div>'};
+  draw();$('#wtq').oninput=draw;$('#wtq').focus();$('#mno').onclick=closeModal;
+  $('#wtq').onkeydown=e=>{if(e.key==='Enter'){const f=$('#wtl [data-pick]');if(f)f.click()}};
+  $('#wtl').onclick=e=>{const r=e.target.closest('[data-pick]');if(r){closeModal();wtOpen(r.dataset.pick)}}}
+function wtRestore(){let v;try{v=JSON.parse(localStorage.getItem('dctl.tabs'))}catch(_){}if(!v||!Array.isArray(v.tabs))return;
+  v.tabs.forEach(t=>{if(t&&t.server)WT.tabs.push({id:++WT.n,server:String(t.server),page:t.page==='pm2'?'pm2':'docker',frame:null})});
+  wtRender();const c=WT.tabs[v.cur];if(c)wtShow(c.id)}
 
 // ---------- home ----------
 async function loadHome(){
@@ -3133,7 +3189,7 @@ const PGT={docker:'Docker',pm2:'PM2'};
 function applyPage(j){S.layout=j.layout;S.layoutPage=S.page;S.known=j.known||[];S.fleet=j.servers}
 function mergeFleet(list){const by=Object.fromEntries((list||[]).map(x=>[x.name,x]));S.fleet=S.fleet.map(x=>by[x.name]||x)}
 function renderPTabs(){$$('#ptabs a').forEach(a=>a.classList.toggle('on',a.dataset.pg===S.page))}
-$('#ptabs').onclick=async e=>{const a=e.target.closest('[data-pg]');if(!a)return;
+$('#ptabs').onclick=async e=>{const a=e.target.closest('[data-pg]');if(!a)return;if(!EMBED&&WT.cur)wtShow(null);
   if(a.dataset.pg===S.page&&S.view==='home')return;if(!await closeDetail())return;
   S.page=a.dataset.pg;S.hgroup=null;S.hq='';try{localStorage.setItem('dctl.page',S.page)}catch(_){}S.fleet=[];S.layout=null;loadHome()};
 let scanning=false;
@@ -3232,6 +3288,7 @@ $('#home').addEventListener('click',async e=>{
     else if(a==='del'&&await confirmBox(`Delete group <b>${esc(g)}</b>? Its servers move to <b>Ungrouped</b> — nothing changes on the servers.`,'Delete group',true))layoutOp('group_delete',{group:g});
     return}
   if(ad)return addServer(ad.dataset.addg);
+  if(op&&(e.ctrlKey||e.metaKey)&&!EMBED){e.preventDefault();return wtOpen(op.dataset.open)}
   if(op){const s=S.fleet.find(x=>x.name===op.dataset.open);
     if(S.page==='pm2'){if(s&&s.state==='unreachable'){toast(`<b>${esc(s.name)}</b>: ${esc(s.error||'offline')}`,'bad',6000);return}return openServer(op.dataset.open)}
     if(s&&OFF.includes(s.state)){toast(`<b>${esc(s.name)}</b>: ${esc(s.error||STATE[s.state])}`,'bad',6000);return}
@@ -3260,7 +3317,7 @@ function serverMenu(name){
   modal(`<div class="form"><h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('server',18)}</span> ${esc(name)}</h3>
     <div class="row" style="margin-top:-6px;gap:8px;align-items:center"><p class="mono small grow" style="margin:0">${esc(s.host||'')}</p>
       ${s.added?`<button class="btn sm" id="medit" title="Change host, user, port, key, jump host or name">${ic('edit',13)} Edit</button>`:`<span class="dim small" title="This server comes from ~/.ssh/config">edit in ~/.ssh/config</span>`}</div>
-    <div class="row" style="gap:8px;margin-top:4px"><button class="btn primary" id="mterm" style="flex:1;justify-content:center">${ic('term',15)} Terminal</button>
+    <div class="row" style="gap:8px;margin-top:4px"><button class="btn primary" id="mterm" style="flex:1;justify-content:center">${ic('term',15)} Terminal</button>${EMBED?'':`<button class="btn" id="mtab" style="flex:1;justify-content:center" title="Open this server in its own tab">${ic('plus',15)} Open in new tab</button>`}
       <button class="btn" id="mrun" style="flex:1;justify-content:center">${ic('play',13)} Run command</button><button class="btn" id="mdisk" style="flex:1;justify-content:center">${ic('disk',15)} Disk cleanup</button></div>
     <div class="row" style="gap:8px;margin-top:8px"><button class="btn" id="mfiles" style="flex:1;justify-content:center">${ic('folder',15)} Files</button><button class="btn" id="msvc" style="flex:1;justify-content:center">${ic('cpu',15)} Services</button><button class="btn" id="mdb" style="flex:1;justify-content:center">${ic('disk',15)} Databases</button></div>
     <div class="row" style="gap:10px;margin-top:12px;align-items:center"><span class="shield">${ic('shield',18)}</span>
@@ -3274,7 +3331,7 @@ function serverMenu(name){
       <span class="grow"></span><button class="btn danger" id="mrm">${ic('x',14)} Remove from ${PGT[S.page]} page</button></div>
     ${s.added?`<div class="row end" style="margin-top:8px"><button class="btn ghost" id="mforget" style="color:var(--bad)">Forget this server completely</button></div>`:''}
     <div class="row end" style="margin-top:10px"><button class="btn ghost" id="mno">Close</button></div></div>`);
-  wireGroupSelect();$('#mno').onclick=closeModal;$('#mterm').onclick=()=>{closeModal();openTerm(name)};$('#mrun').onclick=()=>{closeModal();openRun([name])};$('#mdisk').onclick=()=>{closeModal();openDisk(name)};$('#mfiles').onclick=()=>{closeModal();openFiles(name)};$('#msvc').onclick=()=>{closeModal();openSvc(name)};$('#mdb').onclick=()=>{closeModal();openDb(name)};
+  wireGroupSelect();$('#mno').onclick=closeModal;$('#mterm').onclick=()=>{closeModal();openTerm(name)};if($('#mtab'))$('#mtab').onclick=()=>{closeModal();wtOpen(name)};$('#mrun').onclick=()=>{closeModal();openRun([name])};$('#mdisk').onclick=()=>{closeModal();openDisk(name)};$('#mfiles').onclick=()=>{closeModal();openFiles(name)};$('#msvc').onclick=()=>{closeModal();openSvc(name)};$('#mdb').onclick=()=>{closeModal();openDb(name)};
   $('#mprot').onclick=async()=>{const on=!s.protected;try{await api('/api/protect',{server:name,on});s.protected=on;
       for(const x of S.fleet)if(x.name===name)x.protected=on;closeModal();toast(on?`${ic('shield',14)} <b>${esc(name)}</b> is now protected`:`Protection removed from <b>${esc(name)}</b>`,'ok');
       if(S.view==='home')renderHome(true);else renderLHead()}catch(e){toast(esc(e.message),'bad')}};
@@ -4773,8 +4830,17 @@ document.addEventListener('keydown',e=>{
   if(e.key==='/'&&!typing&&S.view==='list'){e.preventDefault();$('#q').focus()}
 });
 window.addEventListener('resize',moveInk);
-window.addEventListener('beforeunload',e=>{if(dirty()||edDirty()){e.preventDefault();e.returnValue=''}});
-loadHome();
+window.addEventListener('beforeunload',e=>{if(dirty()||edDirty()||(!EMBED&&WT.tabs.some(t=>{try{const w=t.frame&&t.frame.contentWindow;return w&&(w.dirty()||w.edDirty())}catch(_){return false}}))){e.preventDefault();e.returnValue=''}});
+if(EMBED){document.body.classList.add('embed');const P=new URLSearchParams(location.search),srv=P.get('server');
+  S.page=P.get('page')==='pm2'?'pm2':'docker';
+  openTerm=(...a)=>parent.openTerm(...a);           // one terminal panel for all tabs, in the main window
+  goHome=async()=>{if(await closeDetail())parent.wtCloseFrame(window)};
+  const os=openServer;openServer=(n,t)=>{os(n,t);try{parent.wtLabel(window,n,S.page)}catch(_){}};
+  window.wtActive=on=>{if(!on)stopLive();else if(S.view==='list'&&$('#flive').checked&&!S.liveTimer)startLive()};
+  (async()=>{const ld=pg=>api('/api/servers',{page:pg,only:srv});
+    try{const j=await ld(S.page);if(!j.servers.some(x=>x.name===srv)){const e=(await ld(S.page==='pm2'?'docker':'pm2')).servers.find(x=>x.name===srv);if(e)j.servers.push(e)}
+      applyPage(j);openServer(srv)}catch(e){toast(esc(e.message),'bad')}})();
+}else{loadHome().then(()=>wtRender());wtRestore()}
 </script></body></html>"""
 
 
