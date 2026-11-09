@@ -3057,7 +3057,7 @@ const P={
 const ic=(n,s=16)=>`<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${P[n]||''}</svg>`;
 $('#kbtnic').innerHTML=ic('search',15);$('#sic').innerHTML=ic('search',15);$('#palic').innerHTML=ic('search',18);
 $('#home').addEventListener('auxclick',e=>{const op=e.button===1&&e.target.closest('[data-open]');if(op&&!EMBED){e.preventDefault();wtOpen(op.dataset.open,S.page,false)}});
-$('#topnewtab').innerHTML=ic('plus',15)+' New tab';$('#topnewtab').onclick=()=>{const n=S.fserver;if(n){wtOpen(n);if(S.view==='list')goHome()}};
+$('#topnewtab').innerHTML=ic('plus',15)+' Open in tab';$('#topnewtab').onclick=()=>{const n=S.fserver;if(n){wtOpen(n);if(S.view==='list')goHome()}};
 $('#backhome').innerHTML=ic('back',18);$('#srvopt').innerHTML=ic('more',16);$('#srvopt').onclick=()=>S.fserver&&serverMenu(S.fserver);$('#rescan').innerHTML=ic('restart',15)+' Refresh';
 
 // ---------- api / ui primitives ----------
@@ -3141,12 +3141,14 @@ $('#logo').onclick=()=>{if(!EMBED&&WT.cur)return wtShow(null);goHome()};$('#back
 const EMBED=new URLSearchParams(location.search).get('embed')==='1';
 const WT={tabs:[],cur:null,n:0};
 function wtSave(){try{localStorage.setItem('dctl.tabs',JSON.stringify({tabs:WT.tabs.map(t=>({server:t.server,page:t.page})),cur:WT.tabs.findIndex(t=>t.id===WT.cur)}))}catch(_){}}
-function wtOpen(server,page,activate=true){if(EMBED)return parent.wtOpen(server,page||S.page,activate);page=page||S.page;
+function wtOpen(server,page,activate=true,go){if(EMBED)return parent.wtOpen(server,page||S.page,activate,go);page=page||S.page;
   let t=WT.tabs.find(x=>x.server===server&&x.page===page);
-  if(!t){t={id:++WT.n,server,page,frame:null};WT.tabs.push(t);wtSave()}
+  if(!t){t={id:++WT.n,server,page,frame:null,go};WT.tabs.push(t);wtSave()}
+  else if(go){if(t.frame){try{t.frame.contentWindow.wtGoto(go)}catch(_){}}else t.go=go}
   if(activate)wtShow(t.id);else{wtRender();toast(`Opened <b>${esc(server)}</b> in a new tab`,'ok',2000)}return t}
 function wtShow(id){const t=WT.tabs.find(x=>x.id===id)||null;WT.cur=t?t.id:null;
-  if(t&&!t.frame){t.frame=document.createElement('iframe');t.frame.src=`/?embed=1&page=${t.page}&server=${encodeURIComponent(t.server)}`;$('#wframes').appendChild(t.frame)}
+  if(t&&!t.frame){t.frame=document.createElement('iframe');
+    t.frame.src=`/?embed=1&page=${t.page}&server=${encodeURIComponent(t.server)}`+Object.entries(t.go||{}).map(([k,v])=>`&${k}=${encodeURIComponent(v)}`).join('');t.go=null;$('#wframes').appendChild(t.frame)}
   WT.tabs.forEach(x=>{if(!x.frame)return;x.frame.style.display=x===t?'':'none';try{x.frame.contentWindow.wtActive&&x.frame.contentWindow.wtActive(x===t)}catch(_){}});
   document.body.classList.toggle('intab',!!t);$('#wframes').classList.toggle('hidden',!t);
   if(t)stopLive();else if(S.view==='list'&&$('#flive').checked&&!S.liveTimer)startLive();
@@ -3226,7 +3228,7 @@ function renderHome(quiet){
   $('#home').innerHTML=`
   <div class="hero" style="align-items:center;margin-bottom:18px"><div>
       <h1 style="font-size:24px;margin:0;letter-spacing:-.4px;display:flex;align-items:center;gap:10px">${ic(S.page==='pm2'?'bolt':'box',22)} ${PGT[S.page]} servers</h1>
-      <p class="mut small" style="margin-top:4px">${S.hgroup?'Click a server to see its health and manage it':'Click a group to see its servers, or a server to see its health'}${t?' · last checked '+t:''}</p></div>
+      <p class="mut small" style="margin-top:4px">${S.hgroup?'Click a server to open it in its own tab':'Click a group to see its servers, or a server to open it in a tab'}${t?' · last checked '+t:''}</p></div>
     <div class="hero-actions"><button class="btn ghost" id="hrefresh">${ic('restart',15)} Refresh</button><button class="btn" id="hgroup">${ic('folder',15)} New group</button><button class="btn primary" id="hadd">${ic('plus',15)} Add server</button></div></div>
   ${empty?`<div class="empty" style="border:1.5px dashed var(--line2);border-radius:var(--r)"><div class="bigic">${ic(S.page==='pm2'?'bolt':'box',22)}</div><b>No servers on the ${PGT[S.page]} page yet</b>
       <div style="margin:6px 0 16px">Add a server from your SSH config, or a new one.</div><button class="btn primary" data-addg="">${ic('plus',15)} Add server</button></div>`
@@ -3290,10 +3292,10 @@ $('#home').addEventListener('click',async e=>{
   if(ad)return addServer(ad.dataset.addg);
   if(op&&(e.ctrlKey||e.metaKey)&&!EMBED){e.preventDefault();return wtOpen(op.dataset.open)}
   if(op){const s=S.fleet.find(x=>x.name===op.dataset.open);
-    if(S.page==='pm2'){if(s&&s.state==='unreachable'){toast(`<b>${esc(s.name)}</b>: ${esc(s.error||'offline')}`,'bad',6000);return}return openServer(op.dataset.open)}
+    if(S.page==='pm2'){if(s&&s.state==='unreachable'){toast(`<b>${esc(s.name)}</b>: ${esc(s.error||'offline')}`,'bad',6000);return}return wtOpen(op.dataset.open)}
     if(s&&OFF.includes(s.state)){toast(`<b>${esc(s.name)}</b>: ${esc(s.error||STATE[s.state])}`,'bad',6000);return}
     if(s&&s.state==='need_password'&&!s.unlocked&&!await askSudo(s.name))return;
-    openServer(op.dataset.open)}
+    wtOpen(op.dataset.open)}
 });
 async function layoutOp(op,extra){
   try{const j=await api('/api/layout',{page:S.page,op,...extra});applyPage(j);renderHome(true);return j}
@@ -4808,9 +4810,9 @@ function palRender(){
 function setPage(pg){if(S.page!==pg){S.page=pg;try{localStorage.setItem('dctl.page',pg)}catch(_){}S.layout=null}renderPTabs();if(S.idx)S.fleet=S.idx.servers}
 async function palGo(i){const it=S.palItems[i];if(!it)return;closePal();if(!await closeDetail())return;
   if(it.k==='s'){const I=S.idx;setPage(I&&I.pages.pm2.includes(it.s.name)?'pm2':'docker');
-    if(S.page==='docker'&&it.s.state==='need_password'&&!it.s.unlocked&&!await askSudo(it.s.name))return;openServer(it.s.name)}
-  else if(it.k==='c'){setPage('docker');openServer(it.c.server,it.c)}
-  else{setPage('pm2');S.pendingP={user:it.p.user,name:it.p.name};S.fserver='';openServer(it.p.server)}}
+    if(S.page==='docker'&&it.s.state==='need_password'&&!it.s.unlocked&&!await askSudo(it.s.name))return;wtOpen(it.s.name,S.page)}
+  else if(it.k==='c'){setPage('docker');wtOpen(it.c.server,'docker',true,{c:it.c.name})}
+  else{setPage('pm2');wtOpen(it.p.server,'pm2',true,{pu:it.p.user,pn:it.p.name})}}
 $('#palq').oninput=()=>{S.palI=0;palRender()};
 $('#palq').onkeydown=e=>{if(e.key==='ArrowDown'){e.preventDefault();S.palI=Math.min(S.palI+1,S.palItems.length-1);palRender()}
   else if(e.key==='ArrowUp'){e.preventDefault();S.palI=Math.max(S.palI-1,0);palRender()}else if(e.key==='Enter')palGo(S.palI)};
@@ -4836,10 +4838,13 @@ if(EMBED){document.body.classList.add('embed');const P=new URLSearchParams(locat
   openTerm=(...a)=>parent.openTerm(...a);           // one terminal panel for all tabs, in the main window
   goHome=async()=>{if(await closeDetail())parent.wtCloseFrame(window)};
   const os=openServer;openServer=(n,t)=>{os(n,t);try{parent.wtLabel(window,n,S.page)}catch(_){}};
+  window.wtGoto=g=>{if(g.pu){S.pendingP={user:g.pu,name:g.pn};if(S.mode==='pm2'){const p=pm2Procs().find(x=>x.user===g.pu&&x.name===g.pn);if(p){S.pendingP=null;pselect(p)}else pm2Scan()}}
+    if(g.c)scan(srv).then(()=>{const x=S.containers.find(y=>y.server===srv&&y.name===g.c);if(x&&(!S.sel||S.sel.name!==x.name))select(x)})};
   window.wtActive=on=>{if(!on)stopLive();else if(S.view==='list'&&$('#flive').checked&&!S.liveTimer)startLive()};
   (async()=>{const ld=pg=>api('/api/servers',{page:pg,only:srv});
     try{const j=await ld(S.page);if(!j.servers.some(x=>x.name===srv)){const e=(await ld(S.page==='pm2'?'docker':'pm2')).servers.find(x=>x.name===srv);if(e)j.servers.push(e)}
-      applyPage(j);openServer(srv)}catch(e){toast(esc(e.message),'bad')}})();
+      if(P.get('pu'))S.pendingP={user:P.get('pu'),name:P.get('pn')};
+      applyPage(j);openServer(srv);if(P.get('c'))wtGoto({c:P.get('c')})}catch(e){toast(esc(e.message),'bad')}})();
 }else{loadHome().then(()=>wtRender());wtRestore()}
 </script></body></html>"""
 
