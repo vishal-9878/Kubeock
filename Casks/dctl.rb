@@ -1,9 +1,9 @@
 cask "dctl" do
   arch arm: "arm64", intel: "x86_64"
 
-  version "0.4.14"
-  sha256 arm:   "011d6bc90c27a37d73c5748d653f396de1f1cc5f7367e1d9ae7bd581a1bab212",
-         intel: "03da83e18bcc676ce8e458e66b55c79136f82ecbaa395c97b4e73c8ea5177b73"
+  version "0.4.15"
+  sha256 arm:   "40bb92f8e8ed79b1429a4e6caf2e023d0ea8b009ae7a9f3ec5499883ef47c02b",
+         intel: "ed0e152759aac7f5d16715206a40c94cfd55cded0f55cf9dd834115bcf522219"
 
   url "https://github.com/vishal-9878/dctl/releases/download/v#{version}/dctl-#{version}-macos-#{arch}.pkg"
   name "dctl"
