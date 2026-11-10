@@ -731,6 +731,153 @@ def r_server_add(d):
     return {"server": name}
 
 
+DEFAULTS_JSON = os.path.join(CONF, "defaults.json")   # pre-filled SSH user / key / port for new servers
+
+
+def load_defaults():
+    try:
+        d = json.load(open(DEFAULTS_JSON))
+        return {k: str(d.get(k) or "") for k in ("user", "key", "port")}
+    except (OSError, ValueError, AttributeError):
+        return {"user": "", "key": "", "port": ""}
+
+
+def r_defaults(d):
+    if d.get("set"):
+        new = {k: str(d.get(k) or "").strip() for k in ("user", "key", "port")}
+        if new["user"] and not re.fullmatch(r"[A-Za-z0-9._@\\-]+", new["user"]):
+            raise RemoteError("invalid user name")
+        if new["port"] and not (new["port"].isdigit() and 0 < int(new["port"]) < 65536):
+            raise RemoteError("port must be 1-65535")
+        if new["key"] and not os.path.isfile(os.path.expanduser(new["key"])):
+            raise RemoteError(f"key file not found on this computer: {new['key']}")
+        os.makedirs(CONF, exist_ok=True)
+        with open(DEFAULTS_JSON, "w") as f:
+            json.dump(new, f, indent=2)
+    return {"defaults": load_defaults()}
+
+
+# ---- import / export of the server list (connection details + page/group; never passwords) ----
+DEFAULT_KEYS = {"id_rsa", "id_ecdsa", "id_ecdsa_sk", "id_ed25519", "id_ed25519_sk", "id_dsa", "id_xmss"}
+
+
+def _ssh_g(name):
+    """Resolve a ~/.ssh/config Host with `ssh -G` so it can be exported as plain host/user/port/key."""
+    try:
+        out = subprocess.run(["ssh", "-G", name], capture_output=True, text=True, timeout=10).stdout
+    except Exception:
+        return None
+    c = {}
+    for line in out.splitlines():
+        k, _, v = line.partition(" ")
+        if k == "identityfile":
+            c.setdefault("keys", []).append(v)
+        else:
+            c.setdefault(k, v)
+    home = os.path.expanduser("~")
+    keys = [k.replace(home, "~", 1) if k.startswith(home) else k for k in c.get("keys", [])
+            if os.path.basename(k) not in DEFAULT_KEYS and os.path.isfile(os.path.expanduser(k))]
+    e = {"name": name, "host": c.get("hostname", name), "user": c.get("user", ""), "port": int(c.get("port", 22) or 22),
+         "key": keys[0] if keys else ""}
+    if c.get("proxyjump", "none") != "none":
+        e["jump"] = c["proxyjump"].split(",")[0]
+    return e
+
+
+def export_servers():
+    lay = load_layout() or {pg: {"ungrouped": [], "groups": []} for pg in PAGES}
+    where = {}
+    for pg in PAGES:
+        P = lay[pg]
+        for x in P["ungrouped"]:
+            where[x] = (pg, "")
+        for g in P["groups"]:
+            for x in g["servers"]:
+                where[x] = (pg, g["name"])
+    added = {a["name"]: a for a in added_servers()}
+    prot = protected()
+    names = list(where) + [n for n in added if n not in where]
+    with ThreadPoolExecutor(8) as ex:
+        resolved = dict(zip(names, ex.map(lambda n: dict(added[n]) if n in added else _ssh_g(n), names)))
+    out = []
+    for n in names:
+        e = resolved.get(n)
+        if not e:
+            continue
+        e = {k: e[k] for k in ("name", "host", "user", "port", "key", "jump") if e.get(k)}
+        e["page"], e["group"] = where.get(n, ("docker", ""))
+        if n in prot:
+            e["protected"] = True
+        out.append(e)
+    return {"dctl": "servers", "version": 1, "exported": time.strftime("%Y-%m-%d %H:%M:%S"), "servers": out}
+
+
+def _imp_key(key):
+    """A key path from another computer: use it if it exists here, else the same file name in ~/.ssh."""
+    if not key or os.path.isfile(os.path.expanduser(key)):
+        return key, ""
+    alt = "~/.ssh/" + os.path.basename(key.replace("\\", "/"))
+    if os.path.isfile(os.path.expanduser(alt)):
+        return alt, f"key found as {alt}"
+    return None, f"key file not found on this computer: {key} (copy it to ~/.ssh/ and import again)"
+
+
+def r_servers_import(d):
+    """check=True: report what would happen per server. Otherwise add the ticked ones (no connection test;
+    they show up offline if unreachable). Existing names are skipped, never overwritten."""
+    items, pick = d.get("servers"), set(d.get("pick") or [])
+    if not isinstance(items, list) or not items:
+        raise RemoteError("no servers in this file")
+    if len(items) > 1000:
+        raise RemoteError("too many servers (max 1000)")
+    have = set(servers())
+    res, adds = [], []
+    for raw in items:
+        if not isinstance(raw, dict):
+            continue
+        name = str(raw.get("name") or "").strip()
+        r = {"name": name, "host": str(raw.get("host") or ""), "user": str(raw.get("user") or ""), "status": "new", "note": ""}
+        res.append(r)
+        if name in have:
+            r["status"], r["note"] = "exists", "a server with this name already exists - skipped"
+            continue
+        key, note = _imp_key(str(raw.get("key") or "").strip())
+        if key is None:
+            r["status"], r["note"] = "error", note
+            continue
+        r["note"] = note
+        try:
+            e = _server_entry({"name": name, "host": r["host"], "user": r["user"], "port": raw.get("port") or 22,
+                               "key": key, "jump": "" if raw.get("jump") in (None, "") else str(raw["jump"])})
+        except RemoteError as ex:
+            r["status"], r["note"] = "error", str(ex)
+            continue
+        pg = raw.get("page") if raw.get("page") in PAGES else (d.get("page") if d.get("page") in PAGES else "docker")
+        grp = str(raw.get("group") or "").strip()
+        if grp and not re.fullmatch(r"[^<>\n]{1,40}", grp):
+            grp = ""
+        r["page"], r["group"] = pg, grp
+        have.add(name)
+        if not d.get("check") and name in pick:
+            adds.append((e, pg, grp, bool(raw.get("protected"))))
+    if d.get("check"):
+        return {"result": res}
+    if adds:
+        lst = added_servers(); lst += [e for e, *_ in adds]; save_added(lst)
+        with LAYOUT_LOCK:
+            lay = ensure_layout()
+            for e, pg, grp, _ in adds:
+                place(lay, pg, e["name"], grp)
+            save_layout(lay)
+        p = protected()
+        if any(pr for *_, pr in adds):
+            save_protected(p | {e["name"] for e, *_, pr in adds if pr})
+        names = [e["name"] for e, *_ in adds]
+        for n in names:                    # in the background: the list shows each one as it answers
+            threading.Thread(target=probe, args=(n,), daemon=True).start()
+    return {"added": [e["name"] for e, *_ in adds]}
+
+
 def r_server_get(d):
     a = next((x for x in added_servers() if x["name"] == d.get("name")), None)
     if not a:
@@ -1515,7 +1662,7 @@ def r_index(d):
 
 
 ROUTES = {"/api/servers": r_servers, "/api/server_add": r_server_add, "/api/server_remove": r_server_remove,
-          "/api/server_get": r_server_get, "/api/server_edit": r_server_edit,
+          "/api/server_get": r_server_get, "/api/defaults": r_defaults, "/api/servers_import": r_servers_import, "/api/server_edit": r_server_edit,
           "/api/scan": r_scan, "/api/stats": r_stats, "/api/hist": r_hist,"/api/sudo": r_sudo, "/api/file": r_file, "/api/validate": r_validate,
           "/api/save": r_save, "/api/discard": r_discard, "/api/action": r_action, "/api/remove": r_remove, "/api/bulk": r_bulk, "/api/dres": r_dres, "/api/dres_rm": r_dres_rm, "/api/dres_bulk": r_dres_bulk, "/api/compose": r_compose,
           "/api/logs": r_logs, "/api/inspect": r_inspect, "/api/exec": r_exec,
@@ -2497,6 +2644,17 @@ class H(BaseHTTPRequestHandler):
             self.send_response(200); self.send_header("Content-Type", "image/png")
             self.send_header("Cache-Control", "max-age=86400"); self.send_header("Content-Length", str(len(data)))
             self.end_headers(); self.wfile.write(data); return
+        if u.path == "/export_servers":
+            if parse_qs(u.query).get("t", [""])[0] != TOKEN:
+                return self._send(403, "forbidden", "text/plain")
+            body = json.dumps(export_servers(), indent=2).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Disposition", f'attachment; filename="dctl-servers-{time.strftime("%Y%m%d")}.json"')
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if u.path == "/dl":
             qs = parse_qs(u.query)
             if qs.get("t", [""])[0] != TOKEN:
@@ -3342,12 +3500,12 @@ function renderHome(quiet){
   <div class="hero" style="align-items:center;margin-bottom:18px"><div>
       <h1 style="font-size:24px;margin:0;letter-spacing:-.4px;display:flex;align-items:center;gap:10px">${ic(S.page==='pm2'?'bolt':'box',22)} ${PGT[S.page]} servers</h1>
       <p class="mut small" style="margin-top:4px">${S.hgroup?'Click a server to open it in its own tab':'Click a group to see its servers, or a server to open it in a tab'}${t?' · last checked '+t:''}</p></div>
-    <div class="hero-actions"><button class="btn ghost" id="hrefresh">${ic('restart',15)} Refresh</button><button class="btn" id="hgroup">${ic('folder',15)} New group</button><button class="btn primary" id="hadd">${ic('plus',15)} Add server</button></div></div>
+    <div class="hero-actions"><button class="btn ghost" id="hrefresh">${ic('restart',15)} Refresh</button><button class="btn ghost" id="hio" title="Export your server list to a file, or import servers from a file / pasted list">${ic('upload',15)} Import / Export</button><button class="btn" id="hgroup">${ic('folder',15)} New group</button><button class="btn primary" id="hadd">${ic('plus',15)} Add server</button></div></div>
   ${empty?`<div class="empty" style="border:1.5px dashed var(--line2);border-radius:var(--r)"><div class="bigic">${ic(S.page==='pm2'?'bolt':'box',22)}</div><b>No servers on the ${PGT[S.page]} page yet</b>
       <div style="margin:6px 0 16px">Add a server from your SSH config, or a new one.</div><button class="btn primary" data-addg="">${ic('plus',15)} Add server</button></div>`
     :`<div class="search hfilter"><span>${ic('search',15)}</span><input id="hq" placeholder="Filter servers by name or address…" autocomplete="off" value="${esc(S.hq||'')}"></div>${body}`}`;
   const hq=$('#hq');if(hq){hq.oninput=()=>{S.hq=hq.value;renderHome(true)};if(hadFocus){hq.focus();hq.setSelectionRange(caret,caret)}}
-  $('#hrefresh').onclick=e=>busy(e.currentTarget,loadHome);$('#hadd').onclick=()=>addServer(S.hgroup||'');$('#hgroup').onclick=newGroup;
+  $('#hrefresh').onclick=e=>busy(e.currentTarget,loadHome);$('#hadd').onclick=()=>addServer(S.hgroup||'');$('#hio').onclick=openServerIO;$('#hgroup').onclick=newGroup;
 }
 function gtile(g,by,i){const ss=g.servers.map(n=>by[n]).filter(Boolean),on=ss.filter(s=>!OFF.includes(s.state)).length,off=ss.length-on;
   const lock=ss.filter(s=>s.state==='need_password').length,run=S.page==='pm2'?null:ss.reduce((a,s)=>a+((counts(s)||{}).run||0),0);
@@ -3492,6 +3650,58 @@ async function editServer(name){
     }catch(e){$('#es_err').textContent=e.message;$('#myes').disabled=false}};
   $('#myes').onclick=go;$$('#mbox input').forEach(i=>i.onkeydown=e=>{if(e.key==='Enter')go()});
 }
+let AS_DEF={user:'',key:'',port:''};
+// ---------- import / export the server list ----------
+function ioParse(txt,df){   // one server per line: name host [user] [port] [key]  (spaces or commas; user@host:port works)
+  return txt.split(/\r?\n/).map(l=>l.trim()).filter(l=>l&&!l.startsWith('#')).map(l=>{
+    const f=l.split(/\s*,\s*|\s+/).filter(Boolean);let [name,host,user,port,key]=f;
+    if(f.length===1)host=name;
+    const m=/^(?:([^@\s]+)@)?([^:\s]+)(?::(\d+))?$/.exec(host||'');
+    if(m){host=m[2];if(m[1]&&!user)user=m[1];if(m[3]&&!port)port=m[3]}
+    if(port&&!/^\d+$/.test(port)&&!key){key=port;port=''}                            // "name host user ~/.ssh/k.pem" / "name host 22 ~/k.pem"
+    if(user&&/^\d+$/.test(user)&&!port){port=user;user=''}                           // "name host 2222"
+    if(user&&/(\.pem|\.key|^~|\/)/.test(user)&&!key){key=user;user=''}               // "name host ~/.ssh/k.pem"
+    if(f.length===1)name=host.split('.')[0];
+    return {name,host,user:user||df.user,port:+(port||df.port||22),key:key||df.key}})}
+function openServerIO(){let items=null,checked=null;
+  modal(`<div class="form"><h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('upload',18)}</span> Import / Export servers</h3>
+    <div class="dbsec"><b>Export</b><p class="small mut" style="margin:4px 0 10px">Every server with its host, user, port, key file path, jump host, page and group, as one <code>.json</code> file. Servers from <code>~/.ssh/config</code> are included too. Passwords are never in it; key files are referenced by path only, so copy them to <code>~/.ssh/</code> on the other computer yourself.</p>
+      <a class="btn primary" id="io_exp" style="text-decoration:none" href="/export_servers?t=${encodeURIComponent(TOKEN)}" download>${ic('download',15)} Download servers file</a></div>
+    <div class="dbsec" style="margin-top:12px"><b>Import</b><p class="small mut" style="margin:4px 0 10px">A file exported from dctl, or paste one server per line: <code>name host [user] [port] [key]</code> (spaces or commas; <code>user@host:port</code> works too). Empty user / port / key use your defaults. Servers whose name already exists are skipped.</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap"><label class="btn" style="cursor:pointer">${ic('folder',15)} Choose file…<input type="file" id="io_file" accept=".json,.txt,.csv,application/json,text/plain" class="hidden"></label><span class="dim small" id="io_fname"></span></div>
+      <textarea id="io_paste" spellcheck="false" placeholder="prod-api   10.0.0.12   ubuntu   22   ~/.ssh/prod.pem&#10;staging    deploy@10.0.0.20:2222&#10;web-1, 10.0.1.5" style="width:100%;min-height:96px;margin-top:10px;font:12.5px var(--mono);background:rgba(8,10,18,.7);border:1px solid var(--line2);border-radius:10px;padding:8px 12px;color:var(--fg);resize:vertical"></textarea>
+      <div id="io_prev" style="margin-top:10px"></div></div>
+    <div id="io_err" class="err" style="margin-top:10px"></div>
+    <div class="row end" style="margin-top:8px"><button class="btn ghost" id="mno">Close</button><button class="btn" id="io_check">${ic('search',15)} Check</button><button class="btn primary hidden" id="myes">${ic('check',15)} Import</button></div></div>`,true);
+  $('#mno').onclick=closeModal;
+  const err=t=>{$('#io_err').textContent=t||''};
+  const read=async()=>{
+    const txt=$('#io_paste').value.trim();if(!txt)throw new Error('Choose a file or paste some servers first');
+    if(/^[\[{]/.test(txt)){let j;try{j=JSON.parse(txt)}catch(_){throw new Error('This is not a valid dctl servers file (bad JSON)')}
+      const a=Array.isArray(j)?j:j.servers;if(!Array.isArray(a))throw new Error('No "servers" list in this file');return a}
+    return ioParse(txt,(await api('/api/defaults',{})).defaults)};
+  const count=()=>{const k=$$('#io_prev input:checked').length;$('#myes').innerHTML=ic('check',15)+` Import ${k} server${k===1?'':'s'}`;$('#myes').disabled=!k};
+  const check=async()=>{err('');try{items=await read()}catch(e){err(e.message);return}
+    $('#io_prev').innerHTML='<span class="spin"></span> <span class="mut">checking…</span>';
+    try{checked=(await api('/api/servers_import',{servers:items,check:1,page:S.page})).result}catch(e){$('#io_prev').innerHTML='';err(e.message);return}
+    const n=checked.filter(r=>r.status==='new').length;
+    $('#io_prev').innerHTML=`<div class="fblist" style="max-height:34vh">${checked.map((r,i)=>`<div class="dbrow" style="grid-template-columns:22px minmax(110px,1fr) minmax(120px,1fr) minmax(150px,1.4fr)">
+        <input type="checkbox" data-i="${i}" ${r.status==='new'?'checked':'disabled'}><span class="mono" title="${esc(r.name)}"><b>${esc(r.name||'(no name)')}</b></span>
+        <span class="mono dim small" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc((r.user?r.user+'@':'')+r.host)}">${esc((r.user?r.user+'@':'')+r.host)}</span>
+        <span class="small" style="white-space:normal;color:${r.status==='error'?'var(--bad)':r.status==='exists'?'var(--dim)':'var(--mut)'}">${r.status==='new'?esc((r.page==='pm2'?'PM2':'Docker')+(r.group?' › '+r.group:'')+(r.note?' · '+r.note:'')):esc(r.note)}</span></div>`).join('')}</div>
+      <div class="small dim" style="margin-top:6px">${n} new · ${checked.filter(r=>r.status==='exists').length} already there · ${checked.filter(r=>r.status==='error').length} with problems. Connections are not tested now; unreachable servers show as offline.</div>`;
+    $('#myes').classList.toggle('hidden',!n);count();
+    $$('#io_prev input[type=checkbox]').forEach(c=>c.onchange=count)};
+  $('#io_file').onchange=async e=>{const f=e.target.files[0];if(!f)return;if(f.size>2e6){err('File is too big');return}
+    $('#io_fname').textContent=f.name;$('#io_paste').value=await f.text();check()};
+  $('#io_paste').oninput=()=>{$('#myes').classList.add('hidden');$('#io_prev').innerHTML=''};
+  $('#io_check').onclick=check;
+  $('#myes').onclick=async()=>{const pick=$$('#io_prev input:checked').map(c=>checked[+c.dataset.i].name);if(!pick.length)return;
+    $('#myes').disabled=true;err('');
+    try{const j=await api('/api/servers_import',{servers:items,pick,page:S.page});closeModal();
+      toast(`${j.added.length} server${j.added.length===1?'':'s'} imported`,'ok');await loadHome()}
+    catch(e){err(e.message);$('#myes').disabled=false}}}
+
 function addServer(group){
   let mode='existing',auth='key';
   const avail=(S.known||[]).filter(k=>!k.pages.includes(S.page));
@@ -3509,6 +3719,7 @@ function addServer(group){
     <label>Authentication</label>
     <div class="seg" style="width:100%"><button data-auth="key" class="on" style="flex:1;justify-content:center">${ic('lock',14)} SSH key</button><button data-auth="pw" style="flex:1;justify-content:center">${ic('term',14)} Password</button></div>
     <div id="as_key_box"><label>Private key file (optional — your default keys are used if empty)</label><input id="as_key" placeholder="~/.ssh/my-server.pem"></div>
+    <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:10px;cursor:pointer;text-transform:none;letter-spacing:0"><input type="checkbox" id="as_def"> Remember this user, port and key for the next new server</label>
     <div id="as_pw_box" class="hidden"><label>SSH password</label><input id="as_pw" type="password">
       <div class="note" style="margin-top:10px;font-size:12.5px">Used <b>once</b> to add your SSH public key to the server (like <code>ssh-copy-id</code>). Afterwards no password is needed. The password is never stored.</div></div>
     <label>Jump host <span class="dim">(optional: only if this server is reachable just through another server / bastion)</span></label>
@@ -3525,6 +3736,9 @@ function addServer(group){
     $('#as_key_box').classList.toggle('hidden',auth!=='key');$('#as_pw_box').classList.toggle('hidden',auth!=='pw')});
   $('#mno').onclick=closeModal;
   if(mode==='new')$('#myes').innerHTML=ic('check',15)+' Test &amp; add';
+  api('/api/defaults',{}).then(j=>{const df=j.defaults;if(!$('#as_user'))return;   // pre-fill the saved defaults
+    if(df.user&&!$('#as_user').value)$('#as_user').value=df.user;if(df.key&&!$('#as_key').value)$('#as_key').value=df.key;
+    if(df.port&&$('#as_port').value==='22')$('#as_port').value=df.port;AS_DEF=df;$('#as_def').checked=!(df.user||df.key||df.port)}).catch(()=>{});
   const go=async()=>{
     const g=groupValue();if($('#as_group').value==='__new'&&!g){$('#as_err').textContent='Enter the new group name';return}
     if(mode==='existing'){const picked=$$('#as_pick input:checked').map(x=>x.value);if(!picked.length){$('#as_err').textContent='Tick at least one server';return}
@@ -3538,6 +3752,8 @@ function addServer(group){
     $('#myes').disabled=true;$('#as_err').innerHTML='<span class="spin"></span> <span class="mut">connecting…</span>';
     try{const j=await raw('/api/server_add',d);
       if(!j.ok){$('#as_err').textContent=j.error;$('#myes').disabled=false;return}
+      if($('#as_def').checked){const pt=String(d.port||'').trim(),nd={user:d.user.trim(),key:auth==='pw'?(AS_DEF.key||''):d.key.trim(),port:pt==='22'?'':pt};
+        try{await api('/api/defaults',{set:1,...nd})}catch(e){toast('Defaults not saved: '+esc(e.message),'bad')}}
       closeModal();toast(`<b>${esc(j.server)}</b> added`,'ok');await loadHome();
     }catch(e){$('#as_err').textContent=e.message;$('#myes').disabled=false}};
   $('#myes').onclick=go;$$('#as_new input').forEach(i=>i.onkeydown=e=>{if(e.key==='Enter')go()});
