@@ -253,6 +253,55 @@ class Protected(Exception):
         self.server, self.what = server, what
 
 
+class Danger(Exception):
+    def __init__(self, reasons):
+        super().__init__("dangerous command: " + "; ".join(reasons))
+        self.reasons = reasons
+
+
+# commands that can wipe a server, its data or its containers in one go: asked again with a typed confirmation
+DANGER_SH = [
+    (r"\brm\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*[rR][a-zA-Z]*\s+(-[a-zA-Z]+\s+)*(--no-preserve-root\s+)?(/|/\*|~|~/\*?|\$HOME/?\*?|\.\.?/?\*?|/(bin|boot|etc|home|lib\w*|opt|root|sbin|srv|usr|var)/?\*?)(\s|;|&|\||$)",
+     "rm -r on /, home or a system folder"),
+    (r"\b(mkfs(\.\w+)?|wipefs|fdisk|sfdisk|parted)\b", "formats or repartitions a disk"),
+    (r"\bdd\b[^;|&]*\bof=/dev/(sd|nvme|xvd|vd|hd|mmcblk)", "dd onto a disk device"),
+    (r">\s*/dev/(sd|nvme|xvd|vd|hd)[a-z0-9]*\b", "writes over a disk device"),
+    (r"\bdocker\s+(system|volume|image|container|network|builder)\s+prune\b", "docker prune deletes containers / images / volumes"),
+    (r"\bdocker\s+(rm|rmi)\b[^;|&]*\$\(\s*docker\b", "deletes all containers / images"),
+    (r"\bdocker[\s-]+compose\b[^;|&]*\bdown\b[^;|&]*(-v\b|--volumes|--rmi)", "compose down with volumes / images"),
+    (r"(?:^|[;&|(]|\bsudo|\bsystemctl)\s*(shutdown|poweroff|halt|reboot|init\s+[06])(?![\w./-])", "shuts down or reboots the server"),
+    (r"\brm\s+(-[a-zA-Z]+\s+)*-[a-zA-Z]*[rR][a-zA-Z]*\s+(-[a-zA-Z]+\s+)*/var/lib/(docker|mysql|postgresql|mongodb|containerd)/?(\s|;|&|\||$)",
+     "rm -r on a database / docker data folder"),
+    (r"\bchmod\s+(-[a-zA-Z]*\s+)*-?[a-zA-Z]*R[a-zA-Z]*\s+\S+\s+/(\s|$)|\bchown\s+(-[a-zA-Z]*\s+)*-?[a-zA-Z]*R[a-zA-Z]*\s+\S+\s+/(\s|$)", "changes permissions of the whole disk"),
+    (r":\(\)\s*\{\s*:\|:&\s*\};:", "fork bomb"),
+    (r"\biptables\s+(-F|--flush)\b|\bufw\s+(disable|reset)\b", "removes firewall rules"),
+    (r"\b(DROP|TRUNCATE)\s+(DATABASE|SCHEMA|TABLE)\b", "SQL: drops / empties a database or table"),
+]
+DANGER_SQL = [
+    (r"^\s*(DROP)\s+(DATABASE|SCHEMA)\b", "drops a whole database"),
+    (r"^\s*DROP\s+TABLE\b", "drops a table"),
+    (r"^\s*TRUNCATE\b", "empties a table"),
+    (r"^\s*(DELETE|UPDATE)\b(?![\s\S]*\bWHERE\b)", "DELETE / UPDATE without WHERE changes every row"),
+    (r"^\s*ALTER\s+TABLE\b[\s\S]*\bDROP\b", "removes a column / index"),
+    (r"^\s*(DROP\s+USER|REVOKE|GRANT)\b", "changes database users / permissions"),
+]
+
+
+DANGER_JSON = json.dumps({"sh": DANGER_SH, "sql": DANGER_SQL}).replace("</", "<\\/")
+
+
+def danger_check(d, text, sql=False):
+    """Raise Danger unless the user already confirmed (danger_ok) this exact text."""
+    if d.get("danger_ok"):
+        return
+    found = []
+    for pat, why in (DANGER_SQL if sql else DANGER_SH):
+        if re.search(pat, text, re.I | re.M) and why not in found:
+            found.append(why)
+    if found:
+        raise Danger(found)
+
+
 def guard(d, server, what):
     """Protected servers: the UI must send the server name typed by the user (confirm_server) for any change."""
     if server in protected() and server not in (d.get("confirm_server") or "").split(","):
@@ -1537,6 +1586,7 @@ def r_inspect(d):
 
 def r_exec(d):
     c = get_c(d)
+    danger_check(d, d.get("cmd") or "")
     guard(d, c["server"], f"run a command in container {c['name']}")
     return out_of(*drun(c["server"], f"$D exec {q(c['name'])} sh -c {q(d['cmd'])} 2>&1", timeout=120))
 
@@ -1816,6 +1866,7 @@ def r_multirun(d):
         raise RemoteError("enter a command")
     known = servers()
     srvs = [x for x in srvs if x in known][:50]
+    danger_check(d, cmd)
     for sv in srvs:
         guard(d, sv, "run a command")
     tmo = max(5, min(int(d.get("timeout") or 120), 900))
@@ -2997,7 +3048,7 @@ def _db_name(n, what="database"):
     return n
 
 
-def _db_run(s, inst, op, feed="", outer="", timeout=120):
+def _db_run(s, inst, op, feed="", outer="", timeout=120, extra=b""):
     """Run `op` where mysql lives (in the container, or on the server) with the login set up.
     The password goes as the first stdin line, then whatever `feed` prints (the .sql to import)."""
     c = DB_CREDS.get((s, inst))
@@ -3011,7 +3062,7 @@ def _db_run(s, inst, op, feed="", outer="", timeout=120):
         run = f"$DK exec -i {q(inst[2:])} env X= sh -c {q(inner)}"
         lazy = not need_docker_root(s)
     script = f'IFS= read -r DBPW; B="$HOME"/{DB_DIR}; ' + (outer or "@@PIPE").replace("@@PIPE", f"{src} | {run}")
-    return srun(s, script, timeout=timeout, lazy=lazy, data=(((c or {}).get("pw") or "") + "\n").encode())
+    return srun(s, script, timeout=timeout, lazy=lazy, data=(((c or {}).get("pw") or "") + "\n").encode() + extra)
 
 
 def _db_err(err, out=b""):
@@ -3231,7 +3282,147 @@ def r_db_import(d):
     return {"secs": round(time.time() - t0, 1), "backup": backup, "warn": _db_err(err)}
 
 
-ROUTES.update({"/api/db_list": r_db_list, "/api/db_login": r_db_login, "/api/db_export": r_db_export, "/api/db_progress": r_db_progress,
+
+# ---- SQL query runner: read-only by default (only SELECT/SHOW/... and inside a READ ONLY transaction) ----
+SQL_RO = {"select", "show", "desc", "describe", "explain", "with", "help"}
+SQL_WRITE_COUNT = {"insert", "update", "delete", "replace"}
+XML_BAD = re.compile("[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+
+
+def sql_split(sql):
+    """Split on ; outside quotes and comments. Returns the statements without comments-only parts."""
+    out, cur, i, n = [], [], 0, len(sql)
+    while i < n:
+        c = sql[i]
+        if c in "'\"`":
+            j = i + 1
+            while j < n and sql[j] != c:
+                j += 2 if sql[j] == "\\" and c != "`" else 1
+            cur.append(sql[i:j + 1]); i = j + 1; continue
+        if c == "#" or (c == "-" and sql[i:i + 2] == "--" and (i + 2 >= n or sql[i + 2] in " \t\r\n")):
+            j = sql.find("\n", i); j = n if j < 0 else j
+            cur.append(" "); i = j; continue
+        if c == "/" and sql[i:i + 2] == "/*":
+            j = sql.find("*/", i + 2); j = n if j < 0 else j + 2
+            cur.append(" "); i = j; continue
+        if c == ";":
+            out.append("".join(cur)); cur = []; i += 1; continue
+        cur.append(c); i += 1
+    out.append("".join(cur))
+    return [x.strip() for x in out if x.strip()]
+
+
+def _sql_kw(st):
+    m = re.match(r"[\s(]*([A-Za-z]+)", st)
+    return m.group(1).lower() if m else ""
+
+
+def _sql_parse(xml_text, maxrows):
+    import xml.etree.ElementTree as ET
+    body = re.sub(r"<\?xml[^>]*\?>", "", XML_BAD.sub("�", xml_text))
+    p = ET.XMLPullParser(events=("start", "end"))
+    res, cur, row, truncated = [], None, None, False
+    try:
+        p.feed("<all>" + body + "</all>")
+        p.close()
+    except ET.ParseError:
+        truncated = True
+
+    def events():                  # stops quietly where the XML breaks (output cut off)
+        nonlocal truncated
+        try:
+            yield from p.read_events()
+        except ET.ParseError:
+            truncated = True
+    for ev, el in events():
+        tag = el.tag.split("}")[-1]
+        if ev == "start" and tag == "resultset":
+            cur = {"statement": (el.get("statement") or "")[:500], "cols": [], "rows": [], "more": 0}
+            res.append(cur)
+        elif ev == "start" and tag == "row" and cur is not None:
+            row = []
+        elif ev == "end" and tag == "field" and row is not None:
+            name = el.get("name") or ""
+            if len(cur["rows"]) == 0 and name not in cur["cols"]:
+                cur["cols"].append(name)
+            nil = any(k.endswith("nil") and v == "true" for k, v in el.attrib.items())
+            row.append(None if nil else (el.text or ""))
+            el.clear()
+        elif ev == "end" and tag == "row" and cur is not None and row is not None:
+            if len(cur["rows"]) < maxrows:
+                cur["rows"].append([v if v is None or len(v) <= 4000 else v[:4000] + "…" for v in row])
+            else:
+                cur["more"] += 1
+            row = None
+    return res, truncated
+
+
+def r_db_query(d):
+    s, inst = _db_inst(d)
+    db = _db_name(d["db"]) if d.get("db") else ""
+    sql = str(d.get("sql") or "")
+    if len(sql) > 500_000:
+        raise RemoteError("the SQL is too long (max 500 KB here; import a .sql file instead)")
+    stmts = sql_split(sql)
+    if not stmts:
+        raise RemoteError("nothing to run")
+    if len(stmts) > 200:
+        raise RemoteError("too many statements (max 200 here; import a .sql file instead)")
+    write = bool(d.get("write"))
+    maxrows = max(1, min(int(d.get("limit") or 1000), 10000))
+    if not write:
+        for st in stmts:
+            k = _sql_kw(st)
+            if (k not in SQL_RO or re.search(r"\binto\s+(outfile|dumpfile)\b", st, re.I)
+                    or (k == "with" and re.search(r"\b(update|delete|insert|replace)\b", st, re.I))):
+                raise RemoteError(f"Read-only mode runs only SELECT, SHOW, DESCRIBE and EXPLAIN. "
+                                  f"Turn on “Allow changes” to run: {st[:120]}")
+        body = "SET SESSION TRANSACTION READ ONLY;\nSTART TRANSACTION READ ONLY;\n" + ";\n".join(stmts) + ";\nROLLBACK;\n"
+    else:
+        for st in stmts:
+            danger_check(d, st, sql=True)
+        guard(d, s, "run SQL that can change data" + (f" in {db}" if db else ""))
+        body = "".join(st + ";\n" + (f"SELECT ROW_COUNT() AS `rows affected`;\n" if _sql_kw(st) in SQL_WRITE_COUNT else "")
+                       for st in stmts)
+    cap = 40_000_000
+    op = (f'{{ $X "$M" "$@" --xml --quick --default-character-set=utf8mb4 {("--database=" + q(db)) if db else ""}; '
+          f'echo "@@RC $?" >&2; }} | head -c {cap}')
+    tmo = max(5, min(int(d.get("timeout") or 120), 3600))
+    t0 = time.time()
+    rc, out, err = _db_run(s, inst, op, feed="cat", timeout=tmo, extra=body.encode())
+    ms = int((time.time() - t0) * 1000)
+    errt = err.decode("utf-8", "replace") if isinstance(err, bytes) else err
+    m = re.search(r"^@@RC (\d+)$", errt, re.M)
+    mrc = int(m.group(1)) if m else rc
+    results, broken = _sql_parse(out.decode("utf-8", "replace"), maxrows)
+    error = re.sub(r" at line \d+", "", _db_err(errt)) if mrc != 0 else ""   # line numbers count our own wrapper lines
+    if mrc == 141 or len(out) >= cap:
+        error = (error + "\n" if error else "") + "output too big - stopped after 40 MB; add a LIMIT"
+    return {"results": results, "error": error, "ms": ms, "write": write, "statements": len(stmts),
+            "truncated": broken and not error}
+
+
+def r_db_restore(d):
+    """A whole dump with its own CREATE DATABASE / USE lines (e.g. an "all databases" export): run it as it is."""
+    s, inst = _db_inst(d)
+    n = _upname(d.get("file"))
+    if not (n.endswith(".sql") or n.endswith(".sql.gz")):
+        raise RemoteError("choose a .sql or .sql.gz file")
+    guard(d, s, f"restore {n} (every database in the file)")
+    if not d.get("danger_ok"):
+        raise Danger([f"restores every database that is in {n}: tables in it replace the ones with the same name"])
+    backup = _db_dump(s, inst, "", (inst[2:] if inst != "host" else s) + "-before-restore") if d.get("backup") else None
+    unz = "gzip -dc" if n.endswith(".gz") else "cat"
+    t0 = time.time()
+    rc, out, err = _db_run(s, inst, 'exec $X "$M" "$@" --default-character-set=utf8mb4',
+                           feed=f'{unz} < "$HOME"/{DB_DIR}/{q(n)}', timeout=6 * 3600)
+    if rc != 0:
+        raise RemoteError("the restore stopped at this error (statements before it were applied, nothing after it):\n" + (_db_err(err) or f"exit {rc}")
+                          + (f"\n\nA backup from before the restore is on the server: {backup['path']}" if backup else ""))
+    return {"secs": round(time.time() - t0, 1), "backup": backup, "warn": _db_err(err)}
+
+
+ROUTES.update({"/api/db_query": r_db_query, "/api/db_restore": r_db_restore, "/api/db_list": r_db_list, "/api/db_login": r_db_login, "/api/db_export": r_db_export, "/api/db_progress": r_db_progress,
                "/api/db_files": r_db_files, "/api/db_rmfile": r_db_rmfile, "/api/db_import": r_db_import})
 
 
@@ -3296,7 +3487,7 @@ class H(BaseHTTPRequestHandler):
         if not self._host_ok():
             return self._send(403, "forbidden", "text/plain")
         if urlparse(self.path).path in ("/", "/index.html"):        # "/?embed=1&server=…" = a server tab
-            return self._send(200, HTML.replace("__TOKEN__", TOKEN).replace("__THEME__", SETTINGS["theme"]).replace("__ACCENT__", SETTINGS["accent"]).replace("__HC__", "1" if SETTINGS["homecheck"] else "0").replace("__NOPTY__", "true" if IS_WIN else "false"), "text/html; charset=utf-8")
+            return self._send(200, HTML.replace("__TOKEN__", TOKEN).replace("__THEME__", SETTINGS["theme"]).replace("__ACCENT__", SETTINGS["accent"]).replace("__HC__", "1" if SETTINGS["homecheck"] else "0").replace("__NOPTY__", "true" if IS_WIN else "false").replace("__DANGER__", DANGER_JSON), "text/html; charset=utf-8")
         u = urlparse(self.path)
         if u.path in ("/icon.png", "/favicon.ico"):
             try:
@@ -3389,6 +3580,8 @@ class H(BaseHTTPRequestHandler):
             res = {"ok": False, "need_sudo": str(e)}
         except Protected as e:
             res = {"ok": False, "protected": e.server, "what": e.what}
+        except Danger as e:
+            res = {"ok": False, "danger": e.reasons}
         except Exception as e:
             res = {"ok": False, "error": str(e)}
         self._send(200, json.dumps(res), "application/json")
@@ -3874,6 +4067,14 @@ body.dnd .gtile,body.dnd .stile{transition:none}body.dnd .stile:hover,body.dnd .
 .emgrid{display:flex;flex-wrap:wrap;gap:6px}
 .emb{width:36px;height:36px;border-radius:9px;border:1px solid var(--line2);background:var(--glass2);font-size:18px;cursor:pointer;display:grid;place-items:center;color:var(--mut);padding:0}
 .emb.on{border-color:var(--a1);box-shadow:0 0 0 2px rgba(var(--a1rgb),.35)}
+
+.dqwrite{border-color:var(--warn)!important;box-shadow:0 0 0 1px rgba(255,176,32,.25)}
+.dqbox{margin-top:10px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:rgba(var(--wx),.02)}
+.dqwrap{overflow:auto;max-height:45vh;margin-top:6px;border-radius:8px;border:1px solid var(--line)}
+.qtable{border-collapse:collapse;font-family:var(--mono);font-size:12px;min-width:100%}
+.qtable th{position:sticky;top:0;background:var(--bg2);text-align:left;padding:6px 10px;border-bottom:1px solid var(--line2);white-space:nowrap;font-weight:600}
+.qtable td{padding:4px 10px;border-bottom:1px solid var(--line);white-space:pre;max-width:420px;overflow:hidden;text-overflow:ellipsis;vertical-align:top}
+.qtable tr:hover td{background:rgba(var(--a1rgb),.06)}.qtable .qnull{color:var(--dim);font-style:italic}
 #toasts{position:fixed;right:20px;bottom:20px;display:flex;flex-direction:column;gap:10px;z-index:80}
 .toast{display:flex;align-items:center;gap:10px;padding:12px 16px;border-radius:12px;background:rgba(var(--pn),.95);border:1px solid var(--line2);box-shadow:var(--shadow);backdrop-filter:blur(12px);animation:tin .3s cubic-bezier(.2,.8,.2,1);max-width:420px}
 .toast.ok{border-left:3px solid var(--ok)}.toast.bad{border-left:3px solid var(--bad)}.toast.info{border-left:3px solid var(--a1)}
@@ -3987,6 +4188,7 @@ $('#topnewtab').innerHTML=ic('plus',15)+' Open in tab';$('#topnewtab').onclick=(
 $('#backhome').innerHTML=ic('back',18);$('#srvopt').innerHTML=ic('more',16);$('#srvopt').onclick=()=>S.fserver&&serverMenu(S.fserver);$('#rescan').innerHTML=ic('restart',15)+' Refresh';
 
 // ---------- api / ui primitives ----------
+const DANGER=__DANGER__;
 let LOCKUI=false,LOCKHIT=false,LOCKCFG={enabled:false,idle:10},lastAct=Date.now();
 async function raw(path,data){
   const r=await fetch(path,{method:'POST',headers:{'X-Dctl':TOKEN,'Content-Type':'application/json'},body:JSON.stringify(data||{})});
@@ -3998,6 +4200,8 @@ async function raw(path,data){
 async function api(path,data){
   const j=await raw(path,data);
   if(j.need_sudo){ if(await askSudo(j.need_sudo)) return api(path,data); throw new Error('sudo password needed for '+j.need_sudo); }
+  if(j.danger){ if(await dangerConfirm(j.danger)) return api(path,{...data,danger_ok:true});
+    throw new Error('Cancelled — the dangerous command was not run'); }
   if(j.protected){ if(await protectConfirm(j.protected,j.what))
       return api(path,{...data,confirm_server:[data&&data.confirm_server,j.protected].filter(Boolean).join(',')});
     throw new Error(`Cancelled — ${j.protected} is a protected server`); }
@@ -4023,6 +4227,19 @@ function closeDlg2(){$('#modal2').classList.add('hidden');$('#mbox2').innerHTML=
 function confirm2(msg,ok='Confirm'){return new Promise(res=>{   // like confirmBox, but on top of an open window (editor, files…)
   dlg2(`<h3>${ic('info',20)} Are you sure?</h3><p>${msg}</p><div class="row end"><button class="btn ghost" id="c2no">Cancel</button><button class="btn primary" id="c2yes">${esc(ok)}</button></div>`);
   $('#c2no').onclick=()=>{closeDlg2();res(false)};$('#c2yes').onclick=()=>{closeDlg2();res(true)};$('#c2yes').focus()})}
+function dangerIn(text,sql){const why=[],cands=[text];let m;const re=/[$#>%]\s+/g;while((m=re.exec(text)))cands.push(text.slice(m.index+m[0].length));
+  for(const [p,w] of [...DANGER.sh,...(sql?DANGER.sql:[])]){let r;try{r=new RegExp(p,'im')}catch(_){continue}if(!why.includes(w)&&cands.some(c=>r.test(c)))why.push(w)}return why}
+function dangerConfirm(reasons,term){return new Promise(res=>{
+  dlg2(`<h3 style="color:var(--bad)">${ic('alert',20)} Dangerous command</h3>
+   <p style="margin:4px 0 8px">This ${term?'line':'command'} can do damage that can't be undone:</p>
+   <ul style="margin:0 0 10px;padding-left:20px">${reasons.map(r=>`<li><b>${esc(r)}</b></li>`).join('')}</ul>
+   <div class="form"><label>Type <code>yes</code> to run it anyway</label><input id="d2in" autocomplete="off" spellcheck="false"></div>
+   <div class="row end" style="margin-top:6px"><button class="btn ghost" id="d2no">Cancel</button><button class="btn danger" id="d2yes" disabled>${ic('alert',14)} Run it</button></div>`);
+  $('#d2in').oninput=()=>{$('#d2yes').disabled=$('#d2in').value.trim().toLowerCase()!=='yes'};
+  $('#d2in').onkeydown=e=>{if(e.key==='Enter'&&!$('#d2yes').disabled)$('#d2yes').click();if(e.key==='Escape')$('#d2no').click()};
+  $('#d2no').onclick=()=>{closeDlg2();res(false)};$('#d2yes').onclick=()=>{closeDlg2();res(true)};setTimeout(()=>$('#d2in').focus(),30)})}
+function termLine(term){const b=term.buffer.active;let y=b.baseY+b.cursorY,l=b.getLine(y);while(l&&l.isWrapped&&y>0){y--;l=b.getLine(y)}
+  let s='';for(let k=y;;k++){const ln=b.getLine(k);if(!ln||(k>y&&!ln.isWrapped))break;s+=ln.translateToString(true)}return s}
 function protectConfirm(server,what){return new Promise(res=>{
   dlg2(`<h3>${ic('shield',20)} ${esc(server)} is protected</h3>
    <p>You are about to <b>${esc(what||'make a change')}</b> on a protected server.</p>
@@ -5175,7 +5392,7 @@ async function dbFiles(){try{const j=await api('/api/db_files',{server:DB.server
   const el=$('#dbfiles');if(!el)return;
   el.innerHTML=DB.files.length?DB.files.map(f=>`<div class="dbrow" data-file="${esc(f.name)}"><span class="mono" title="${esc(f.name)}">${esc(f.name)}</span>
      <span class="dim small">${fmtB(f.size)}</span><span class="dim small">${new Date(f.mtime*1000).toLocaleString()}</span>
-     <span class="dbacts"><button class="btn sm primary" data-da="dl">${ic('download',13)} Download</button><button class="btn sm" data-da="imp">${ic('upload',13)} Import…</button><button class="btn sm" data-da="rm" title="Delete this file from the server">${ic('x',13)}</button></span></div>`).join('')
+     <span class="dbacts"><button class="btn sm primary" data-da="dl">${ic('download',13)} Download</button><button class="btn sm" data-da="rest" title="Put this backup back into its database">${ic('restart',13)} Restore…</button><button class="btn sm ghost" data-da="imp" title="Import into any database">${ic('upload',13)} Import…</button><button class="btn sm" data-da="rm" title="Delete this file from the server">${ic('x',13)}</button></span></div>`).join('')
    :'<div class="mut small" style="padding:14px">No backups yet. Exports are saved here.</div>'}
 const dbInst=id=>(DB.data&&DB.data.instances.find(i=>i.inst===id));
 function dbRender(){const el=$('#dbbody');if(!el||!DB.data)return;const d=DB.data;
@@ -5186,11 +5403,11 @@ function dbRender(){const el=$('#dbbody');if(!el||!DB.data)return;const d=DB.dat
       <b>${esc(i.label)}</b><span class="tag mut">${i.kind==='host'?'on the server':'container'}</span>
       <span class="dim small mono" title="${esc(i.image)}">${esc(i.version?(/mariadb/i.test(i.version)?'MariaDB ':'MySQL ')+i.version.replace(/-.*$/,''):i.image)}${i.user?' · '+esc(i.user):''}</span>
       <span class="grow"></span>
-      ${i.ok?`<button class="btn sm" data-da="shell" title="Open the mysql command line in the terminal">${ic('term',13)} SQL shell</button><button class="btn sm" data-da="expall" title="All databases in one file">${ic('download',13)} Export all</button><button class="btn sm" data-da="imp">${ic('upload',13)} Import…</button>`:''}
+      ${i.ok?`<button class="btn sm" data-da="query" title="Run SQL here and see the results as a table (read-only unless you allow changes)">${ic('code',13)} Query</button><button class="btn sm" data-da="shell" title="Open the mysql command line in the terminal">${ic('term',13)} SQL shell</button><button class="btn sm" data-da="expall" title="All databases in one file">${ic('download',13)} Export all</button><button class="btn sm" data-da="imp">${ic('upload',13)} Import…</button>`:''}
       <button class="btn sm ghost" data-da="login" title="Use a different MySQL user">${ic('lock',13)} ${i.login?'Login: '+esc(i.login.sudo&&!i.login.user?'sudo':i.login.user||'default'):'Log in…'}</button></div>
      ${i.ok?`<div class="fblist" style="margin-top:8px;max-height:34vh">${dbs.map(x=>`<div class="dbrow" data-db="${esc(x.name)}"><span class="mono" title="${esc(x.name)}">${ic('disk',13)} ${esc(x.name)}${x.system?' <span class="tag mut">system</span>':''}</span>
         <span class="dim small">${fmtB(x.size)}</span><span class="dim small">${x.tables} table${x.tables===1?'':'s'}</span>
-        <span class="dbacts"><button class="btn sm ghost" data-da="shell" title="mysql command line with this database selected">${ic('term',13)}</button><button class="btn sm primary" data-da="exp">${ic('download',13)} Export</button><button class="btn sm" data-da="imp">${ic('upload',13)} Import…</button></span></div>`).join('')
+        <span class="dbacts"><button class="btn sm ghost" data-da="query" title="Run SQL on this database">${ic('code',13)} Query</button><button class="btn sm ghost" data-da="shell" title="mysql command line with this database selected">${ic('term',13)}</button><button class="btn sm primary" data-da="exp">${ic('download',13)} Export</button><button class="btn sm" data-da="imp">${ic('upload',13)} Import…</button></span></div>`).join('')
         ||'<div class="mut small" style="padding:12px">No databases yet. Use Import… to create one from a file.</div>'}</div>
         ${hid||DB.sys?`<label class="small dim" style="display:flex;gap:6px;align-items:center;margin-top:6px;cursor:pointer"><input type="checkbox" data-da="sys" ${DB.sys?'checked':''}> show system databases (${i.dbs.filter(x=>x.system).length})</label>`:''}`
       :`<div class="note ${i.need_login?'warn':'bad'}" style="margin-top:8px">${i.need_login?'Could not log in automatically. ':''}<span class="mono small" style="white-space:pre-wrap">${esc(i.error)}</span>
@@ -5200,6 +5417,8 @@ function dbClick(e){const b=e.target.closest('[data-da]');if(!b)return;const a=b
   if(a==='sys'){DB.sys=b.checked;dbRender();return}
   const box=b.closest('[data-inst]'),inst=b.dataset.inst||(box&&box.dataset.inst),row=b.closest('[data-db]'),fr=b.closest('[data-file]');
   if(a==='login')return dbLoginForm(inst);
+  if(a==='query')return dbQuery(inst,row?row.dataset.db:'');
+  if(a==='rest')return dbRestoreFile(fr.dataset.file);
   if(a==='shell'){const i=dbInst(inst);closeModal();openTerm(DB.server,{db:inst,dbn:row?row.dataset.db:'',dbl:i?i.label:'mysql'});return}
   if(a==='exp'||a==='expall')return dbExport(inst,a==='exp'?row.dataset.db:'');
   if(a==='imp')return dbImportForm(fr?null:inst,row?row.dataset.db:null,fr?{file:fr.dataset.file}:{});
@@ -5248,9 +5467,11 @@ function dbImportForm(inst,db,src){const ins=(DB.data?DB.data.instances:[]).filt
    <div class="row end" style="gap:8px;margin-top:8px"><button class="btn ghost" id="dicx">Cancel</button><button class="btn primary" id="digo">${ic('upload',14)} Import</button></div>`);
   let local=src.local||null;
   const fill=()=>{const i=dbInst($('#diinst').value),cur=$('#didb').value||db;
-    $('#didb').innerHTML=i.dbs.filter(x=>!x.system).map(x=>`<option value="${esc(x.name)}" ${x.name===cur?'selected':''}>${esc(x.name)}</option>`).join('')+'<option value="@new">+ New database…</option>';
+    $('#didb').innerHTML=i.dbs.filter(x=>!x.system).map(x=>`<option value="${esc(x.name)}" ${x.name===cur?'selected':''}>${esc(x.name)}</option>`).join('')+'<option value="@new">+ New database…</option><option value="@whole">Every database in the file (as the file says)</option>';
     if(!i.dbs.some(x=>!x.system&&x.name===cur))$('#didb').value=i.dbs.some(x=>!x.system)?$('#didb').options[0].value:'@new';side()};
-  const side=()=>{const nw=$('#didb').value==='@new';$('#dinewbox').classList.toggle('hidden',!nw);$('#dibk').disabled=nw;$('#dibkl').style.opacity=nw?.5:1;if(nw)setTimeout(()=>$('#dinew').focus(),20)};
+  const side=()=>{const nw=$('#didb').value==='@new',wh=$('#didb').value==='@whole';$('#dinewbox').classList.toggle('hidden',!nw);$('#dibk').disabled=nw;$('#dibkl').style.opacity=nw?.5:1;if(nw)setTimeout(()=>$('#dinew').focus(),20);
+    $('#dibkl').lastChild.textContent=wh?' (all databases are backed up into one file first)':' (saved with the other backups, so you can go back)';
+    $('#dibkl').childNodes[1].textContent=wh?' Back up all databases first ':' Back up this database first '};
   $('#diinst').onchange=fill;$('#didb').onchange=side;fill();
   $('#disrc').onchange=()=>{if($('#disrc').value!=='@pick')return;const inp=document.createElement('input');inp.type='file';inp.accept='.sql,.gz';
     inp.onchange=()=>{const f=inp.files[0];if(!f){$('#disrc').selectedIndex=0;return}local=f;const o=$('#disrc').querySelector('option[value="@local"]')||document.createElement('option');
@@ -5263,6 +5484,7 @@ async function dbImport(local){if(DB.busy){toast('Wait for the running export or
   if(!db){toast('Type a name for the new database','info');$('#dinew').focus();return}
   const fname=srcv==='@local'?local.name:srcv;
   if(!/\.sql(\.gz)?$/i.test(fname)){toast('Only .sql or .sql.gz files can be imported','bad');return}
+  if(db==='@whole')return dbWhole(local,srcv,inst,$('#dibk').checked);
   if(nw&&i.dbs.some(x=>x.name===db)){toast(`A database named ${esc(db)} already exists — pick it from the list instead`,'bad');return}
   const st=h=>{if($('#dichk'))$('#dichk').innerHTML=h},btn=$('#digo');DB.busy=true;btn.disabled=true;
   try{let name=fname;
@@ -5285,6 +5507,72 @@ async function dbImport(local){if(DB.busy){toast('Wait for the running export or
     $('#dbok').onclick=()=>dbPane('');toast(`Imported into <b>${esc(db)}</b>`,'ok');dbLoad();dbFiles()}
   catch(e){DB.busy=false;if(btn)btn.disabled=false;if(!e.message){st('');return}
     st(`<div class="note bad"><b>Import failed</b><pre class="term" style="max-height:30vh;overflow:auto;margin:6px 0 0;white-space:pre-wrap">${esc(e.message)}</pre></div>`);dbLoad()}}
+
+// ---------- restore a dctl backup / a whole dump ----------
+function dbRestoreFile(file){const ins=(DB.data?DB.data.instances:[]).filter(i=>i.ok);
+  if(!ins.length){toast('No database you are logged in to on this server','info');return}
+  const safe=x=>x.replace(/[^A-Za-z0-9_.-]+/g,'_').replace(/^[._]+|[._]+$/g,'')||'db';
+  const pre=file.replace(/-\d{8}-\d{6}\.sql(\.gz)?$/i,'');let inst=ins[0].inst,db=null;
+  for(const i of ins){const L=safe(i.kind==='host'?DB.server:i.label);
+    for(const suf of [L,L+'-before-import',L+'-before-restore'])if(pre.endsWith('-'+suf)){inst=i.inst;db=pre.slice(0,-suf.length-1);break}if(db)break}
+  if(db==='all-databases'){dbImportForm(inst,null,{file});$('#didb').value='@whole';$('#didb').onchange();return}
+  const i=dbInst(inst),hit=db&&i.dbs.find(x=>!x.system&&safe(x.name)===db);
+  dbImportForm(inst,hit?hit.name:null,{file});
+  if(db&&!hit){$('#didb').value='@new';$('#didb').onchange();$('#dinew').value=db}}
+async function dbWhole(local,srcv,inst,backup){const i=dbInst(inst),st=h=>{if($('#dichk'))$('#dichk').innerHTML=h},btn=$('#digo');
+  let name=srcv==='@local'?local.name:srcv;DB.busy=true;btn.disabled=true;
+  try{if(srcv==='@local'){const dir=(await api('/api/db_files',{server:DB.server,mk:1})).dir;
+      let chk=await api('/api/upcheck',{server:DB.server,dir,names:[name]}),over=false;
+      if(chk.exists.length){DB.busy=false;if(!await confirm2(`<code>${esc(name)}</code> is already in <code>${esc(chk.path)}</code>. Replace it with the file from this computer?`,'Replace'))throw new Error('');DB.busy=true;over=true}
+      st(`<div class="upl"><b>${esc(name)}</b><div class="mbar"><i id="dibar" style="width:0%;background:var(--a1)"></i></div><span class="dim mono" id="dipct">uploading</span></div>`);
+      await upOne(chk.ticket,local,over,p=>{if($('#dibar'))$('#dibar').style.width=(p*100).toFixed(1)+'%';if($('#dipct'))$('#dipct').textContent=p>=1?'done':Math.round(p*100)+'%'});dbFiles()}
+    DB.busy=false;
+    if(!await confirm2(`Restore <code>${esc(name)}</code> on <b>${esc(i.label)}</b> exactly as the file says?<br><br>Every database in the file is created if missing, and its tables <b>replace</b> the tables with the same name. ${backup?'All databases are backed up first.':'<b style="color:var(--warn)">No backup will be made.</b>'}`,'Restore'))throw new Error('');
+    DB.busy=true;const t0=Date.now();st(`<span class="spin"></span> ${backup?'backing up all databases, then ':''}restoring… <span id="ditm"></span>`);
+    const tm=setInterval(()=>{if($('#ditm'))$('#ditm').textContent=Math.round((Date.now()-t0)/1000)+'s'},1000);
+    let r;try{r=await api('/api/db_restore',{server:DB.server,inst,file:name,backup})}finally{clearInterval(tm)}
+    DB.busy=false;dbPane(`<div class="row" style="gap:8px;flex-wrap:wrap"><b style="color:var(--ok)">${ic('check',14)} Restored ${esc(name)}</b><span class="dim small">${r.secs}s</span><span class="grow"></span><button class="btn sm ghost" id="dbok">OK</button></div>
+      ${r.backup?`<div class="small dim mono" style="margin-top:6px">Backup from before: ${esc(r.backup.path)} (${fmtB(r.backup.size)})</div>`:''}${r.warn?`<pre class="term" style="max-height:20vh;overflow:auto;margin-top:8px">${esc(r.warn)}</pre>`:''}`);
+    $('#dbok').onclick=()=>dbPane('');toast('Restored '+esc(name),'ok');dbLoad();dbFiles()}
+  catch(e){DB.busy=false;if(btn)btn.disabled=false;if(!e.message){st('');return}
+    st(`<div class="note bad"><b>Restore failed</b><pre class="term" style="max-height:30vh;overflow:auto;margin:6px 0 0;white-space:pre-wrap">${esc(e.message)}</pre></div>`);dbLoad()}}
+
+// ---------- SQL query runner ----------
+function sqlHist(){try{return JSON.parse(localStorage.getItem('dctl.sqlhist')||'[]')}catch(_){return[]}}
+function dbQuery(inst,db){const i=dbInst(inst);if(!i||!i.ok){toast('Log in to this database first','info');return}
+  const H=sqlHist();
+  dbPane(`<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><b>${ic('code',14)} SQL query · ${esc(i.label)}</b><span class="grow"></span>
+     <select id="dqdb" title="Database the query runs in"><option value="">(no database)</option>${i.dbs.map(x=>`<option value="${esc(x.name)}" ${x.name===db?'selected':''}>${esc(x.name)}${x.system?' (system)':''}</option>`).join('')}</select>
+     <select id="dqlim" title="Rows shown per result"><option value="100">100 rows</option><option value="1000" selected>1,000 rows</option><option value="5000">5,000 rows</option></select>
+     ${H.length?`<select id="dqhist" style="max-width:200px" title="Recent queries"><option value="">Recent…</option>${H.map((h,k)=>`<option value="${k}">${esc(h.sql.replace(/\s+/g,' ').slice(0,70))}</option>`).join('')}</select>`:''}
+     <label class="toggle" title="Off: only SELECT / SHOW / DESCRIBE / EXPLAIN, inside a read-only transaction"><input type="checkbox" id="dqw"><span></span>Allow changes</label></div>
+   <textarea id="dqsql" class="mono" rows="6" spellcheck="false" placeholder="SELECT * FROM users ORDER BY id DESC LIMIT 20;      (Ctrl+Enter runs)" style="width:100%;box-sizing:border-box;margin-top:8px;resize:vertical;font-size:12.5px"></textarea>
+   <div class="row" style="gap:8px;margin-top:6px;align-items:center"><span id="dqinfo" class="small dim grow">Read-only: nothing can be changed. Several statements: separate them with ;</span>
+     <button class="btn ghost sm" id="dqcx">Close</button><button class="btn primary sm" id="dqgo">${ic('play',12)} Run <span class="dim" style="font-weight:400">Ctrl+Enter</span></button></div>
+   <div id="dqres"></div>`);
+  const ta=$('#dqsql'),w=$('#dqw');setTimeout(()=>ta.focus(),30);
+  w.onchange=()=>{ta.classList.toggle('dqwrite',w.checked);$('#dqinfo').innerHTML=w.checked?`<span style="color:var(--warn)">${ic('alert',12)} Changes are saved right away — there is no undo.</span> Risky statements (DROP, TRUNCATE, DELETE without WHERE…) ask again.`:'Read-only: nothing can be changed. Several statements: separate them with ;'};
+  if($('#dqhist'))$('#dqhist').onchange=e=>{const h=H[+e.target.value];if(h){ta.value=h.sql;if(h.db!=null&&[...$('#dqdb').options].some(o=>o.value===h.db))$('#dqdb').value=h.db}e.target.value='';ta.focus()};
+  ta.onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();$('#dqgo').click()}};
+  $('#dqcx').onclick=()=>dbPane('');
+  $('#dqgo').onclick=async()=>{const sql=ta.value.trim();if(!sql){ta.focus();return}const b=$('#dqgo'),res=$('#dqres');b.disabled=true;
+    res.innerHTML='<div class="small dim" style="margin-top:8px"><span class="spin"></span> running…</div>';
+    try{const r=await api('/api/db_query',{server:DB.server,inst,db:$('#dqdb').value,sql,write:w.checked,limit:+$('#dqlim').value});
+      const h=sqlHist().filter(x=>x.sql!==sql);h.unshift({sql,db:$('#dqdb').value});try{localStorage.setItem('dctl.sqlhist',JSON.stringify(h.slice(0,30)))}catch(_){}
+      DB.qres=r.results;
+      res.innerHTML=`<div class="small dim" style="margin-top:8px">${r.statements} statement${r.statements==1?'':'s'} · ${r.ms} ms${r.write?' · <span style="color:var(--warn)">changes allowed</span>':' · read-only'}${r.truncated?' · <span style="color:var(--warn)">output was cut off</span>':''}</div>`
+        +(r.error?`<div class="note bad" style="margin-top:8px"><b>Error</b>${r.results.length?' (the statements before it ran)':''}<pre class="term" style="margin:6px 0 0;white-space:pre-wrap">${esc(r.error)}</pre></div>`:'')
+        +r.results.map((t,k)=>`<div class="dqbox"><div class="row" style="gap:8px;align-items:center"><span class="mono small dim grow" title="${esc(t.statement)}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(t.statement)}</span>
+            <span class="small"><b>${t.rows.length+t.more}</b> row${t.rows.length+t.more==1?'':'s'}${t.more?` <span class="dim">(showing ${t.rows.length})</span>`:''}</span>
+            ${t.rows.length?`<button class="btn ghost sm" data-qcsv="${k}" title="Copy as CSV">${ic('copy',12)} CSV</button><button class="btn ghost sm" data-qdl="${k}" title="Download as .csv">${ic('download',12)}</button>`:''}</div>
+          ${t.cols.length?`<div class="dqwrap"><table class="qtable"><thead><tr>${t.cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${t.rows.map(rw=>`<tr>${rw.map(v=>v===null?'<td class="qnull">NULL</td>':`<td title="${esc(v.length>60?v.slice(0,1000):'')}">${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:'<div class="small dim" style="padding:6px 2px">No rows.</div>'}</div>`).join('')
+        +(!r.error&&!r.results.length?'<div class="small" style="margin-top:8px;color:var(--ok)">'+ic('check',13)+' Done. No rows returned.</div>':'');
+      res.onclick=async e=>{const c=e.target.closest('[data-qcsv]'),d=e.target.closest('[data-qdl]');if(!c&&!d)return;const t=DB.qres[+(c||d).dataset[c?'qcsv':'qdl']];
+        const cell=v=>v===null?'':/[",\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v,csv=[t.cols,...t.rows].map(r=>r.map(cell).join(',')).join('\n');
+        if(c){try{await navigator.clipboard.writeText(csv);toast(`Copied ${t.rows.length} rows as CSV`,'ok')}catch(_){toast('Could not copy','bad')}}
+        else{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=`query-${new Date().toISOString().slice(0,19).replace(/[T:]/g,'-')}.csv`;document.body.appendChild(a);a.click();a.remove()}}}
+    catch(e){res.innerHTML=e.message.startsWith('Cancelled')?'':`<div class="note bad" style="margin-top:8px"><pre class="term" style="margin:0;white-space:pre-wrap">${esc(e.message)}</pre></div>`}
+    finally{b.disabled=false}}}
 async function dbRm(name){if(!await confirm2(`Delete the backup file <code>${esc(name)}</code> from the server? This can't be undone.`,'Delete'))return;
   try{await api('/api/db_rmfile',{server:DB.server,name});toast('Deleted '+esc(name),'ok')}catch(e){toast(esc(e.message),'bad')}dbFiles()}
 
@@ -5411,7 +5699,10 @@ async function openTerm(server,opts){opts=opts||{};
   const tab={id,server,container:opts.container||'',db:opts.db||'',dbn:opts.dbn||'',dbl:opts.dbl||'',el,term,fit,ws:null,state:'connecting',sg:{pending:true,y:null,x:0,suf:''}};T.tabs.push(tab);
   tab.sg.el=document.createElement('div');tab.sg.el.className='tsg';el.appendChild(tab.sg.el);
   showTermPanel();activateTerm(id);connectTerm(tab);
-  term.onData(d=>{if(!tab.db)sgKey(tab,d);if(tab.ws&&tab.ws.readyState===1)tab.ws.send('\x00'+d)});   // no shell-history suggestions inside mysql
+  term.onData(d=>{if(!tab.db)sgKey(tab,d);if(!(tab.ws&&tab.ws.readyState===1))return;
+    if(d.includes('\r')&&term.buffer.active.type==='normal'){const why=dangerIn(termLine(term)+(d.length>1?'\n'+d:''),!!tab.db);
+      if(why.length){dangerConfirm(why,true).then(ok=>{if(ok&&tab.ws&&tab.ws.readyState===1)tab.ws.send('\x00'+d);term.focus()});return}}   // dangerous line: Enter waits for a typed "yes"
+    tab.ws.send('\x00'+d)});   // no shell-history suggestions inside mysql
   if(!tab.db){term.onRender(()=>sgSoon(tab));term.onScroll(()=>sgSoon(tab))}
   if(!tab.container&&!tab.db)histRemote(server);
   term.attachCustomKeyEventHandler(e=>{
