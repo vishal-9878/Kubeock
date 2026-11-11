@@ -26,7 +26,8 @@ CACHE_DIR = os.path.join(os.environ.get("XDG_CACHE_HOME", f"{HOME}/.cache"), "dc
 os.makedirs(CACHE_DIR, exist_ok=True)
 SSH = ["ssh", "-o", "ConnectTimeout=6", "-o", "ServerAliveInterval=15", "-o", "BatchMode=yes"]
 if not IS_WIN:                     # Windows OpenSSH has no connection sharing
-    SSH += ["-o", "ControlMaster=auto", "-o", f"ControlPath={CACHE_DIR}/cm-%C", "-o", "ControlPersist=300"]
+    SSH += ["-o", "ControlMaster=auto", "-o", f"ControlPath={CACHE_DIR}/cm-%C"]
+IDLE_CLOSE = 20                    # seconds a shared connection stays open after the last command (servers not kept)
 PRELUDE = ('D=docker; if $D compose version >/dev/null 2>&1; then C="$D compose"; '
            'elif command -v docker-compose >/dev/null 2>&1; then C=docker-compose; else C="$D compose"; fi; ')
 FORMAT = (r'{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Label "com.docker.compose.project"}}\t'
@@ -87,6 +88,63 @@ def save_protected(names):
     with open(tmp, "w") as f:
         json.dump(sorted(names), f, indent=2)
     os.replace(tmp, PROTECT_JSON)
+
+
+KEEP_JSON = os.path.join(CONF, "keep.json")   # servers whose SSH connection stays open all the time
+
+
+def _load_keep():
+    try:
+        return {x for x in json.load(open(KEEP_JSON)) if isinstance(x, str)}
+    except (OSError, ValueError, TypeError):
+        return set()
+
+
+KEEP = _load_keep()
+
+
+def save_keep():
+    os.makedirs(CONF, exist_ok=True)
+    tmp = KEEP_JSON + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(sorted(KEEP), f, indent=2)
+    os.replace(tmp, KEEP_JSON)
+
+
+def ssh_argv(server):
+    """ssh + options + target. Kept servers hold one connection open all the time;
+    the others connect when needed and close IDLE_CLOSE seconds after the last command."""
+    if IS_WIN:
+        return SSH + target(server)
+    return SSH + ["-o", "ControlPersist=" + ("yes" if server in KEEP else str(IDLE_CLOSE))] + target(server)
+
+
+def ssh_close(server):
+    """Close the shared connection of a server now (running commands and terminals keep going)."""
+    if IS_WIN:
+        return
+    try:
+        subprocess.run(SSH + ["-O", "exit"] + target(server), capture_output=True, timeout=5)
+    except Exception:
+        pass
+
+
+def _keeper():
+    """Re-open the connection of kept servers when it drops (network change, server reboot...)."""
+    retry = {}
+    while True:
+        now = time.time()
+        for s in list(KEEP):
+            if retry.get(s, 0) > now or s not in servers():
+                continue
+            try:
+                ok = subprocess.run(SSH + ["-O", "check"] + target(s), capture_output=True, timeout=5).returncode == 0
+                if not ok:
+                    ok = subprocess.run(ssh_argv(s) + ["true"], capture_output=True, timeout=25).returncode == 0
+            except Exception:
+                ok = False
+            retry[s] = now + (60 if ok else 300)
+        time.sleep(30)
 
 
 class Protected(Exception):
@@ -179,7 +237,7 @@ def host_of(server):
 
 def ssh(server, cmd, stdin=None, timeout=60):
     try:
-        p = subprocess.run(SSH + target(server) + [cmd], input=stdin, capture_output=True, timeout=timeout)
+        p = subprocess.run(ssh_argv(server) + [cmd], input=stdin, capture_output=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         raise RemoteError(f"{server}: timed out after {timeout}s")
     return p.returncode, p.stdout, p.stderr.decode("utf-8", "replace")
@@ -367,7 +425,7 @@ def server_list():
         if s not in HOSTS:
             HOSTS[s] = host_of(s)
         out.append({"name": s, "host": HOSTS[s], "added": s in added, "count": counts.get(s),
-                    "unlocked": s in SUDO_PW, "protected": s in prot, **INFO.get(s, {"state": "unknown"})})
+                    "unlocked": s in SUDO_PW, "protected": s in prot, "keep": s in KEEP, **INFO.get(s, {"state": "unknown"})})
     return out
 
 
@@ -910,6 +968,8 @@ def r_server_edit(d):
         elif a.get("jump") == old and name != old:
             a["jump"] = name               # servers reached through this one follow the rename
     save_added(lst)
+    if name != old and old in KEEP:
+        KEEP.discard(old); KEEP.add(name); save_keep()
     if name != old:
         with LAYOUT_LOCK:
             lay = load_layout()
@@ -943,7 +1003,10 @@ def r_server_remove(d):
     users = [a["name"] for a in lst if a.get("jump") == name]
     if users:
         raise RemoteError(f"{name} is the jump host for {', '.join(users)} - forget those first")
+    ssh_close(name)
     save_added([a for a in lst if a["name"] != name])
+    if name in KEEP:
+        KEEP.discard(name); save_keep()
     with LAYOUT_LOCK:
         lay = load_layout()
         if lay:
@@ -1732,7 +1795,7 @@ def terminal(handler, server, container=None, remote_cmd=None, answer=None):
     pid, fd = pty.fork()
     if pid == 0:                                         # child: the ssh session
         os.environ["TERM"] = "xterm-256color"
-        cmd = SSH[:]
+        cmd = ssh_argv(server)
         i = cmd.index("BatchMode=yes"); del cmd[i - 1:i + 1]   # allow interactive prompts (passwords, host keys)
         remote = []
         if container:   # interactive shell inside a container (sudo asks its password in the terminal if needed)
@@ -1741,7 +1804,7 @@ def terminal(handler, server, container=None, remote_cmd=None, answer=None):
         if remote_cmd:
             remote = [remote_cmd]
         try:
-            os.execvp("ssh", cmd + ["-tt"] + target(server) + remote)
+            os.execvp("ssh", cmd[:-len(target(server))] + ["-tt"] + target(server) + remote)
         finally:
             os._exit(127)
     alive = True
@@ -2014,6 +2077,18 @@ def r_protect(d):
     return {"on": on}
 
 
+def r_keep(d):
+    s, on = d.get("server"), bool(d.get("on"))
+    if s not in servers():
+        raise RemoteError("unknown server")
+    (KEEP.add if on else KEEP.discard)(s)
+    save_keep()
+    ssh_close(s)             # the open connection was made with the old setting
+    if on:
+        threading.Thread(target=probe, args=(s,), daemon=True).start()
+    return {"on": on}
+
+
 # ---- upload files from this computer into a folder on the server ----
 UPLOADS = {}      # ticket -> {"server", "dir", "exp"}: issued by /api/upcheck after the permission + protection checks
 
@@ -2077,7 +2152,7 @@ def upload(handler, tk, name, overwrite, length):
               '$F tee "$T" > /dev/null || { $F rm -f "$T"; exit 73; }; '
               '[ "$($F stat -c %s "$T")" = "$L" ] || { $F rm -f "$T"; exit 72; }; '
               'echo "@@SHA $($F sha256sum "$T" | cut -d" " -f1)"; [ -n "$F" ] && echo @@SUDO; echo "@@TMP $T"')
-    proc = subprocess.Popen(SSH + target(s) + ["sh -c " + q(PRELUDE + pre + script)], stdin=subprocess.PIPE,
+    proc = subprocess.Popen(ssh_argv(s) + ["sh -c " + q(PRELUDE + pre + script)], stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     h, left, broken = hashlib.sha256(), length, False
     try:
@@ -2136,7 +2211,7 @@ def upload(handler, tk, name, overwrite, length):
     return {"path": D.rstrip("/") + "/" + name, "size": length, "sudo": sudo}
 
 
-ROUTES.update({"/api/protect": r_protect, "/api/upcheck": r_upcheck})
+ROUTES.update({"/api/keep": r_keep, "/api/protect": r_protect, "/api/upcheck": r_upcheck})
 
 
 # ---- files inside a container (docker exec for listing, docker cp for download) ----
@@ -2208,7 +2283,7 @@ def download_c(handler, server, cname, path, kind, inline=False):
             return handler._send(403, "unlock sudo for this server first", "text/plain")
     cp = f'$S docker cp {q(cname + ":" + path)} -'
     body = pre + (f"exec {cp}" if kind == "dir" else f"{cp} | tar -xOf -")
-    proc = subprocess.Popen(SSH + target(server) + ["sh -c " + q(body)],
+    proc = subprocess.Popen(ssh_argv(server) + ["sh -c " + q(body)],
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if stdin:
         proc.stdin.write(stdin)
@@ -2589,7 +2664,7 @@ def download(handler, server, path, inline=False):
     cat = (f'P={P}; if [ -r "$P" ]; then exec cat -- "$P"; fi; '
            + ('printf "%s\\n" "$PW" | sudo -S -p "" -v 2>/dev/null; unset PW; ' if stdin else '')
            + 'exec $S cat -- "$P"')
-    proc = subprocess.Popen(SSH + target(server) + ["sh -c " + q(pre + cat)], stdin=subprocess.PIPE,
+    proc = subprocess.Popen(ssh_argv(server) + ["sh -c " + q(pre + cat)], stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if stdin:
         proc.stdin.write(stdin)
@@ -2889,6 +2964,8 @@ kbd{font:500 10.5px var(--mono);padding:2px 6px;border-radius:5px;border:1px sol
 .tmeters i{width:6px;border-radius:3px;background:rgba(255,255,255,.08);position:relative;overflow:hidden}
 .tmeters i b{position:absolute;left:0;right:0;bottom:0;border-radius:3px}
 .stile .x{width:28px;height:28px;opacity:0;transition:.15s;flex:none}.stile:hover .x{opacity:.85}.stile .x:hover{opacity:1}
+.stile .kp{width:28px;height:28px;flex:none;color:var(--dim);opacity:.45;transition:.15s}.stile:hover .kp{opacity:.85}
+.stile .kp.on{color:var(--ok);opacity:1;background:rgba(52,211,153,.12)}.stile .kp:hover{opacity:1}
 .stile.off{opacity:.68}.stile.off .tic{--c:var(--bad)}
 .ttile-add{border-style:dashed;border-color:rgba(124,92,255,.4);background:transparent;color:#b3a6ff;justify-content:center}
 .gchev{color:var(--dim);flex:none;display:inline-flex}
@@ -3253,7 +3330,7 @@ const P={
  copy:'<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',chev:'<path d="M9 18l6-6-6-6"/>',more:'<circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/>',
  disk:'<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
  folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
- shield:'<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/>',upload:'<path d="M12 16V4M6 9l6-6 6 6M4 21h16"/>',
+ plug:'<path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5"/>',shield:'<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/>',upload:'<path d="M12 16V4M6 9l6-6 6 6M4 21h16"/>',
 };
 const ic=(n,s=16)=>`<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${P[n]||''}</svg>`;
 $('#kbtnic').innerHTML=ic('search',15);$('#sic').innerHTML=ic('search',15);$('#palic').innerHTML=ic('search',18);
@@ -3524,6 +3601,7 @@ function stile(s,i){
     <span class="tic">${ic('server',17)}</span>
     <div class="tbody2"><div class="tname">${esc(s.name)}${s.protected?`<span class="shield" title="Protected: changes ask you to type the server name">${ic('shield',12)}</span>`:''}</div><div class="tsub">${sub}</div></div>
     ${off?'':`<span class="tmeters" title="CPU · Memory · Disk">${bar(cpuPct(m),'CPU')}${bar(m.mem,'Memory')}${bar(m.disk,'Disk')}</span>`}
+    <button class="icon-btn kp ${s.keep?'on':''}" data-keep="${esc(s.name)}" title="${s.keep?'Always connected: the SSH connection stays open all the time (fast). Click to connect only when needed':'Connects only when needed and closes 20s after. Click to keep it connected all the time'}">${ic('plug',15)}</button>
     <button class="icon-btn x" data-menu="${esc(s.name)}" title="Edit, move to group, protect, remove">${ic('more',15)}</button></div>`}
 function card(s,i){
   const pm=S.page==='pm2',st=pm&&s.state!=='unreachable'?'ok':s.state;
@@ -3548,6 +3626,7 @@ $('#home').addEventListener('pointerdown',e=>{const mn=e.target.closest('[data-m
   e.preventDefault();e.stopPropagation();menuAt=Date.now();serverMenu(mn.dataset.menu)},true);
 $('#home').addEventListener('click',async e=>{
   if(Date.now()-menuAt<1500){e.stopPropagation();return}
+  const kp=e.target.closest('[data-keep]');if(kp){e.stopPropagation();return toggleKeep(kp.dataset.keep)}
   const mn=e.target.closest('[data-menu]'),ga=e.target.closest('[data-gact]'),ad=e.target.closest('[data-addg]'),op=e.target.closest('[data-open]');
   if(mn){e.stopPropagation();return serverMenu(mn.dataset.menu)}
   const og=e.target.closest('[data-opg]');if(og){S.hgroup=og.dataset.opg;S.hq='';renderHome(true);window.scrollTo(0,0);return}
@@ -3568,6 +3647,9 @@ $('#home').addEventListener('click',async e=>{
     if(s&&s.state==='need_password'&&!s.unlocked&&!await askSudo(s.name))return;
     wtOpen(op.dataset.open)}
 });
+async function toggleKeep(name){const s=S.fleet.find(x=>x.name===name);if(!s)return;const on=!s.keep;
+  try{await api('/api/keep',{server:name,on});for(const x of S.fleet)if(x.name===name)x.keep=on;renderHome(true);
+    toast(on?`${ic('plug',14)} <b>${esc(name)}</b> stays connected all the time`:`<b>${esc(name)}</b> connects only when needed now`,'ok')}catch(e){toast(esc(e.message),'bad')}}
 async function layoutOp(op,extra){
   try{const j=await api('/api/layout',{page:S.page,op,...extra});applyPage(j);renderHome(true);return j}
   catch(e){toast(esc(e.message),'bad');throw e}}
@@ -5291,6 +5373,8 @@ def main():
         raise SystemExit(f"dctl-ui: cannot listen on 127.0.0.1:{PORT} ({e.strerror}). "
                          f"Another program uses this port. Start on another one with DCTL_PORT=9000 dctl-ui")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    if not IS_WIN:
+        threading.Thread(target=_keeper, daemon=True).start()
     print(f"dctl running at {url}", flush=True)
     try:
         if mode == "window":
@@ -5306,6 +5390,8 @@ def main():
         pass
     finally:
         srv.shutdown()
+        for k in list(KEEP):         # kept connections live only while dctl runs
+            ssh_close(k)
 
 
 if __name__ == "__main__":

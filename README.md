@@ -51,6 +51,7 @@ dctl is a **desktop app** with its own window (Linux, macOS, Windows), plus a Ba
 - **Pages and groups**: separate Docker and PM2 pages, with your own groups (Production, Staging, …).
 - Add servers from the UI (host, user, port, key or one-time password, optional **jump host / bastion**), or just use your `~/.ssh/config`. Made a typo? Open the server menu and press **Edit** to change any of it, including the name (dctl tests the new details before saving).
 - **Defaults for new servers:** tick *Remember this user, port and key* once, and the Add server form comes pre-filled with them next time.
+- **Always connected (per server):** the plug button on each server tile. On: dctl keeps one SSH connection open to that server all the time and re-opens it if it drops (fast, good for servers you use all day). Off (default): dctl connects only when it needs to and closes the connection 20 s after the last command. Kept connections are closed when dctl quits.
 - **Import / Export** (Servers page): download every server (host, user, port, key path, jump host, page, group; servers from `~/.ssh/config` too, never passwords) as one `.json` file, and import it on another computer. Import also takes a pasted list, one server per line: `name host [user] [port] [key]`; a preview shows what will be added, what already exists and what has a problem (e.g. a key file missing on this computer) before anything is saved.
 
 ---
