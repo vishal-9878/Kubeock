@@ -122,7 +122,7 @@ def save_keep():
 SETTINGS_JSON = os.path.join(CONF, "settings.json")
 THEMES = ("dark", "light", "system")
 ACCENTS = ("violet", "blue", "green", "orange", "pink", "teal")
-SETTINGS_DEF = {"theme": "dark", "accent": "violet", "idle": 20}
+SETTINGS_DEF = {"theme": "dark", "accent": "violet", "idle": 20, "homecheck": True}
 
 
 def load_settings():
@@ -135,6 +135,8 @@ def load_settings():
             st["accent"] = v["accent"]
         if isinstance(v.get("idle"), int) and 5 <= v["idle"] <= 3600:
             st["idle"] = v["idle"]
+        if isinstance(v.get("homecheck"), bool):
+            st["homecheck"] = v["homecheck"]
     except (OSError, ValueError, TypeError, AttributeError):
         pass
     return st
@@ -159,7 +161,9 @@ def r_settings(d):
                 raise RemoteError("idle time must be a number of seconds")
             if not 5 <= new["idle"] <= 3600:
                 raise RemoteError("idle time must be 5 - 3600 seconds")
-        SETTINGS.update({k: new[k] for k in ("theme", "accent", "idle") if k in new})
+        if "homecheck" in new:
+            new["homecheck"] = bool(new["homecheck"])
+        SETTINGS.update({k: new[k] for k in ("theme", "accent", "idle", "homecheck") if k in new})
         IDLE_CLOSE = SETTINGS["idle"]
         _write_json(SETTINGS_JSON, SETTINGS)
     return {"settings": SETTINGS, "keep": sorted(KEEP), "conf": CONF,
@@ -728,9 +732,11 @@ def r_servers(d):
     names = page_servers(ensure_layout(), pg)
     if d.get("only") in names:          # a server tab: no need to check the whole page
         names = [d["only"]]
+    elif not SETTINGS["homecheck"] and not d.get("check"):
+        names = [n for n in names if n in KEEP]     # status check off: only servers that are connected anyway
     with ThreadPoolExecutor(16) as ex:
         list(ex.map(probe, names))
-    return page_payload(pg)
+    return {**page_payload(pg), "homecheck": SETTINGS["homecheck"]}
 
 
 def _pct(v):
@@ -1804,6 +1810,8 @@ def r_index(d):
     if d.get("force") or time.time() - INDEX["t"] > 90:
         lay = ensure_layout()
         dk, pm = page_servers(lay, "docker"), page_servers(lay, "pm2")
+        if not SETTINGS["homecheck"]:       # only what is connected anyway; others show what was seen last
+            dk, pm = [x for x in dk if x in KEEP], [x for x in pm if x in KEEP]
         with ThreadPoolExecutor(16) as ex:
             list(ex.map(scan_one, dk))
 
@@ -3023,7 +3031,7 @@ class H(BaseHTTPRequestHandler):
         if not self._host_ok():
             return self._send(403, "forbidden", "text/plain")
         if urlparse(self.path).path in ("/", "/index.html"):        # "/?embed=1&server=…" = a server tab
-            return self._send(200, HTML.replace("__TOKEN__", TOKEN).replace("__THEME__", SETTINGS["theme"]).replace("__ACCENT__", SETTINGS["accent"]).replace("__NOPTY__", "true" if IS_WIN else "false"), "text/html; charset=utf-8")
+            return self._send(200, HTML.replace("__TOKEN__", TOKEN).replace("__THEME__", SETTINGS["theme"]).replace("__ACCENT__", SETTINGS["accent"]).replace("__HC__", "1" if SETTINGS["homecheck"] else "0").replace("__NOPTY__", "true" if IS_WIN else "false"), "text/html; charset=utf-8")
         u = urlparse(self.path)
         if u.path in ("/icon.png", "/favicon.ico"):
             try:
@@ -3118,7 +3126,7 @@ class H(BaseHTTPRequestHandler):
 
 
 HTML = r"""<!doctype html>
-<html lang="en" data-theme="__THEME__" data-accent="__ACCENT__"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en" data-theme="__THEME__" data-accent="__ACCENT__" data-hc="__HC__"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>dctl</title>
 <link rel="icon" type="image/png" href="/icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -3881,12 +3889,14 @@ function tagChip(t){if(!t||(!t.c&&!t.l))return'';return t.l?`<span class="tlabel
 function fleetTag(n){const f=S.fleet.find(x=>x.name===n);return f&&f.tag}
 
 // ---------- home ----------
-async function loadHome(){
+let HC=document.documentElement.dataset.hc!=='0';   // check every server when the home page opens
+const notChecked=s=>!HC&&s.state==='unknown';
+async function loadHome(check){
   setView('home');renderPTabs();const pg=S.page;
-  if(!S.layout||S.layoutPage!==pg)$('#home').innerHTML=`<div class="hero" style="margin-bottom:22px"><div><h1 style="font-size:24px;margin:0">${PGT[pg]} servers</h1><p class="mut small" style="margin-top:4px"><span class="spin"></span> checking servers…</p></div></div>
+  if(!S.layout||S.layoutPage!==pg)$('#home').innerHTML=`<div class="hero" style="margin-bottom:22px"><div><h1 style="font-size:24px;margin:0">${PGT[pg]} servers</h1><p class="mut small" style="margin-top:4px">${HC?'<span class="spin"></span> checking servers…':'loading…'}</p></div></div>
     <div class="grid">${'<div class="sk" style="height:230px"></div>'.repeat(3)}</div>`;
-  try{const j=await api('/api/servers',{page:pg});if(S.page!==pg)return;applyPage(j);S.lastCheck=new Date()}catch(e){toast(esc(e.message),'bad');return}
-  renderHome();bgScan();
+  try{const j=await api('/api/servers',{page:pg,check:!!check});if(S.page!==pg)return;applyPage(j);if(j.homecheck!=null)HC=j.homecheck;if(HC||check)S.lastCheck=new Date()}catch(e){toast(esc(e.message),'bad');return}
+  renderHome();bgScan(check);
 }
 const PGT={docker:'Docker',pm2:'PM2'};
 function applyPage(j){S.layout=j.layout;S.layoutPage=S.page;S.known=j.known||[];S.fleet=j.servers}
@@ -3896,8 +3906,9 @@ $('#ptabs').onclick=async e=>{const a=e.target.closest('[data-pg]');if(!a)return
   if(a.dataset.pg===S.page&&S.view==='home')return;if(!await closeDetail())return;
   S.page=a.dataset.pg;S.hgroup=null;S.hq='';try{localStorage.setItem('dctl.page',S.page)}catch(_){}S.fleet=[];S.layout=null;loadHome()};
 let scanning=false;
-async function bgScan(){const pg=S.page,names=S.fleet.filter(s=>s.state!=='unreachable').map(s=>s.name);if(!names.length)return;
-  if(pg==='pm2'){await Promise.all(S.fleet.filter(s=>s.state!=='unreachable'&&s.m&&s.m.pm2).map(async s=>{
+async function bgScan(check){const pg=S.page,may=s=>HC||check||s.keep;   // status check off: leave the other servers alone
+  const names=S.fleet.filter(s=>s.state!=='unreachable'&&s.state!=='unknown'&&may(s)).map(s=>s.name);if(!names.length)return;
+  if(pg==='pm2'){await Promise.all(S.fleet.filter(s=>s.state!=='unreachable'&&s.m&&s.m.pm2&&may(s)).map(async s=>{
       try{const j=await raw('/api/pm2',{server:s.name});if(j.ok){S.pm2[s.name]=j.pm2;if(S.view==='home'&&S.page==='pm2')renderHome(true)}}catch(_){}}));return}
   if(scanning)return;scanning=true;
   try{const j=await api('/api/scan',{servers:names});S.containers=j.containers;mergeFleet(j.servers);if(S.view==='home'&&S.page===pg)renderHome(true)}catch(e){}
@@ -3912,7 +3923,7 @@ function renderHome(quiet){
   if(S.hgroup&&!L.groups.some(g=>g.name===S.hgroup))S.hgroup=null;
   const tiles=(names,g)=>`<div class="tgrid">${names.filter(n=>by[n]).map(n=>stile(by[n],++i)).join('')}
       ${g!==null?`<div class="stile ttile-add" data-addg="${esc(g)}" style="--d:${(++i)*25}ms">${ic('plus',16)} <b>Add server${g?` to ${esc(g)}`:''}</b></div>`:''}</div>`;
-  const online=names=>names.filter(n=>by[n]&&!OFF.includes(by[n].state)).length;
+  const online=names=>names.filter(n=>by[n]&&!OFF.includes(by[n].state)&&!notChecked(by[n])).length;
   const empty=!L.ungrouped.length&&!L.groups.length,q=(S.hq||'').toLowerCase().trim();
   let body;
   if(q){const all=[...L.ungrouped,...L.groups.flatMap(g=>g.servers)].filter(n=>by[n]&&(n.toLowerCase().includes(q)||(by[n].host||'').toLowerCase().includes(q)));
@@ -3929,22 +3940,27 @@ function renderHome(quiet){
   $('#home').innerHTML=`
   <div class="hero" style="align-items:center;margin-bottom:18px"><div>
       <h1 style="font-size:24px;margin:0;letter-spacing:-.4px;display:flex;align-items:center;gap:10px">${ic(S.page==='pm2'?'bolt':'box',22)} ${PGT[S.page]} servers</h1>
-      <p class="mut small" style="margin-top:4px">${S.hgroup?'Click a server to open it in its own tab':'Click a group to see its servers, or a server to open it in a tab'}${t?' · last checked '+t:''}</p></div>
-    <div class="hero-actions"><button class="btn ghost" id="hrefresh">${ic('restart',15)} Refresh</button><button class="btn ghost" id="hio" title="Export your server list to a file, or import servers from a file / pasted list">${ic('upload',15)} Import / Export</button><button class="btn" id="hgroup">${ic('folder',15)} New group</button><button class="btn primary" id="hadd">${ic('plus',15)} Add server</button></div></div>
+      <p class="mut small" style="margin-top:4px">${S.hgroup?'Click a server to open it in its own tab':'Click a group to see its servers, or a server to open it in a tab'}${HC?(t?' · last checked '+t:''):` · <span title="Turn it on in Settings → Connections">${ic('plug',11)} status check is off — servers connect only when you open them</span>`}</p></div>
+    <div class="hero-actions"><button class="btn ghost" id="hrefresh" title="${HC?'Check all servers again':'Status check is off: this checks all servers once (SSH to each)'}">${ic('restart',15)} ${HC?'Refresh':'Check all now'}</button><button class="btn ghost" id="hio" title="Export your server list to a file, or import servers from a file / pasted list">${ic('upload',15)} Import / Export</button><button class="btn" id="hgroup">${ic('folder',15)} New group</button><button class="btn primary" id="hadd">${ic('plus',15)} Add server</button></div></div>
   ${empty?`<div class="empty" style="border:1.5px dashed var(--line2);border-radius:var(--r)"><div class="bigic">${ic(S.page==='pm2'?'bolt':'box',22)}</div><b>No servers on the ${PGT[S.page]} page yet</b>
       <div style="margin:6px 0 16px">Add a server from your SSH config, or a new one.</div><button class="btn primary" data-addg="">${ic('plus',15)} Add server</button></div>`
     :`<div class="search hfilter"><span>${ic('search',15)}</span><input id="hq" placeholder="Filter servers by name or address…" autocomplete="off" value="${esc(S.hq||'')}"></div>${body}`}`;
   const hq=$('#hq');if(hq){hq.oninput=()=>{S.hq=hq.value;renderHome(true)};if(hadFocus){hq.focus();hq.setSelectionRange(caret,caret)}}
-  $('#hrefresh').onclick=e=>busy(e.currentTarget,loadHome);$('#hadd').onclick=()=>addServer(S.hgroup||'');$('#hio').onclick=openServerIO;$('#hgroup').onclick=newGroup;
+  $('#hrefresh').onclick=e=>busy(e.currentTarget,()=>loadHome(true));$('#hadd').onclick=()=>addServer(S.hgroup||'');$('#hio').onclick=openServerIO;$('#hgroup').onclick=newGroup;
 }
-function gtile(g,by,i){const ss=g.servers.map(n=>by[n]).filter(Boolean),on=ss.filter(s=>!OFF.includes(s.state)).length,off=ss.length-on;
+function gtile(g,by,i){const ss=g.servers.map(n=>by[n]).filter(Boolean),nc=ss.filter(notChecked).length,on=ss.filter(s=>!OFF.includes(s.state)&&!notChecked(s)).length,off=ss.length-on-nc;
   const lock=ss.filter(s=>s.state==='need_password').length,run=S.page==='pm2'?null:ss.reduce((a,s)=>a+((counts(s)||{}).run||0),0);
   return `<div class="gtile" data-opg="${esc(g.name)}" style="--d:${i*25}ms"><span class="tic">${ic('folder',17)}</span>
-    <div class="tbody2"><div class="tname">${esc(g.name)}</div><div class="tsub">${ss.length} server${ss.length==1?'':'s'} · <span class="ok">${on} online</span>${off?` · <span class="bad">${off} offline</span>`:''}${lock?` · <span class="warn">${lock} locked</span>`:''}${run?` · ${run} running`:''}</div></div>
+    <div class="tbody2"><div class="tname">${esc(g.name)}</div><div class="tsub">${ss.length} server${ss.length==1?'':'s'} · ${nc===ss.length&&ss.length?'<span class="dim">not checked</span>':`<span class="ok">${on} online</span>`}${off?` · <span class="bad">${off} offline</span>`:''}${lock?` · <span class="warn">${lock} locked</span>`:''}${run?` · ${run} running`:''}</div></div>
     <span class="gchev">${ic('chev',16)}</span></div>`}
 function stile(s,i){
   const pm=S.page==='pm2',st=pm&&s.state!=='unreachable'?'ok':s.state,off=pm?s.state==='unreachable':OFF.includes(s.state),m=s.m||{},c=counts(s),ps=pm?pmSum(s.name):null;
   let sub;
+  if(notChecked(s))return `<div class="stile st-unknown ${s.tag&&s.tag.c?'tg':''}" data-open="${esc(s.name)}" style="--d:${i*25}ms;--tg:${tagCol(s.tag)}" title="${esc(s.name)} · ${esc(s.host||'')} · not checked">
+    <span class="tic">${ic('server',17)}</span>
+    <div class="tbody2"><div class="tname">${esc(s.name)}${tagChip(s.tag)}${s.protected?`<span class="shield" title="Protected: changes ask you to type the server name">${ic('shield',12)}</span>`:''}</div><div class="tsub dim">Not checked · click to open</div></div>
+    <button class="icon-btn kp ${s.keep?'on':''}" data-keep="${esc(s.name)}" title="${s.keep?'Always connected':'Click to keep it connected all the time'}">${ic('plug',15)}</button>
+    <button class="icon-btn x" data-menu="${esc(s.name)}" title="Edit, move to group, protect, remove">${ic('more',15)}</button></div>`;
   if(off)sub=`<span class="bad">${esc(STATE[st]||st)}</span> · ${esc(s.error||'not reachable')}`;
   else if(st==='need_password')sub=`<span class="warn">${ic('lock',11)} Locked</span> · click to unlock with sudo`;
   else if(pm)sub=ps?`<span class="ok">${ps.on} online</span> · ${ps.all-ps.on} stopped${ps.locked?` · <span class="warn">${ps.locked} locked</span>`:''}`:m.pm2?'loading…':'No PM2 running';
@@ -5230,6 +5246,8 @@ async function openSettings(){
         <div><label>Private key file</label><input id="st_key" value="${esc(d.key||'')}" placeholder="~/.ssh/my-key.pem"></div><div><label>Port</label><input id="st_port" value="${esc(d.port||'')}" placeholder="22"></div></div>
       <div class="row end" style="margin-top:8px"><span id="st_derr" class="err grow"></span><button class="btn sm" id="st_dsave">${ic('check',13)} Save defaults</button></div></div>
     <div class="sset"><h4>${ic('plug',15)} Connections</h4>
+      <div class="srow" style="margin-top:0"><span>Check servers on the home page</span><label class="toggle"><input type="checkbox" id="st_hc" ${st.homecheck?'checked':''}><span></span>SSH to every server to show its status</label></div>
+      <div class="dim small" style="margin-top:4px">Off: no server is touched until you open it (or press <b>Check all now</b>). Tiles show “Not checked”; search (Ctrl+K) only knows servers you opened.</div>
       <div class="srow"><span>Close unused connections after</span><input id="st_idle" type="number" min="5" max="3600" value="${st.idle}" style="width:90px"> <span class="dim small">seconds (servers that are not “Always connected”)</span></div>
       <div class="srow" style="margin-top:12px"><span>Always connected</span><span class="dim small grow">these keep one SSH connection open all the time</span>
         <a class="small" id="st_kall" style="cursor:pointer;color:var(--at)">All</a><a class="small" id="st_knone" style="cursor:pointer;color:var(--at)">None</a></div>
@@ -5240,6 +5258,8 @@ async function openSettings(){
   $$('#st_theme [data-v]').forEach(b=>b.onclick=()=>{$$('#st_theme [data-v]').forEach(x=>x.classList.toggle('on',x===b));applyLook(b.dataset.v);save({theme:b.dataset.v})});
   $$('#st_acc [data-acc]').forEach(b=>b.onclick=()=>{$$('#st_acc [data-acc]').forEach(x=>x.classList.toggle('on',x===b));applyLook(null,b.dataset.acc);save({accent:b.dataset.acc})});
   $('#st_fx').onchange=e=>{if(window.FX&&FX.set)FX.set(e.target.checked)};
+  $('#st_hc').onchange=async e=>{HC=e.target.checked;await save({homecheck:HC});document.documentElement.dataset.hc=HC?'1':'0';
+    toast(HC?'Home page checks all servers again':'Home page no longer connects to servers by itself','ok');if(S.view==='home'){S.layout=null;loadHome()}};
   let it;$('#st_idle').oninput=e=>{clearTimeout(it);it=setTimeout(()=>{const v=+e.target.value;if(v>=5&&v<=3600)save({idle:v})},600)};
   $('#st_dsave').onclick=async()=>{$('#st_derr').textContent='';try{await api('/api/defaults',{set:true,user:$('#st_user').value.trim(),key:$('#st_key').value.trim(),port:$('#st_port').value.trim()});
       toast('Defaults saved — new servers start with these','ok')}catch(e){$('#st_derr').textContent=e.message}};
