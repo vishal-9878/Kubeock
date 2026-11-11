@@ -22,7 +22,7 @@ dctl is a **desktop app** with its own window (Linux, macOS, Windows), plus a Ba
 ### Docker
 - **Containers across all servers** in one list: status, ports, uptime, live CPU and memory.
 - **Server tabs:** every server you open (click, or Ctrl+K search) gets its own tab, so you can switch between several servers; **Servers** (or Docker / PM2) goes back to the list. Middle-click opens a server in the background. Each tab keeps its own view; terminals from all tabs share one panel; open tabs come back the next time.
-- **Interactive background:** drifting particles follow the mouse into an orbit, with a glow and a lit-up grid under the cursor; a click sends a ripple. The ✦ button in the header turns it off; it pauses when the window is hidden and slows down when the mouse is idle.
+- **Interactive background:** pick a style in **Settings → Background animation**: *Network* (particles that orbit the mouse), *Starfield* (the mouse steers, a click warps), *Bubbles* (pushed away by the mouse, a click blows small ones), *Waves* (lines bend towards the mouse) or *Matrix* (falling characters, faster near the mouse), or *Off*. A click sends a ripple; it pauses when the window is hidden and slows down when the mouse is idle.
 - **Start / stop / restart / remove**, for one container or many at once (checkbox selection).
 - **Docker Compose:** finds the compose file of any container, lets you edit it in the browser with validation, a diff review and an automatic backup, then runs `up -d` / `pull` / `ps`. **Rebuild…** recreates one service: `up -d --build --force-recreate <service>`, optional `--no-deps` and `build --no-cache`.
 - **Logs** (follow, filter, highlight), **exec**, **inspect**.

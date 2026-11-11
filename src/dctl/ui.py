@@ -3801,17 +3801,29 @@ const FX=EMBED?null:(()=>{
   const cv=$('#fx'),bg=document.querySelector('.bg'),cx=cv&&cv.getContext('2d');
   let COLS=['124,92,255','79,139,255','0,212,255','0,212,255','255,61,154'];
   function recolor(){const cs=getComputedStyle(document.documentElement),g=k=>cs.getPropertyValue(k).trim().replace(/\s/g,'');
-    const a=g('--a1rgb'),m=g('--amid'),b=g('--a2rgb');if(a&&m&&b){COLS=[a,m,b,b,'255,61,154'];for(const p of P)p.c=COLS[Math.random()*COLS.length|0]}}
+    const a=g('--a1rgb'),m=g('--amid'),b=g('--a2rgb');if(a&&m&&b){COLS=[a,m,b,b,'255,61,154'];for(const arr of [P,ST,BB,MC])for(const p of arr)p.c=rc()}}
+  const rc=()=>COLS[Math.random()*COLS.length|0];
+  const MODES=['network','stars','bubbles','waves','matrix'];
+  let mode=(()=>{try{const v=localStorage.getItem('dctl.fxs');return MODES.includes(v)?v:'network'}catch(_){return 'network'}})();
+  let ST=[],BB=[],MC=[],warp=0,ox=0,oy=0,wt=0,tick=0;
   const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
   let on=(()=>{try{return localStorage.getItem('dctl.fx')!=='0'}catch(_){return true}})();
   let W=0,H=0,dpr=1,P=[],R=[],raf=0,last=0,idle=0,odd=false;
   const m={x:-999,y:-999,tx:-999,ty:-999,in:false,t:0};
   function size(){dpr=Math.min(devicePixelRatio||1,1.5);W=innerWidth;H=innerHeight;cv.width=W*dpr;cv.height=H*dpr;cx.setTransform(dpr,0,0,dpr,0,0);
-    const n=Math.max(40,Math.min(150,Math.round(W*H/12000)));
-    while(P.length<n){const a=Math.random()*6.283,v=.08+Math.random()*.22;
-      P.push({x:Math.random()*W,y:Math.random()*H,vx:0,vy:0,bx:Math.cos(a)*v,by:Math.sin(a)*v,r:.7+Math.random()*1.6,c:COLS[Math.random()*COLS.length|0],tw:Math.random()*6.283})}
-    P.length=n;if(!raf)draw(performance.now(),true)}
-  function step(dt){const RA=260,mx=m.x,my=m.y,near=m.in;
+    init();if(!raf)draw(performance.now(),true)}
+  function init(){
+    if(mode==='network'){const n=Math.max(40,Math.min(150,Math.round(W*H/12000)));
+      while(P.length<n){const a=Math.random()*6.283,v=.08+Math.random()*.22;
+        P.push({x:Math.random()*W,y:Math.random()*H,vx:0,vy:0,bx:Math.cos(a)*v,by:Math.sin(a)*v,r:.7+Math.random()*1.6,c:rc(),tw:Math.random()*6.283})}
+      P.length=n}
+    else if(mode==='stars'){const n=Math.round(Math.max(160,Math.min(450,W*H/4500)));ox=W/2;oy=H/2;
+      while(ST.length<n)ST.push(star(true));ST.length=n}
+    else if(mode==='bubbles'){const n=Math.round(Math.max(18,Math.min(60,W*H/28000)));BB=BB.filter(b=>!b.pop);
+      while(BB.length<n)BB.push(bub(true));BB.length=n}
+    else if(mode==='matrix'){const n=Math.ceil(W/16);while(MC.length<n)MC.push(mcol(true));MC.length=n}}
+  // ---- network: drifting points joined by lines, swirling around the mouse
+  function netStep(dt){const RA=260,mx=m.x,my=m.y,near=m.in;
     for(const p of P){
       if(near){const dx=mx-p.x,dy=my-p.y,d=Math.hypot(dx,dy)||1;
         if(d<RA){const f=(1-d/RA);
@@ -3821,9 +3833,8 @@ const FX=EMBED?null:(()=>{
         if(w<40){const f=(1-w/40)*r.a*.8*dt;p.vx+=dx/d*f;p.vy+=dy/d*f}}
       p.vx*=Math.pow(.955,dt);p.vy*=Math.pow(.955,dt);
       p.x+=(p.vx+p.bx)*dt;p.y+=(p.vy+p.by)*dt;p.tw+=.03*dt;
-      if(p.x<-20)p.x=W+20;else if(p.x>W+20)p.x=-20;if(p.y<-20)p.y=H+20;else if(p.y>H+20)p.y=-20}
-    for(const r of R){r.rad+=6*dt;r.a*=Math.pow(.955,dt)}R=R.filter(r=>r.a>.02)}
-  function render(){cx.clearRect(0,0,W,H);const L=118,L2=L*L,mx=m.x,my=m.y,near=m.in;
+      if(p.x<-20)p.x=W+20;else if(p.x>W+20)p.x=-20;if(p.y<-20)p.y=H+20;else if(p.y>H+20)p.y=-20}}
+  function netRender(){const L=118,L2=L*L,mx=m.x,my=m.y,near=m.in;
     cx.lineWidth=1;
     for(let i=0;i<P.length;i++){const a=P[i];
       for(let j=i+1;j<P.length;j++){const b=P[j],dx=a.x-b.x,dy=a.y-b.y,d2=dx*dx+dy*dy;if(d2>L2)continue;
@@ -3834,8 +3845,60 @@ const FX=EMBED?null:(()=>{
       cx.strokeStyle=`rgba(${p.c},${((1-d/200)*.6).toFixed(3)})`;cx.beginPath();cx.moveTo(p.x,p.y);cx.lineTo(mx,my);cx.stroke()}}
     for(const p of P){const tw=.55+.45*Math.sin(p.tw),boost=near?Math.max(0,1-Math.hypot(p.x-mx,p.y-my)/200):0;
       cx.fillStyle=`rgba(${p.c},${(.06+.1*boost)*tw+.03})`;cx.beginPath();cx.arc(p.x,p.y,p.r*4+boost*3,0,6.283);cx.fill();
-      cx.fillStyle=`rgba(${p.c},${Math.min(1,.45*tw+.25+boost*.5).toFixed(3)})`;cx.beginPath();cx.arc(p.x,p.y,p.r+boost*.8,0,6.283);cx.fill()}
-    for(const r of R){cx.strokeStyle=`rgba(150,130,255,${(r.a*.5).toFixed(3)})`;cx.lineWidth=1.5;cx.beginPath();cx.arc(r.x,r.y,r.rad,0,6.283);cx.stroke()}}
+      cx.fillStyle=`rgba(${p.c},${Math.min(1,.45*tw+.25+boost*.5).toFixed(3)})`;cx.beginPath();cx.arc(p.x,p.y,p.r+boost*.8,0,6.283);cx.fill()}}
+  // ---- stars: flying through a starfield; the mouse steers, a click is a short warp
+  function star(any){return{x:(Math.random()-.5)*W*2.4,y:(Math.random()-.5)*H*2.4,z:any?1+Math.random()*W:W,pz:0,c:rc()}}
+  function starStep(dt){ox+=((m.in?W/2-(m.x-W/2)*.35:W/2)-ox)*.04*dt;oy+=((m.in?H/2-(m.y-H/2)*.35:H/2)-oy)*.04*dt;
+    const sp=(1.6+warp*26)*dt;for(const s of ST){s.pz=s.z;s.z-=sp;if(s.z<1){Object.assign(s,star(false));s.pz=s.z}}warp*=Math.pow(.94,dt)}
+  function starRender(){const k=W*.5;cx.lineCap='round';
+    for(const s of ST){const x=ox+s.x/s.z*k,y=oy+s.y/s.z*k;if(x<-50||x>W+50||y<-50||y>H+50)continue;
+      const px=ox+s.x/s.pz*k,py=oy+s.y/s.pz*k,f=1-s.z/W,a=Math.min(1,.3+f*1.1);
+      cx.strokeStyle=`rgba(${s.c},${(a*.75).toFixed(3)})`;cx.lineWidth=.6+f*2.4;cx.beginPath();cx.moveTo(px,py);cx.lineTo(x,y);cx.stroke();
+      cx.fillStyle=`rgba(${s.c},${a.toFixed(3)})`;cx.beginPath();cx.arc(x,y,.6+f*1.6,0,6.283);cx.fill();
+      if(f>.55){cx.fillStyle=`rgba(${s.c},${((f-.55)*.3).toFixed(3)})`;cx.beginPath();cx.arc(x,y,f*6,0,6.283);cx.fill()}}}
+  // ---- bubbles: soft bubbles rising; the mouse pushes them away, a click blows a few small ones
+  function bub(any,x,y){const r=6+Math.random()**2*44;return{x:x??Math.random()*W,y:y??(any?Math.random()*H:H+r+Math.random()*60),r,vx:0,vy:0,
+    sp:.18+Math.random()*.3+(r<14?.25:0),ph:Math.random()*6.283,c:rc()}}
+  function bubStep(dt){const mx=m.x,my=m.y;
+    for(const b of BB){b.ph+=.015*dt;
+      if(m.in){const dx=b.x-mx,dy=b.y-my,d=Math.hypot(dx,dy)||1,RA=b.r+150;if(d<RA){const f=(1-d/RA)*.35*dt;b.vx+=dx/d*f;b.vy+=dy/d*f}}
+      b.vx*=Math.pow(.95,dt);b.vy*=Math.pow(.95,dt);b.x+=(b.vx+Math.sin(b.ph)*.3)*dt;b.y+=(b.vy-b.sp)*dt;
+      if(b.x<-b.r-20)b.x=W+b.r;else if(b.x>W+b.r+20)b.x=-b.r}
+    BB=BB.filter(b=>{if(b.y>-b.r-20)return true;if(b.pop)return false;Object.assign(b,bub(false));return true})}
+  function bubRender(){for(const b of BB){const near=m.in?Math.max(0,1-Math.hypot(b.x-m.x,b.y-m.y)/(b.r+160)):0;
+    const g=cx.createRadialGradient(b.x-b.r*.35,b.y-b.r*.35,b.r*.05,b.x,b.y,b.r);
+    g.addColorStop(0,`rgba(${b.c},${(.22+near*.2).toFixed(3)})`);g.addColorStop(.7,`rgba(${b.c},${(.07+near*.08).toFixed(3)})`);g.addColorStop(1,`rgba(${b.c},0)`);
+    cx.fillStyle=g;cx.beginPath();cx.arc(b.x,b.y,b.r,0,6.283);cx.fill();
+    cx.strokeStyle=`rgba(${b.c},${(.22+near*.35).toFixed(3)})`;cx.lineWidth=1;cx.beginPath();cx.arc(b.x,b.y,b.r,0,6.283);cx.stroke();
+    cx.fillStyle=`rgba(255,255,255,${(.12+near*.2).toFixed(3)})`;cx.beginPath();cx.arc(b.x-b.r*.4,b.y-b.r*.4,Math.max(1,b.r*.14),0,6.283);cx.fill()}}
+  // ---- waves: flowing lines that bend towards the mouse; a click sends a ripple through them
+  function waveRender(){const N=7;cx.lineCap='round';
+    for(let k=0;k<N;k++){const base=H*.22+k*H*.56/(N-1),amp=22+k*7,fr=.0017+k*.00022,c=COLS[k%COLS.length];
+      cx.beginPath();
+      for(let x=-12;x<=W+12;x+=10){let y=base+Math.sin(x*fr+wt*(1+k*.13)+k)*amp+Math.sin(x*fr*2.3-wt*.7+k*2)*amp*.35;
+        if(m.in){const dx=x-m.x,e=Math.exp(-dx*dx/28800);y+=Math.max(-120,Math.min(120,(m.y-base)*.4))*e}
+        for(const r of R){const w=Math.abs(Math.hypot(x-r.x,base-r.y)-r.rad);if(w<70)y-=(1-w/70)*r.a*34}
+        x<-11?cx.moveTo(x,y):cx.lineTo(x,y)}
+      cx.strokeStyle=`rgba(${c},.05)`;cx.lineWidth=9;cx.stroke();
+      cx.strokeStyle=`rgba(${c},.32)`;cx.lineWidth=1.6;cx.stroke()}}
+  // ---- matrix: falling characters; columns near the mouse fall faster and glow
+  const GL='0123456789abcdef<>{}[]=/+*$#:;';
+  function mcol(any){return{y:any?Math.random()*H/16:-Math.random()*30,sp:.12+Math.random()*.3,len:8+(Math.random()*20|0),on:Math.random()<.55,c:rc()}}
+  function mxStep(dt){for(let i=0;i<MC.length;i++){const c=MC[i],near=m.in&&Math.abs(i*16+8-m.x)<90&&m.y>c.y*16-c.len*16-200;
+    c.y+=c.sp*(near?3:1)*dt;if((c.y-c.len)*16>H)Object.assign(MC[i],mcol(false))}}
+  function mxRender(){cx.font='13px ui-monospace,Menlo,Consolas,monospace';cx.textAlign='center';const T=tick>>3;
+    for(let i=0;i<MC.length;i++){const c=MC[i];if(!c.on)continue;const x=i*16+8,head=Math.floor(c.y);
+      const near=m.in?Math.max(0,1-Math.abs(x-m.x)/120):0;
+      for(let j=0;j<c.len;j++){const row=head-j,y=row*16;if(y<-16||y>H+16)continue;
+        const g=GL[(i*31+row*17+(j===0||(i+row+T)%11===0?T:0))%GL.length],a=j===0?.85:(1-j/c.len)*(.3+near*.4);
+        cx.fillStyle=`rgba(${c.c},${a.toFixed(3)})`;cx.fillText(g,x,y)}}}
+  function step(dt){
+    if(mode==='network')netStep(dt);else if(mode==='stars')starStep(dt);else if(mode==='bubbles')bubStep(dt);
+    else if(mode==='waves')wt+=.012*dt;else if(mode==='matrix')mxStep(dt);
+    tick++;for(const r of R){r.rad+=6*dt;r.a*=Math.pow(.955,dt)}R=R.filter(r=>r.a>.02)}
+  function render(){cx.clearRect(0,0,W,H);
+    if(mode==='network')netRender();else if(mode==='stars')starRender();else if(mode==='bubbles')bubRender();else if(mode==='waves')waveRender();else mxRender();
+    if(mode!=='waves')for(const r of R){cx.strokeStyle=`rgba(${COLS[0]},${(r.a*.5).toFixed(3)})`;cx.lineWidth=1.5;cx.beginPath();cx.arc(r.x,r.y,r.rad,0,6.283);cx.stroke()}}
   function draw(t,once){
     if(!on||document.hidden){raf=0;return}
     const dt=Math.min(3,(t-(last||t))/16.67)||1;last=t;
@@ -3849,17 +3912,21 @@ const FX=EMBED?null:(()=>{
   function kick(){if(on&&!raf&&!reduce&&!document.hidden){last=0;raf=requestAnimationFrame(draw)}}
   function move(x,y){if(!m.in&&m.x<-900){m.x=x;m.y=y}m.tx=x;m.ty=y;m.in=true;bg.style.setProperty('--mo','1');kick();if(reduce)draw(performance.now(),true)}
   function leave(){m.in=false;bg.style.setProperty('--mo','0')}
-  function click(x,y){if(!on||reduce)return;R.push({x,y,rad:4,a:1});if(R.length>4)R.shift();kick()}
+  function click(x,y){if(!on||reduce)return;R.push({x,y,rad:4,a:1});if(R.length>4)R.shift();
+    if(mode==='stars')warp=1;
+    if(mode==='bubbles')for(let i=0;i<6&&BB.length<120;i++){const b=bub(false,x,y),a=Math.random()*6.283;b.r=3+Math.random()*7;b.vx=Math.cos(a)*3;b.vy=Math.sin(a)*3;b.pop=1;BB.push(b)}
+    kick()}
+  function setMode(v){if(!MODES.includes(v))return;mode=v;try{localStorage.setItem('dctl.fxs',v)}catch(_){}if(on){init();if(!raf)draw(performance.now(),true)}}
   function set(v){on=v;document.body.classList.toggle('nofx',!on);try{localStorage.setItem('dctl.fx',on?'1':'0')}catch(_){}
     if(on){size();kick()}else{cancelAnimationFrame(raf);raf=0}}
-  if(!cx)return {move(){},leave(){},click(){},recolor(){},set(){}};
+  if(!cx)return {move(){},leave(){},click(){},recolor(){},set(){},setMode(){},modes:MODES};
   addEventListener('resize',()=>on&&size());
   addEventListener('mousemove',e=>move(e.clientX,e.clientY),{passive:true});
   document.addEventListener('mouseleave',leave);
   addEventListener('pointerdown',e=>click(e.clientX,e.clientY),{passive:true});
   document.addEventListener('visibilitychange',kick);
   set(on);recolor();
-  return {move,leave,click,recolor,set,get on(){return on}}})();
+  return {move,leave,click,recolor,set,setMode,modes:MODES,get on(){return on},get mode(){return mode}}})();
 window.FX=FX;
 if(EMBED){   // a server tab: hand the mouse to the main window's background
   const at=e=>{const r=frameElement.getBoundingClientRect();return [e.clientX+r.left,e.clientY+r.top]};
@@ -5273,7 +5340,8 @@ async function openSettings(){
     <div class="sset"><h4>${ic('cog',15)} Appearance</h4>
       <div class="srow"><span>Theme</span>${seg('st_theme',st.theme,[['dark','Dark'],['light','Light'],['system','Same as system']])}</div>
       <div class="srow"><span>Accent colour</span><div class="swrow" id="st_acc">${Object.entries(ACCC).map(([k,c])=>`<button class="sw ${k===st.accent?'on':''}" data-acc="${k}" style="--tg:${c}" title="${k}"></button>`).join('')}</div></div>
-      <div class="srow"><span>Background animation</span><label class="toggle"><input type="checkbox" id="st_fx" ${window.FX&&FX.on?'checked':''}><span></span>moving particles that follow the mouse</label></div></div>
+      <div class="srow"><span>Background animation</span>${seg('st_fx',window.FX&&FX.on?FX.mode:'off',[['off','Off'],['network','Network'],['stars','Starfield'],['bubbles','Bubbles'],['waves','Waves'],['matrix','Matrix']])}</div>
+      <div class="dim small" style="margin-top:4px">All of them react to the mouse; click anywhere for a ripple.</div></div>
     <div class="sset"><h4>${ic('plus',15)} Defaults for new servers</h4>
       <div class="dim small">Pre-filled in <b>Add server → New server</b>.</div>
       <div class="two" style="grid-template-columns:1fr 2fr 90px;margin-top:6px"><div><label>SSH user</label><input id="st_user" value="${esc(d.user||'')}" placeholder="ubuntu"></div>
@@ -5291,7 +5359,8 @@ async function openSettings(){
   const save=async(set)=>{try{await api('/api/settings',{set})}catch(e){toast(esc(e.message),'bad')}};
   $$('#st_theme [data-v]').forEach(b=>b.onclick=()=>{$$('#st_theme [data-v]').forEach(x=>x.classList.toggle('on',x===b));applyLook(b.dataset.v);save({theme:b.dataset.v})});
   $$('#st_acc [data-acc]').forEach(b=>b.onclick=()=>{$$('#st_acc [data-acc]').forEach(x=>x.classList.toggle('on',x===b));applyLook(null,b.dataset.acc);save({accent:b.dataset.acc})});
-  $('#st_fx').onchange=e=>{if(window.FX&&FX.set)FX.set(e.target.checked)};
+  $$('#st_fx [data-v]').forEach(b=>b.onclick=()=>{$$('#st_fx [data-v]').forEach(x=>x.classList.toggle('on',x===b));if(!window.FX)return;
+    if(b.dataset.v==='off')FX.set(false);else{FX.setMode(b.dataset.v);if(!FX.on)FX.set(true)}});
   $('#st_hc').onchange=async e=>{HC=e.target.checked;await save({homecheck:HC});document.documentElement.dataset.hc=HC?'1':'0';
     toast(HC?'Home page checks all servers again':'Home page no longer connects to servers by itself','ok');if(S.view==='home'){S.layout=null;loadHome()}};
   let it;$('#st_idle').oninput=e=>{clearTimeout(it);it=setTimeout(()=>{const v=+e.target.value;if(v>=5&&v<=3600)save({idle:v})},600)};
