@@ -3201,7 +3201,6 @@ body{margin:0;background:var(--bg);color:var(--fg);font:13.5px/1.5 var(--sans);o
 .bg b{background-image:linear-gradient(rgba(var(--a1rgb),.24) 1px,transparent 1px),linear-gradient(90deg,rgba(var(--a1rgb),.24) 1px,transparent 1px);background-size:44px 44px;
   -webkit-mask-image:radial-gradient(240px circle at var(--mx,-999px) var(--my,-999px),#000,transparent 75%);mask-image:radial-gradient(240px circle at var(--mx,-999px) var(--my,-999px),#000,transparent 75%)}
 body.nofx .bg canvas,body.nofx .bg em,body.nofx .bg b{display:none}
-#topfx.on{color:var(--at);border-color:rgba(var(--a1rgb),.45)}
 @keyframes float{0%,100%{transform:translate(0,0) scale(1)}33%{transform:translate(60px,40px) scale(1.08)}66%{transform:translate(-40px,30px) scale(.95)}}
 
 /* generic */
@@ -3623,7 +3622,6 @@ body.embed>.top,body.embed>.bg,body.embed #backhome,body.embed #topnewtab{displa
   <nav id="crumb"></nav>
   <span class="grow"></span>
   <button class="icon-btn" id="topset" title="Settings"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
-  <button class="icon-btn" id="topfx" title="Background effects on / off"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></button>
   <button class="btn ghost" id="toprun" title="Run a command on one or many servers"></button>
   <button class="btn ghost hidden" id="termbtn" title="Show open terminals"><i id="tbtnic"></i><span>Terminal</span></button>
   <button class="kbtn" id="openpal"><span id="kbtnic"></span><span>Search servers, containers, PM2, ports…</span><kbd>Ctrl K</kbd></button>
@@ -3852,7 +3850,7 @@ const FX=EMBED?null:(()=>{
   function move(x,y){if(!m.in&&m.x<-900){m.x=x;m.y=y}m.tx=x;m.ty=y;m.in=true;bg.style.setProperty('--mo','1');kick();if(reduce)draw(performance.now(),true)}
   function leave(){m.in=false;bg.style.setProperty('--mo','0')}
   function click(x,y){if(!on||reduce)return;R.push({x,y,rad:4,a:1});if(R.length>4)R.shift();kick()}
-  function set(v){on=v;document.body.classList.toggle('nofx',!on);$('#topfx').classList.toggle('on',on);try{localStorage.setItem('dctl.fx',on?'1':'0')}catch(_){}
+  function set(v){on=v;document.body.classList.toggle('nofx',!on);try{localStorage.setItem('dctl.fx',on?'1':'0')}catch(_){}
     if(on){size();kick()}else{cancelAnimationFrame(raf);raf=0}}
   if(!cx)return {move(){},leave(){},click(){},recolor(){},set(){}};
   addEventListener('resize',()=>on&&size());
@@ -3860,7 +3858,6 @@ const FX=EMBED?null:(()=>{
   document.addEventListener('mouseleave',leave);
   addEventListener('pointerdown',e=>click(e.clientX,e.clientY),{passive:true});
   document.addEventListener('visibilitychange',kick);
-  $('#topfx').onclick=()=>set(!on);
   set(on);recolor();
   return {move,leave,click,recolor,set,get on(){return on}}})();
 window.FX=FX;
