@@ -602,6 +602,10 @@ def load_layout():
     for pg in PAGES:
         lay.setdefault(pg, {}).setdefault("ungrouped", [])
         lay[pg].setdefault("groups", [])
+        top = {g["name"] for g in lay[pg]["groups"] if not g.get("parent")}
+        for g in lay[pg]["groups"]:      # a subgroup lives in a top-level group (one level deep)
+            if g.get("parent") and g["parent"] not in top:
+                g.pop("parent", None)
     dup = [x for x in page_servers(lay, "pm2") if x in page_servers(lay, "docker")]
     if dup:                       # one page per server: it was put on PM2 because PM2 runs there - keep it there
         for x in dup:
@@ -650,7 +654,7 @@ def _detach(P, server):
             g["servers"].remove(server)
 
 
-def _group(P, name, create=False):
+def _group(P, name, create=False, parent=""):
     for g in P["groups"]:
         if g["name"] == name:
             return g
@@ -659,15 +663,19 @@ def _group(P, name, create=False):
     if not re.fullmatch(r"[^<>\n]{1,40}", name):
         raise RemoteError("group name: 1-40 characters")
     g = {"name": name, "servers": []}
+    if parent:
+        if _group(P, parent, create=True).get("parent"):
+            raise RemoteError("a subgroup can't have its own subgroups")
+        g["parent"] = parent
     P["groups"].append(g)
     return g
 
 
-def place(lay, pg, server, group):
+def place(lay, pg, server, group, parent=""):
     for other in PAGES:           # a server is on exactly one page
         _detach(lay[other], server)
     P = lay[pg]
-    (_group(P, group, create=True)["servers"] if group else P["ungrouped"]).append(server)
+    (_group(P, group, create=True, parent=parent)["servers"] if group else P["ungrouped"]).append(server)
 
 
 def r_layout(d):
@@ -686,7 +694,7 @@ def r_layout(d):
         elif op == "group_add":
             if any(g["name"] == grp for g in P["groups"]):
                 raise RemoteError("a group with this name already exists")
-            _group(P, grp, create=True)
+            _group(P, grp, create=True, parent=(d.get("parent") or "").strip() and _group(P, d["parent"].strip())["name"])
         elif op == "group_rename":
             to = (d.get("to") or "").strip()
             if any(g["name"] == to for g in P["groups"]):
@@ -694,14 +702,22 @@ def r_layout(d):
             if not re.fullmatch(r"[^<>\n]{1,40}", to):
                 raise RemoteError("group name: 1-40 characters")
             _group(P, grp)["name"] = to
+            for g in P["groups"]:
+                if g.get("parent") == grp:
+                    g["parent"] = to
         elif op == "group_delete":
-            g = _group(P, grp)
-            P["ungrouped"] += [x for x in g["servers"] if x not in P["ungrouped"]]
+            g = _group(P, grp)        # servers go one level up: to the parent group, or to Ungrouped
+            dest = _group(P, g["parent"])["servers"] if g.get("parent") else P["ungrouped"]
+            dest += [x for x in g["servers"] if x not in dest]
+            for c in P["groups"]:      # its subgroups become top-level groups
+                if c.get("parent") == grp:
+                    c.pop("parent")
             P["groups"].remove(g)
-        elif op == "group_up":
+        elif op == "group_up":         # swap with the previous group at the same level
             g = _group(P, grp); i = P["groups"].index(g)
-            if i:
-                P["groups"][i - 1], P["groups"][i] = g, P["groups"][i - 1]
+            prev = [j for j in range(i) if P["groups"][j].get("parent") == g.get("parent")]
+            if prev:
+                j = prev[-1]; P["groups"][j], P["groups"][i] = g, P["groups"][j]
         else:
             raise RemoteError("bad op")
         save_layout(lay)
@@ -949,10 +965,10 @@ def export_servers():
     for pg in PAGES:
         P = lay[pg]
         for x in P["ungrouped"]:
-            where[x] = (pg, "")
+            where[x] = (pg, "", "")
         for g in P["groups"]:
             for x in g["servers"]:
-                where[x] = (pg, g["name"])
+                where[x] = (pg, g["name"], g.get("parent", ""))
     added = {a["name"]: a for a in added_servers()}
     prot = protected()
     names = list(where) + [n for n in added if n not in where]
@@ -964,7 +980,10 @@ def export_servers():
         if not e:
             continue
         e = {k: e[k] for k in ("name", "host", "user", "port", "key", "jump") if e.get(k)}
-        e["page"], e["group"] = where.get(n, ("docker", ""))
+        pg, grp, par = (where.get(n, ("docker", "")) + ("",))[:3]
+        e["page"], e["group"] = pg, grp
+        if par:
+            e["parent"] = par
         if n in prot:
             e["protected"] = True
         if n in TAGS:
@@ -1017,10 +1036,13 @@ def r_servers_import(d):
         grp = str(raw.get("group") or "").strip()
         if grp and not re.fullmatch(r"[^<>\n]{1,40}", grp):
             grp = ""
-        r["page"], r["group"] = pg, grp
+        par = str(raw.get("parent") or "").strip() if grp else ""
+        if par == grp or not re.fullmatch(r"[^<>\n]{1,40}", par):
+            par = ""
+        r["page"], r["group"], r["parent"] = pg, grp, par
         have.add(name)
         if not d.get("check") and name in pick:
-            adds.append((e, pg, grp, bool(raw.get("protected"))))
+            adds.append((e, pg, grp, bool(raw.get("protected")), par))
             if _clean_tag(raw.get("tag")):
                 itags[e["name"]] = _clean_tag(raw.get("tag"))
     if d.get("check"):
@@ -1029,12 +1051,15 @@ def r_servers_import(d):
         lst = added_servers(); lst += [e for e, *_ in adds]; save_added(lst)
         with LAYOUT_LOCK:
             lay = ensure_layout()
-            for e, pg, grp, _ in adds:
-                place(lay, pg, e["name"], grp)
+            for e, pg, grp, _, par in adds:
+                try:
+                    place(lay, pg, e["name"], grp, par)
+                except RemoteError:    # parent is itself a subgroup here: just use the group
+                    place(lay, pg, e["name"], grp)
             save_layout(lay)
         p = protected()
-        if any(pr for *_, pr in adds):
-            save_protected(p | {e["name"] for e, *_, pr in adds if pr})
+        if any(a[3] for a in adds):
+            save_protected(p | {a[0]["name"] for a in adds if a[3]})
         if itags:
             TAGS.update(itags); save_tags()
         names = [e["name"] for e, *_ in adds]
@@ -3323,6 +3348,7 @@ kbd{font:500 10.5px var(--mono);padding:2px 6px;border-radius:5px;border:1px sol
 .ttile-add{border-style:dashed;border-color:rgba(var(--a1rgb),.4);background:transparent;color:var(--at);justify-content:center}
 .gchev{color:var(--dim);flex:none;display:inline-flex}
 .ghead{display:flex;align-items:center;gap:12px;margin:0 0 16px;flex-wrap:wrap}.ghead h2{margin:0;font-size:19px;display:flex;align-items:center;gap:8px}
+.gpar{color:var(--mut);font-weight:500;cursor:pointer}.gpar:hover{color:var(--at);text-decoration:underline}.gsep{color:var(--dim);font-weight:400}
 .ghead .gacts{display:flex;gap:6px}
 .hfilter{max-width:340px;margin:0 0 18px}
 .lmon{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;padding:4px clamp(16px,3vw,32px) 10px}
@@ -3928,15 +3954,19 @@ function renderHome(quiet){
   let body;
   if(q){const all=[...L.ungrouped,...L.groups.flatMap(g=>g.servers)].filter(n=>by[n]&&(n.toLowerCase().includes(q)||(by[n].host||'').toLowerCase().includes(q)));
     body=`<div class="thd">${all.length} server${all.length==1?'':'s'} matching “${esc(S.hq)}”</div>${all.length?tiles(all,null):''}`}
-  else if(S.hgroup){const gi=L.groups.findIndex(g=>g.name===S.hgroup),g=L.groups[gi];
-    body=`<div class="ghead"><button class="icon-btn" data-gback title="Back to all groups">${ic('back',16)}</button>
-      <h2><span class="gico">${ic('folder',16)}</span>${esc(g.name)}</h2><span class="gcount"><span style="color:var(--ok)">●</span> ${online(g.servers)}/${g.servers.length} online</span><span class="grow"></span>
-      <span class="gacts">${gi?`<button class="btn ghost sm" data-gact="up" data-g="${esc(g.name)}" title="Show this group earlier in the list">${ic('up',13)} Move up</button>`:''}
-      <button class="btn ghost sm" data-gact="run" data-g="${esc(g.name)}" title="Run a command on all servers of this group">${ic('play',12)} Run on all</button>
+  else if(S.hgroup){const gi=L.groups.findIndex(g=>g.name===S.hgroup),g=L.groups[gi],subs=subsOf(L,g.name),all=gAll(L,g);
+    const first=!L.groups.slice(0,gi).some(x=>(x.parent||'')===(g.parent||''));
+    body=`<div class="ghead"><button class="icon-btn" data-gback="${esc(g.parent||'')}" title="${g.parent?'Back to '+esc(g.parent):'Back to all groups'}">${ic('back',16)}</button>
+      <h2><span class="gico">${ic('folder',16)}</span>${g.parent?`<span class="gpar" data-opg="${esc(g.parent)}" title="Open ${esc(g.parent)}">${esc(g.parent)}</span><span class="gsep">›</span>`:''}${esc(g.name)}</h2><span class="gcount"><span style="color:var(--ok)">●</span> ${online(all)}/${all.length} online</span><span class="grow"></span>
+      <span class="gacts">${first?'':`<button class="btn ghost sm" data-gact="up" data-g="${esc(g.name)}" title="Show this group earlier in the list">${ic('up',13)} Move up</button>`}
+      ${g.parent?'':`<button class="btn ghost sm" data-gact="sub" data-g="${esc(g.name)}" title="Make a group inside ${esc(g.name)}">${ic('folder',13)} New subgroup</button>`}
+      <button class="btn ghost sm" data-gact="run" data-g="${esc(g.name)}" title="Run a command on all servers of this group${subs.length?' and its subgroups':''}">${ic('play',12)} Run on all</button>
       <button class="btn ghost sm" data-gact="ren" data-g="${esc(g.name)}">${ic('edit',13)} Rename</button>
-      <button class="btn ghost sm" data-gact="del" data-g="${esc(g.name)}">${ic('x',13)} Delete group</button></span></div>${tiles(g.servers,g.name)}`}
-  else body=`${L.groups.length?`<section class="gsec"><div class="thd">Groups <span class="gcount">${L.groups.length}</span></div><div class="tgrid">${L.groups.map(g=>gtile(g,by,++i)).join('')}</div></section>`:''}
-    ${L.ungrouped.length||!L.groups.length?`<section class="gsec"><div class="thd">${L.groups.length?'Servers not in a group':'Servers'} <span class="gcount">${L.ungrouped.length}</span></div>${tiles(L.ungrouped,'')}</section>`:''}`;
+      <button class="btn ghost sm" data-gact="del" data-g="${esc(g.name)}">${ic('x',13)} Delete ${g.parent?'subgroup':'group'}</button></span></div>
+      ${subs.length?`<section class="gsec"><div class="thd">Subgroups <span class="gcount">${subs.length}</span></div><div class="tgrid">${subs.map(x=>gtile(x,by,++i)).join('')}</div></section>
+      <section class="gsec"><div class="thd">${g.servers.length?'Servers directly in '+esc(g.name):'Servers'} <span class="gcount">${g.servers.length}</span></div>${tiles(g.servers,g.name)}</section>`:tiles(g.servers,g.name)}`}
+  else{const top=L.groups.filter(g=>!g.parent);body=`${top.length?`<section class="gsec"><div class="thd">Groups <span class="gcount">${top.length}</span></div><div class="tgrid">${top.map(g=>gtile(g,by,++i)).join('')}</div></section>`:''}
+    ${L.ungrouped.length||!L.groups.length?`<section class="gsec"><div class="thd">${L.groups.length?'Servers not in a group':'Servers'} <span class="gcount">${L.ungrouped.length}</span></div>${tiles(L.ungrouped,'')}</section>`:''}`}
   $('#home').innerHTML=`
   <div class="hero" style="align-items:center;margin-bottom:18px"><div>
       <h1 style="font-size:24px;margin:0;letter-spacing:-.4px;display:flex;align-items:center;gap:10px">${ic(S.page==='pm2'?'bolt':'box',22)} ${PGT[S.page]} servers</h1>
@@ -3948,10 +3978,11 @@ function renderHome(quiet){
   const hq=$('#hq');if(hq){hq.oninput=()=>{S.hq=hq.value;renderHome(true)};if(hadFocus){hq.focus();hq.setSelectionRange(caret,caret)}}
   $('#hrefresh').onclick=e=>busy(e.currentTarget,()=>loadHome(true));$('#hadd').onclick=()=>addServer(S.hgroup||'');$('#hio').onclick=openServerIO;$('#hgroup').onclick=newGroup;
 }
-function gtile(g,by,i){const ss=g.servers.map(n=>by[n]).filter(Boolean),nc=ss.filter(notChecked).length,on=ss.filter(s=>!OFF.includes(s.state)&&!notChecked(s)).length,off=ss.length-on-nc;
+const subsOf=(L,n)=>L.groups.filter(g=>g.parent===n),gAll=(L,g)=>[...g.servers,...subsOf(L,g.name).flatMap(x=>x.servers)];
+function gtile(g,by,i){const L=S.layout,sub=subsOf(L,g.name).length,ss=gAll(L,g).map(n=>by[n]).filter(Boolean),nc=ss.filter(notChecked).length,on=ss.filter(s=>!OFF.includes(s.state)&&!notChecked(s)).length,off=ss.length-on-nc;
   const lock=ss.filter(s=>s.state==='need_password').length,run=S.page==='pm2'?null:ss.reduce((a,s)=>a+((counts(s)||{}).run||0),0);
   return `<div class="gtile" data-opg="${esc(g.name)}" style="--d:${i*25}ms"><span class="tic">${ic('folder',17)}</span>
-    <div class="tbody2"><div class="tname">${esc(g.name)}</div><div class="tsub">${ss.length} server${ss.length==1?'':'s'} · ${nc===ss.length&&ss.length?'<span class="dim">not checked</span>':`<span class="ok">${on} online</span>`}${off?` · <span class="bad">${off} offline</span>`:''}${lock?` · <span class="warn">${lock} locked</span>`:''}${run?` · ${run} running`:''}</div></div>
+    <div class="tbody2"><div class="tname">${esc(g.name)}</div><div class="tsub">${sub?`${sub} subgroup${sub==1?'':'s'} · `:''}${ss.length} server${ss.length==1?'':'s'} · ${nc===ss.length&&ss.length?'<span class="dim">not checked</span>':`<span class="ok">${on} online</span>`}${off?` · <span class="bad">${off} offline</span>`:''}${lock?` · <span class="warn">${lock} locked</span>`:''}${run?` · ${run} running`:''}</div></div>
     <span class="gchev">${ic('chev',16)}</span></div>`}
 function stile(s,i){
   const pm=S.page==='pm2',st=pm&&s.state!=='unreachable'?'ok':s.state,off=pm?s.state==='unreachable':OFF.includes(s.state),m=s.m||{},c=counts(s),ps=pm?pmSum(s.name):null;
@@ -3999,14 +4030,17 @@ $('#home').addEventListener('click',async e=>{
   const mn=e.target.closest('[data-menu]'),ga=e.target.closest('[data-gact]'),ad=e.target.closest('[data-addg]'),op=e.target.closest('[data-open]');
   if(mn){e.stopPropagation();return serverMenu(mn.dataset.menu)}
   const og=e.target.closest('[data-opg]');if(og){S.hgroup=og.dataset.opg;S.hq='';renderHome(true);window.scrollTo(0,0);return}
-  if(e.target.closest('[data-gback]')){S.hgroup=null;renderHome(true);return}
+  const gb=e.target.closest('[data-gback]');if(gb){S.hgroup=gb.dataset.gback||null;renderHome(true);return}
   if(ga){const g=ga.dataset.g,a=ga.dataset.gact;
     if(a==='col'){S.gcol[S.page+':'+g]=!S.gcol[S.page+':'+g];renderHome(true)}
     else if(a==='up')layoutOp('group_up',{group:g});
     else if(a==='add')addServer(g);
-    else if(a==='run')openRun((S.layout.groups.find(x=>x.name===g)||{servers:[]}).servers);
+    else if(a==='run'){const G=S.layout.groups.find(x=>x.name===g);openRun(G?gAll(S.layout,G):[])}
+    else if(a==='sub')newGroup(g);
     else if(a==='ren')renameGroup(g);
-    else if(a==='del'&&await confirmBox(`Delete group <b>${esc(g)}</b>? Its servers move to <b>Ungrouped</b> — nothing changes on the servers.`,'Delete group',true))layoutOp('group_delete',{group:g});
+    else if(a==='del'){const G=S.layout.groups.find(x=>x.name===g)||{},ns=subsOf(S.layout,g).length;
+      if(await confirmBox(`Delete ${G.parent?'subgroup':'group'} <b>${esc(g)}</b>? Its servers move to <b>${esc(G.parent||'Ungrouped')}</b>${ns?` and its ${ns} subgroup${ns==1?'':'s'} become${ns==1?'s a':''} normal group${ns==1?'':'s'}`:''} — nothing changes on the servers.`,'Delete '+(G.parent?'subgroup':'group'),true)){
+        await layoutOp('group_delete',{group:g}).catch(()=>{});if(S.hgroup===null||S.hgroup===g){S.hgroup=G.parent||null;renderHome(true)}}}
     return}
   if(ad)return addServer(ad.dataset.addg);
   if(op&&(e.ctrlKey||e.metaKey)&&!EMBED){e.preventDefault();return wtOpen(op.dataset.open)}
@@ -4023,7 +4057,8 @@ async function layoutOp(op,extra){
   try{const j=await api('/api/layout',{page:S.page,op,...extra});applyPage(j);renderHome(true);return j}
   catch(e){toast(esc(e.message),'bad');throw e}}
 function groupSelect(sel){const L=S.layout||{groups:[]};
-  return `<select id="as_group" style="width:100%"><option value="">Ungrouped</option>${L.groups.map(g=>`<option ${g.name===sel?'selected':''}>${esc(g.name)}</option>`).join('')}<option value="__new">+ New group…</option></select>
+  const o=g=>`<option value="${esc(g.name)}" ${g.name===sel?'selected':''}>${g.parent?'\u00a0\u00a0\u00a0'+esc(g.parent)+' › ':''}${esc(g.name)}</option>`;
+  return `<select id="as_group" style="width:100%"><option value="">Ungrouped</option>${L.groups.filter(g=>!g.parent).map(g=>o(g)+subsOf(L,g.name).map(o).join('')).join('')}<option value="__new">+ New group…</option></select>
     <input id="as_gnew" class="hidden" placeholder="New group name, e.g. Production" style="margin-top:8px">`}
 function wireGroupSelect(){$('#as_group').onchange=e=>{$('#as_gnew').classList.toggle('hidden',e.target.value!=='__new');if(e.target.value==='__new')$('#as_gnew').focus()}}
 function groupValue(){const v=$('#as_group').value;return v==='__new'?$('#as_gnew').value.trim():v}
@@ -4033,7 +4068,9 @@ function nameModal(title,label,val,okTxt){return new Promise(res=>{
     <div class="row end" style="margin-top:6px"><button class="btn ghost" id="mno">Cancel</button><button class="btn primary" id="myes">${okTxt}</button></div></div>`);
   const go=()=>{const v=$('#gname').value.trim();if(!v){$('#gerr').textContent='Enter a name';return}closeModal();res(v)};
   $('#myes').onclick=go;$('#gname').onkeydown=e=>{if(e.key==='Enter')go()};$('#mno').onclick=()=>{closeModal();res(null)};$('#gname').focus();$('#gname').select()})}
-async function newGroup(){const n=await nameModal(`New group on ${PGT[S.page]} page`,'Group name','','Create');if(n){await layoutOp('group_add',{group:n}).catch(()=>{});toast(`Group <b>${esc(n)}</b> created — use <b>+</b> on it to add servers`,'ok')}}
+async function newGroup(parent){parent=typeof parent==='string'?parent:'';
+  const n=await nameModal(parent?`New subgroup in ${esc(parent)}`:`New group on ${PGT[S.page]} page`,parent?'Subgroup name':'Group name','',parent?'Create subgroup':'Create');
+  if(n){try{await layoutOp('group_add',{group:n,parent})}catch(_){return}toast(`${parent?'Subgroup':'Group'} <b>${esc(n)}</b> created${parent?` in <b>${esc(parent)}</b>`:''} — open it and use <b>+</b> to add servers`,'ok')}}
 async function renameGroup(g){const n=await nameModal('Rename group','New name',g,'Rename');if(n&&n!==g)layoutOp('group_rename',{group:g,to:n}).catch(()=>{})}
 function serverMenu(name){
   const s=S.fleet.find(x=>x.name===name)||{name},L=S.layout||{groups:[],ungrouped:[]},cur=(L.groups.find(g=>g.servers.includes(name))||{}).name||'';
@@ -4147,7 +4184,7 @@ function openServerIO(){let items=null,checked=null;
     $('#io_prev').innerHTML=`<div class="fblist" style="max-height:34vh">${checked.map((r,i)=>`<div class="dbrow" style="grid-template-columns:22px minmax(110px,1fr) minmax(120px,1fr) minmax(150px,1.4fr)">
         <input type="checkbox" data-i="${i}" ${r.status==='new'?'checked':'disabled'}><span class="mono" title="${esc(r.name)}"><b>${esc(r.name||'(no name)')}</b></span>
         <span class="mono dim small" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc((r.user?r.user+'@':'')+r.host)}">${esc((r.user?r.user+'@':'')+r.host)}</span>
-        <span class="small" style="white-space:normal;color:${r.status==='error'?'var(--bad)':r.status==='exists'?'var(--dim)':'var(--mut)'}">${r.status==='new'?esc((r.page==='pm2'?'PM2':'Docker')+(r.group?' › '+r.group:'')+(r.note?' · '+r.note:'')):esc(r.note)}</span></div>`).join('')}</div>
+        <span class="small" style="white-space:normal;color:${r.status==='error'?'var(--bad)':r.status==='exists'?'var(--dim)':'var(--mut)'}">${r.status==='new'?esc((r.page==='pm2'?'PM2':'Docker')+(r.parent?' › '+r.parent:'')+(r.group?' › '+r.group:'')+(r.note?' · '+r.note:'')):esc(r.note)}</span></div>`).join('')}</div>
       <div class="small dim" style="margin-top:6px">${n} new · ${checked.filter(r=>r.status==='exists').length} already there · ${checked.filter(r=>r.status==='error').length} with problems. Connections are not tested now; unreachable servers show as offline.</div>`;
     $('#myes').classList.toggle('hidden',!n);count();
     $$('#io_prev input[type=checkbox]').forEach(c=>c.onchange=count)};
@@ -5066,7 +5103,7 @@ async function openRun(pre){
   let idx;try{idx=await ensureIndex(false)}catch(_){}
   try{R.cmds=(await api('/api/cmds',{})).cmds}catch(_){R.cmds=[]}
   const lay=await getLayouts();
-  const grp=(pg)=>{const L=lay[pg];if(!L)return'';const blocks=[];if(L.ungrouped.length)blocks.push(['',L.ungrouped]);L.groups.forEach(g=>g.servers.length&&blocks.push([g.name,g.servers]));
+  const grp=(pg)=>{const L=lay[pg];if(!L)return'';const blocks=[];if(L.ungrouped.length)blocks.push(['',L.ungrouped]);L.groups.forEach(g=>g.servers.length&&blocks.push([(g.parent?g.parent+' › ':'')+g.name,g.servers]));
     return blocks.map(([g,arr])=>`<div class="rg"><label class="rgh"><input type="checkbox" data-rgall="${esc(arr.join(','))}"> ${ic(pg==='pm2'?'bolt':'box',13)} ${esc(PGT[pg])}${g?` · ${esc(g)}`:''}</label>
       ${arr.map(n=>`<label class="rs"><input type="checkbox" value="${esc(n)}" ${R.sel.has(n)?'checked':''}>${esc(n)}</label>`).join('')}</div>`).join('')};
   modal(`<h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('term',18)}</span> Run command on servers</h3>
