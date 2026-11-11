@@ -10,10 +10,11 @@ sudo passwords are kept only in this process's memory, never written to disk.
     DCTL_PORT=9000 dctl-ui
 Servers: ~/.config/dctl/servers (one ssh host per line), else all Host entries of ~/.ssh/config.
 """
-import base64, time, difflib, hashlib, json, os, re, secrets, select, shlex, signal, struct, subprocess, threading, webbrowser
+import base64, time, difflib, hashlib, hmac, json, os, re, secrets, select, shlex, signal, struct, subprocess, threading, webbrowser
 IS_WIN = os.name == "nt"
 if not IS_WIN:                     # web terminal needs a Unix pseudo-terminal
     import fcntl, pty, termios
+import socket
 import urllib.parse
 from urllib.parse import urlparse, parse_qs
 from concurrent.futures import ThreadPoolExecutor
@@ -689,6 +690,43 @@ def r_layout(d):
             if srv not in servers():
                 raise RemoteError("unknown server")
             place(lay, pg, srv, grp)
+        elif op in ("move_many", "remove_many"):       # bulk select on the home page
+            many = d.get("servers")
+            if not isinstance(many, list) or not many or len(many) > 1000:
+                raise RemoteError("no servers selected")
+            known = set(servers())
+            if grp:
+                _group(P, grp, create=True)
+            for x in many:
+                if x not in known:
+                    continue
+                if op == "move_many":
+                    place(lay, pg, x, grp)
+                else:
+                    _detach(P, x)
+        elif op == "group_style":                      # colour + emoji shown on the group tile
+            g = _group(P, grp)
+            c, ico = d.get("color") or "", str(d.get("icon") or "").strip()
+            if c and c not in TAG_COLORS:
+                raise RemoteError("bad colour")
+            if len(ico) > 8 or re.search(r"[<>&\"'\s\w]", ico):
+                raise RemoteError("icon: one emoji")
+            for k, v in (("color", c), ("icon", ico)):
+                if v:
+                    g[k] = v
+                else:
+                    g.pop(k, None)
+        elif op == "group_move":                       # drag & drop: put a group before another one of the same level
+            g = _group(P, grp); before = (d.get("before") or "").strip()
+            P["groups"].remove(g)
+            if before:
+                b = _group(P, before)
+                if b.get("parent") != g.get("parent"):
+                    P["groups"].append(g)
+                    raise RemoteError("groups can only be reordered within the same level")
+                P["groups"].insert(P["groups"].index(b), g)
+            else:
+                P["groups"].append(g)
         elif op == "remove":
             _detach(P, srv)
         elif op == "group_add":
@@ -2227,6 +2265,208 @@ def r_keep(d):
     return {"on": on}
 
 
+# ---- port forwarding: a remote port of a server on localhost (ssh -L), while dctl runs ----
+TUNNELS = {}      # id -> {"server", "lport", "rhost", "rport", "proc", "err", "started"}
+TUN_LOCK = threading.Lock()
+
+
+def _port_free(p):
+    s = socket.socket()
+    try:
+        s.bind(("127.0.0.1", p))
+        return s.getsockname()[1]
+    except OSError:
+        return 0
+    finally:
+        s.close()
+
+
+def _tun_pub(i, t):
+    alive = t["proc"].poll() is None
+    return {"id": i, "server": t["server"], "lport": t["lport"], "rhost": t["rhost"], "rport": t["rport"],
+            "alive": alive, "err": "" if alive else (t["err"].strip().splitlines() or ["stopped"])[-1], "started": t["started"]}
+
+
+def _tun_start(server, lport, rhost, rport):
+    # its own connection (not the shared one): it must not keep the shared connection open, nor die with it
+    argv = (["ssh", "-o", "ControlMaster=no", "-o", "ControlPath=none"] + SSH[1:] +
+            ["-N", "-o", "ExitOnForwardFailure=yes", "-L", f"127.0.0.1:{lport}:{'[' + rhost + ']' if ':' in rhost else rhost}:{rport}"] + target(server))
+    pr = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    t = {"server": server, "lport": lport, "rhost": rhost, "rport": rport, "proc": pr, "err": "", "started": time.time()}
+
+    def drain():
+        for line in pr.stderr:
+            t["err"] = (t["err"] + line.decode("utf-8", "replace"))[-2000:]
+    threading.Thread(target=drain, daemon=True).start()
+    for _ in range(40):            # up to ~8 s: wait until the local port answers or ssh gives up
+        if pr.poll() is not None:
+            time.sleep(.1)
+            raise RemoteError(f"{server}: " + ((t["err"].strip().splitlines() or ["ssh exited"])[-1]))
+        c = socket.socket(); c.settimeout(.2)
+        try:
+            c.connect(("127.0.0.1", lport)); c.close(); return t
+        except OSError:
+            c.close(); time.sleep(.2)
+    pr.kill()
+    raise RemoteError(f"{server}: the tunnel did not come up (timed out)")
+
+
+def tunnels_close():
+    for t in list(TUNNELS.values()):
+        if t["proc"].poll() is None:
+            t["proc"].terminate()
+
+
+def r_tunnel(d):
+    op = d.get("op", "list")
+    if op == "list":
+        with TUN_LOCK:
+            return {"tunnels": [_tun_pub(i, t) for i, t in TUNNELS.items()]}
+    if op in ("stop", "forget"):
+        with TUN_LOCK:
+            t = TUNNELS.get(d.get("id"))
+            if not t:
+                raise RemoteError("no such tunnel")
+            if t["proc"].poll() is None:
+                t["proc"].terminate()
+                try:
+                    t["proc"].wait(3)
+                except subprocess.TimeoutExpired:
+                    t["proc"].kill()
+            if op == "forget":
+                TUNNELS.pop(d["id"], None)
+            return {"tunnels": [_tun_pub(i, t) for i, t in TUNNELS.items()]}
+    server = d.get("server")
+    if server not in servers():
+        raise RemoteError("unknown server")
+    if op == "ports":              # what listens on the server, to pick from
+        rc, out, err = ssh(server, "ss -ltnH 2>/dev/null || netstat -ltn 2>/dev/null", timeout=20)
+        ports = {}
+        for line in out.decode("utf-8", "replace").splitlines():
+            f = line.split()
+            for i in range(len(f) - 1):        # local address = the field before the peer address (…:* )
+                m = re.fullmatch(r"\[?(.*?)\]?:(\d{1,5})", f[i])
+                if m and re.fullmatch(r".*:(\d+|\*)", f[i + 1]):
+                    a, pnum = m.group(1).split("%")[0], int(m.group(2))
+                    if pnum not in ports or a in ("127.0.0.1", "::1", "localhost"):
+                        ports[pnum] = a
+                    break
+        return {"ports": [{"port": k, "addr": v} for k, v in sorted(ports.items()) if k < 32768]}   # not client-side ephemeral ports
+    if op != "start":
+        raise RemoteError("bad op")
+    try:
+        rport, lport = int(d.get("rport") or 0), int(d.get("lport") or 0)
+    except (TypeError, ValueError):
+        raise RemoteError("ports must be numbers")
+    rhost = str(d.get("rhost") or "127.0.0.1").strip()
+    if not 0 < rport < 65536 or not 0 <= lport < 65536:
+        raise RemoteError("port must be 1-65535")
+    if not re.fullmatch(r"[A-Za-z0-9._:-]{1,253}", rhost):
+        raise RemoteError("remote host: an IP or hostname")
+    with TUN_LOCK:
+        for i, t in TUNNELS.items():
+            if t["proc"].poll() is None and (t["server"], t["rhost"], t["rport"]) == (server, rhost, rport) and lport in (0, t["lport"]):
+                return {"tunnel": _tun_pub(i, t), "existed": True}
+    if lport:
+        if lport < 1024:
+            raise RemoteError("local port: use 1024 or higher")
+        if not _port_free(lport):
+            raise RemoteError(f"local port {lport} is already in use on this computer")
+    else:                          # the same number if it is free here, else any free port
+        lport = (rport >= 1024 and _port_free(rport)) or _port_free(0)
+    t = _tun_start(server, lport, rhost, rport)
+    with TUN_LOCK:
+        i = secrets.token_hex(4)
+        TUNNELS[i] = t
+        return {"tunnel": _tun_pub(i, t)}
+
+
+# ---- app lock: a PIN asked when dctl starts and after some idle minutes ----
+LOCK_JSON = os.path.join(CONF, "lock.json")
+
+
+def _load_lock():
+    try:
+        v = json.load(open(LOCK_JSON))
+        return v if v.get("hash") and v.get("salt") else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+APPLOCK = _load_lock()
+LOCKED = APPLOCK is not None
+LOCK_FAIL = {"n": 0, "until": 0.0}
+
+
+def _pin_hash(pin, salt):
+    return hashlib.pbkdf2_hmac("sha256", pin.encode(), bytes.fromhex(salt), 200_000).hex()
+
+
+def _pin_ok(pin):
+    return bool(APPLOCK) and hmac.compare_digest(_pin_hash(str(pin or ""), APPLOCK["salt"]), APPLOCK["hash"])
+
+
+def _pin_check(pin):
+    """Wrong PINs: after 5 in a row, wait 30 s (doubling)."""
+    now = time.time()
+    if LOCK_FAIL["until"] > now:
+        raise RemoteError(f"too many wrong PINs - try again in {int(LOCK_FAIL['until'] - now) + 1}s")
+    if _pin_ok(pin):
+        LOCK_FAIL["n"] = 0
+        return
+    LOCK_FAIL["n"] += 1
+    if LOCK_FAIL["n"] >= 5:
+        LOCK_FAIL["until"] = now + 30 * 2 ** min(6, LOCK_FAIL["n"] - 5)
+    time.sleep(.6)
+    raise RemoteError("wrong PIN")
+
+
+def r_lock(d):
+    global APPLOCK, LOCKED
+    op = d.get("op", "status")
+    if op == "unlock":
+        if LOCKED:
+            _pin_check(d.get("pin"))
+            LOCKED = False
+    elif op == "lock":
+        if APPLOCK:
+            LOCKED = True
+    elif op in ("set", "off"):
+        if LOCKED:
+            raise RemoteError("locked")
+        if APPLOCK:                   # changing or turning off needs the current PIN
+            _pin_check(d.get("old"))
+        if op == "off":
+            APPLOCK = None
+            try:
+                os.remove(LOCK_JSON)
+            except OSError:
+                pass
+        else:
+            pin = str(d.get("pin") or "")
+            if not re.fullmatch(r"\S{4,32}", pin):
+                raise RemoteError("PIN: 4-32 characters, no spaces")
+            try:
+                idle = int(d.get("idle") if d.get("idle") is not None else (APPLOCK or {}).get("idle", 10))
+            except (TypeError, ValueError):
+                raise RemoteError("idle minutes must be a number")
+            if not 0 <= idle <= 1440:
+                raise RemoteError("idle minutes: 0-1440")
+            salt = secrets.token_hex(16)
+            APPLOCK = {"salt": salt, "hash": _pin_hash(pin, salt), "idle": idle}
+            _write_json(LOCK_JSON, APPLOCK)
+            os.chmod(LOCK_JSON, 0o600)
+    elif op == "idle":
+        if LOCKED or not APPLOCK:
+            raise RemoteError("locked" if LOCKED else "app lock is off")
+        idle = int(d.get("idle") or 0)
+        if not 0 <= idle <= 1440:
+            raise RemoteError("idle minutes: 0-1440")
+        APPLOCK["idle"] = idle
+        _write_json(LOCK_JSON, APPLOCK)
+    return {"enabled": bool(APPLOCK), "locked": LOCKED, "idle": (APPLOCK or {}).get("idle", 10), "file": LOCK_JSON}
+
+
 # ---- upload files from this computer into a folder on the server ----
 UPLOADS = {}      # ticket -> {"server", "dir", "exp"}: issued by /api/upcheck after the permission + protection checks
 
@@ -2349,7 +2589,7 @@ def upload(handler, tk, name, overwrite, length):
     return {"path": D.rstrip("/") + "/" + name, "size": length, "sudo": sudo}
 
 
-ROUTES.update({"/api/settings": r_settings, "/api/tag": r_tag, "/api/keep": r_keep, "/api/protect": r_protect, "/api/upcheck": r_upcheck})
+ROUTES.update({"/api/lock": r_lock, "/api/tunnel": r_tunnel, "/api/settings": r_settings, "/api/tag": r_tag, "/api/keep": r_keep, "/api/protect": r_protect, "/api/upcheck": r_upcheck})
 
 
 # ---- copy a file or folder from one server to another, streamed through this computer (tar | tar) ----
@@ -3066,6 +3306,8 @@ class H(BaseHTTPRequestHandler):
             self.send_response(200); self.send_header("Content-Type", "image/png")
             self.send_header("Cache-Control", "max-age=86400"); self.send_header("Content-Length", str(len(data)))
             self.end_headers(); self.wfile.write(data); return
+        if LOCKED and u.path in ("/export_servers", "/dl", "/ws/term"):
+            return self._send(423, "dctl is locked - unlock it first", "text/plain")
         if u.path == "/export_servers":
             if parse_qs(u.query).get("t", [""])[0] != TOKEN:
                 return self._send(403, "forbidden", "text/plain")
@@ -3118,6 +3360,8 @@ class H(BaseHTTPRequestHandler):
         if not self._host_ok() or self.headers.get("X-Dctl") != TOKEN:
             return self._send(403, "forbidden", "text/plain")
         u = urlparse(self.path)
+        if LOCKED and u.path != "/api/lock":
+            return self._send(200, json.dumps({"ok": False, "locked": True}), "application/json")
         if u.path == "/upload":
             qs = parse_qs(u.query)
             try:
@@ -3327,7 +3571,7 @@ kbd{font:500 10.5px var(--mono);padding:2px 6px;border-radius:5px;border:1px sol
 .xfbox{position:fixed;left:18px;bottom:18px;width:min(380px,calc(100vw - 32px));z-index:70;padding:12px 14px;border-radius:12px;
   background:var(--bg2);border:1px solid var(--line2);box-shadow:0 12px 40px rgba(0,0,0,.45)}
 .xfbox .mbar{width:100%;height:6px}.xfbox .mbar i{background:var(--grad)}
-.stile.tg::before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:3px;border-radius:0 3px 3px 0;background:var(--tg)}
+.gtile.tg::before,.stile.tg::before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:3px;border-radius:0 3px 3px 0;background:var(--tg)}
 .tlabel{display:inline-block;margin-left:7px;padding:0 6px;border-radius:5px;font:600 10px/16px var(--sans);letter-spacing:.5px;text-transform:uppercase;vertical-align:2px;
   color:var(--tg);background:color-mix(in srgb,var(--tg) 16%,transparent);border:1px solid color-mix(in srgb,var(--tg) 40%,transparent)}
 .tlabel.dot{width:9px;height:9px;padding:0;border-radius:50%;background:var(--tg);vertical-align:1px}
@@ -3606,6 +3850,30 @@ body.embed>.top,body.embed>.bg,body.embed #backhome,body.embed #topnewtab{displa
 .pi .pic{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;background:rgba(var(--wx),.05);flex:none}
 .pi b{font-weight:600}.pi .sub{font:11.5px var(--mono);color:var(--dim)}
 .palfoot{padding:9px 16px;border-top:1px solid var(--line);color:var(--dim);font-size:11.5px;display:flex;gap:14px}
+
+.gemo{font-size:19px;line-height:1}.gico .gemo{font-size:15px}
+.dropok{outline:2px dashed var(--a1)!important;outline-offset:3px;background:rgba(var(--a1rgb),.12)!important}
+section.gsec.dropok{border-radius:12px}
+body.dnd .gtile,body.dnd .stile{transition:none}body.dnd .stile:hover,body.dnd .gtile:hover{transform:none}
+#home.selmode .stile{cursor:pointer}
+#home.selmode .stile:not(.ttile-add)::after{content:"";position:absolute;top:-6px;left:-6px;width:18px;height:18px;border-radius:50%;border:1.5px solid var(--line2);background:var(--bg2);display:grid;place-items:center;font-size:11px;color:#fff;font-weight:700}
+#home.selmode .stile.picked{border-color:var(--a1);background:rgba(var(--a1rgb),.12)}
+#home.selmode .stile.picked::after{content:"✓";background:var(--a1);border-color:var(--a1)}
+#selbar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 32px);padding:10px 14px;border-radius:14px;background:rgba(var(--pn),.96);border:1px solid var(--line2);box-shadow:var(--shadow);backdrop-filter:blur(14px);z-index:60}
+#selbar .sep{width:1px;height:22px;background:var(--line2)}#selbar select{width:auto;padding:6px 10px}#selbar .sw{width:18px;height:18px}
+#lockscr{position:fixed;inset:0;z-index:300;display:grid;place-items:center;background:rgba(var(--ov),.78);backdrop-filter:blur(22px)}
+.lkbox{width:340px;max-width:calc(100vw - 32px);text-align:center;padding:28px;border-radius:18px;background:rgba(var(--pn),.96);border:1px solid var(--line2);box-shadow:var(--shadow)}
+.lkic{width:56px;height:56px;margin:0 auto 12px;border-radius:16px;display:grid;place-items:center;background:var(--grad);color:#fff}
+.lkbox h2{margin:0;font-size:19px}
+#toptun{color:var(--ok)}#toptun.dead{color:var(--warn)}
+.tports{display:flex;flex-wrap:wrap;gap:6px}
+.pchip{border:1px solid var(--line2);background:var(--glass2);color:var(--fg);border-radius:8px;padding:4px 9px;cursor:pointer;font-family:var(--mono);font-size:12px}.pchip:hover{border-color:var(--a1)}
+.tunrow{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;margin-top:6px;background:rgba(var(--wx),.02)}
+.tunrow .tdot{width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none;box-shadow:0 0 8px var(--ok)}
+.tunrow.dead .tdot{background:var(--bad);box-shadow:none}.tunrow a{color:var(--at)}
+.emgrid{display:flex;flex-wrap:wrap;gap:6px}
+.emb{width:36px;height:36px;border-radius:9px;border:1px solid var(--line2);background:var(--glass2);font-size:18px;cursor:pointer;display:grid;place-items:center;color:var(--mut);padding:0}
+.emb.on{border-color:var(--a1);box-shadow:0 0 0 2px rgba(var(--a1rgb),.35)}
 #toasts{position:fixed;right:20px;bottom:20px;display:flex;flex-direction:column;gap:10px;z-index:80}
 .toast{display:flex;align-items:center;gap:10px;padding:12px 16px;border-radius:12px;background:rgba(var(--pn),.95);border:1px solid var(--line2);box-shadow:var(--shadow);backdrop-filter:blur(12px);animation:tin .3s cubic-bezier(.2,.8,.2,1);max-width:420px}
 .toast.ok{border-left:3px solid var(--ok)}.toast.bad{border-left:3px solid var(--bad)}.toast.info{border-left:3px solid var(--a1)}
@@ -3621,6 +3889,8 @@ body.embed>.top,body.embed>.bg,body.embed #backhome,body.embed #topnewtab{displa
   <nav class="ptabs" id="ptabs"><a data-pg="docker"><span class="mi" data-i="box"></span>Docker</a><a data-pg="pm2"><span class="mi" data-i="bolt"></span>PM2</a></nav>
   <nav id="crumb"></nav>
   <span class="grow"></span>
+  <button class="btn ghost sm hidden" id="toptun" title="Open port forwards (tunnels)"></button>
+  <button class="icon-btn hidden" id="toplock" title="Lock dctl now (asks the PIN to open again)"></button>
   <button class="icon-btn" id="topset" title="Settings"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   <button class="btn ghost" id="toprun" title="Run a command on one or many servers"></button>
   <button class="btn ghost hidden" id="termbtn" title="Show open terminals"><i id="tbtnic"></i><span>Terminal</span></button>
@@ -3690,7 +3960,7 @@ const OFF=['unreachable','no_access','error'];
 const STATE={ok:'Online',sudo:'Online · sudo',need_password:'Locked',no_access:'No access',unreachable:'Offline',error:'Error',unknown:'Checking'};
 
 // ---------- icons ----------
-const P={
+const P={link:'<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
  box:'<path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
  server:'<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
  play:'<path d="M7 4l13 8-13 8z" fill="currentColor"/>',stop:'<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>',
@@ -3717,10 +3987,13 @@ $('#topnewtab').innerHTML=ic('plus',15)+' Open in tab';$('#topnewtab').onclick=(
 $('#backhome').innerHTML=ic('back',18);$('#srvopt').innerHTML=ic('more',16);$('#srvopt').onclick=()=>S.fserver&&serverMenu(S.fserver);$('#rescan').innerHTML=ic('restart',15)+' Refresh';
 
 // ---------- api / ui primitives ----------
+let LOCKUI=false,LOCKHIT=false,LOCKCFG={enabled:false,idle:10},lastAct=Date.now();
 async function raw(path,data){
   const r=await fetch(path,{method:'POST',headers:{'X-Dctl':TOKEN,'Content-Type':'application/json'},body:JSON.stringify(data||{})});
   if(!r.ok) throw new Error('HTTP '+r.status+' — restart dctl-ui and reload this page');
-  return r.json();
+  const j=await r.json();
+  if(j.ok===false&&j.locked){showLock();throw new Error('dctl is locked')}
+  return j;
 }
 async function api(path,data){
   const j=await raw(path,data);
@@ -3732,6 +4005,7 @@ async function api(path,data){
   return j;
 }
 function toast(msg,type='info',ms=3800){
+  if(LOCKUI||(EMBED&&LOCKHIT))return;
   const t=document.createElement('div');t.className='toast '+type;
   t.innerHTML=ic(type==='ok'?'check':type==='bad'?'alert':'info',16)+`<div>${msg}</div>`;
   t.querySelector('svg').style.color=type==='ok'?'var(--ok)':type==='bad'?'var(--bad)':'var(--at)';
@@ -3786,7 +4060,7 @@ function counts(s){const m=s.m||{};if(m.all!=null)return{run:m.run,all:m.all};
   const cs=S.containers.filter(c=>c.server===s.name);return cs.length?{run:cs.filter(c=>c.running).length,all:cs.length}:null}
 
 // ---------- views / nav ----------
-function setView(v){S.view=v;$('#home').classList.toggle('hidden',v!=='home');$('#listv').classList.toggle('hidden',v!=='list');
+function setView(v){S.view=v;if(v!=='home'&&S.sel){S.sel=null}setTimeout(selBar);$('#home').classList.toggle('hidden',v!=='home');$('#listv').classList.toggle('hidden',v!=='list');
   if(v!=='list')stopLive();renderCrumb();renderBulk()}
 function renderCrumb(){$('#crumb').innerHTML=S.view==='list'?`<span class="dim">/</span><a id="cr-home">${PGT[S.page]} servers</a><span class="dim">/</span><b>${esc(S.fserver||'All servers')}</b>`:'';
   $('#cr-home')&&($('#cr-home').onclick=goHome)}
@@ -3933,6 +4207,80 @@ if(EMBED){   // a server tab: hand the mouse to the main window's background
   addEventListener('mousemove',e=>{try{parent.FX&&parent.FX.move(...at(e))}catch(_){}},{passive:true});
   addEventListener('pointerdown',e=>{try{parent.FX&&parent.FX.click(...at(e))}catch(_){}},{passive:true});
   document.addEventListener('mouseleave',()=>{try{parent.FX&&parent.FX.leave()}catch(_){}})}
+
+// ---------- app lock ----------
+function showLock(){
+  if(EMBED){LOCKHIT=true;try{parent.showLock()}catch(_){}return}
+  if(LOCKUI)return;LOCKUI=true;document.body.classList.add('locked');
+  let el=$('#lockscr');if(!el){el=document.createElement('div');el.id='lockscr';document.body.appendChild(el)}
+  el.innerHTML=`<div class="lkbox"><div class="lkic">${ic('lock',26)}</div><h2>dctl is locked</h2><p class="mut small" style="margin:2px 0 16px">Enter your PIN to continue</p>
+    <input id="lkpin" type="password" autocomplete="off" placeholder="PIN" style="width:100%;box-sizing:border-box;text-align:center;letter-spacing:4px;font-size:16px"><div id="lkerr" class="err" style="min-height:18px;margin:8px 0"></div>
+    <button class="btn primary" id="lkgo" style="width:100%;justify-content:center">${ic('lock',14)} Unlock</button>
+    <p class="dim small" style="margin-top:16px">Forgot the PIN? Quit dctl, delete <code>lock.json</code> in <code>~/.config/dctl</code> and start it again.</p></div>`;
+  el.classList.remove('hidden');
+  const pin=$('#lkpin'),go=async()=>{if(!pin.value)return;$('#lkgo').disabled=true;$('#lkerr').textContent='';
+    try{const j=await api('/api/lock',{op:'unlock',pin:pin.value});LOCKCFG=j;unlocked()}
+    catch(e){$('#lkerr').textContent=e.message;pin.select()}finally{$('#lkgo')&&($('#lkgo').disabled=false)}};
+  $('#lkgo').onclick=go;pin.onkeydown=e=>{if(e.key==='Enter')go()};
+  const keep=()=>{if(LOCKUI&&document.activeElement!==pin)pin.focus()};pin.focus();el.onpointerdown=()=>setTimeout(keep);
+  if(document.activeElement&&document.activeElement.tagName==='IFRAME')document.activeElement.blur();
+  setTimeout(keep,50)}
+function unlocked(){LOCKUI=false;lastAct=Date.now();lockBtn();document.body.classList.remove('locked');const el=$('#lockscr');if(el){el.classList.add('hidden');el.innerHTML=''}
+  document.querySelectorAll('iframe').forEach(f=>{try{f.contentWindow.__dctlUnlocked&&f.contentWindow.__dctlUnlocked()}catch(_){}});
+  if(S.view==='home')loadHome();else if($('#rescan'))$('#rescan').click();tunRefresh()}
+async function lockNow(){try{await api('/api/lock',{op:'lock'})}catch(_){}showLock()}
+function lockBtn(){const b=$('#toplock');if(b){b.innerHTML=ic('lock',16);b.classList.toggle('hidden',!LOCKCFG.enabled);b.onclick=lockNow}}
+if(EMBED){window.__dctlUnlocked=()=>{if(LOCKHIT)location.reload()};
+  let t=0;['mousemove','keydown','pointerdown','wheel'].forEach(ev=>addEventListener(ev,()=>{const n=Date.now();if(n-t>2000){t=n;try{parent.__dctlAct&&parent.__dctlAct()}catch(_){}}},{passive:true,capture:true}))}
+else{window.__dctlAct=()=>{lastAct=Date.now()};
+  ['mousemove','keydown','pointerdown','wheel','touchstart'].forEach(ev=>addEventListener(ev,()=>{if(!LOCKUI)lastAct=Date.now()},{passive:true,capture:true}));
+  setInterval(()=>{if(LOCKCFG.enabled&&LOCKCFG.idle>0&&!LOCKUI&&Date.now()-lastAct>LOCKCFG.idle*60000)lockNow()},10000);
+  raw('/api/lock',{}).then(j=>{if(j.ok){LOCKCFG=j;lockBtn();if(j.locked)showLock()}}).catch(()=>{})}
+
+// ---------- port forwarding (tunnels) ----------
+let TUN=[];
+async function tunRefresh(){if(EMBED)return;try{TUN=(await api('/api/tunnel',{op:'list'})).tunnels}catch(_){return}tunBtn()}
+function tunBtn(){const b=$('#toptun');if(!b)return;const on=TUN.filter(t=>t.alive).length;
+  b.innerHTML=`${ic('link',14)} ${on} tunnel${on==1?'':'s'}`;b.classList.toggle('hidden',!TUN.length);b.classList.toggle('dead',TUN.length>on);b.onclick=()=>openTunnel(null)}
+if(!EMBED)setInterval(()=>{if(TUN.length&&!LOCKUI)tunRefresh()},15000);
+function tunRows(server){const ls=TUN.filter(t=>!server||t.server===server);
+  if(!ls.length)return `<div class="dim small" style="padding:10px 2px">No tunnels${server?' for this server':''} yet.</div>`;
+  return ls.map(t=>`<div class="tunrow ${t.alive?'':'dead'}"><span class="tdot"></span>
+    <div class="grow" style="min-width:0">${server?'':`<b>${esc(t.server)}</b> · `}<a href="http://localhost:${t.lport}" target="_blank" rel="noopener" class="mono">localhost:${t.lport}</a> <span class="dim">→</span> <span class="mono">${esc(t.rhost)}:${t.rport}</span>
+      ${t.alive?'':`<div class="small" style="color:var(--bad)">${esc(t.err||'stopped')}</div>`}</div>
+    <button class="btn ghost sm" data-tcopy="localhost:${t.lport}" title="Copy address">${ic('copy',13)}</button>
+    ${t.alive?`<button class="btn ghost sm" data-tstop="${t.id}">${ic('stop',12)} Stop</button>`:`<button class="btn ghost sm" data-tre="${t.id}">${ic('restart',12)} Start again</button><button class="btn ghost sm" data-tdel="${t.id}" title="Remove from the list">${ic('x',12)}</button>`}</div>`).join('')}
+async function openTunnel(server){await tunRefresh();
+  modal(`<div class="form"><h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('link',18)}</span> Port forward${server?` · ${esc(server)}`:'s'}</h3>
+    <p class="small mut" style="margin:-4px 0 10px">Opens a port of the server on <b>this computer</b> (like <code>ssh -L</code>), e.g. a database or an admin page that is not open to the internet. Only this computer can use it; it closes when dctl quits.</p>
+    ${server?`<label>Listening on ${esc(server)}</label><div id="tports" class="tports"><span class="dim small">loading…</span></div>
+    <div class="two" style="grid-template-columns:110px 1fr 130px;margin-top:6px"><div><label>Remote port</label><input id="t_rport" placeholder="5432"></div>
+      <div><label>Remote host <span class="dim">(as seen from the server)</span></label><input id="t_rhost" value="127.0.0.1"></div>
+      <div><label>Local port</label><input id="t_lport" placeholder="same if free"></div></div>
+    <div class="row end" style="margin-top:8px"><span id="t_err" class="err grow"></span><button class="btn primary" id="t_go">${ic('link',14)} Start</button></div>
+    <div class="msep"></div>`:''}
+    <div id="tlist">${tunRows(server)}</div>
+    <div class="row end" style="margin-top:12px"><button class="btn ghost" id="mno">Close</button></div></div>`,'wide');
+  $('#mno').onclick=closeModal;
+  const redraw=()=>{if($('#tlist'))$('#tlist').innerHTML=tunRows(server);tunBtn()};
+  const start=async(sv,rport,rhost,lport,btn)=>{if(btn)btn.disabled=true;$('#t_err')&&($('#t_err').textContent='');
+    try{const j=await api('/api/tunnel',{op:'start',server:sv,rport,rhost,lport});await tunRefresh();redraw();
+      toast(`${j.existed?'Already open':'Tunnel open'}: <b>localhost:${j.tunnel.lport}</b> → ${esc(sv)} ${esc(j.tunnel.rhost)}:${j.tunnel.rport}`,'ok',6000)}
+    catch(e){if($('#t_err'))$('#t_err').textContent=e.message;else toast(esc(e.message),'bad')}finally{if(btn)btn.disabled=false}};
+  if(server){
+    $('#t_go').onclick=e=>{const rp=$('#t_rport').value.trim();if(!rp){$('#t_rport').focus();return}start(server,rp,$('#t_rhost').value.trim(),$('#t_lport').value.trim(),e.currentTarget)};
+    $('#t_rport').onkeydown=e=>{if(e.key==='Enter')$('#t_go').click()};$('#t_rport').focus();
+    api('/api/tunnel',{op:'ports',server}).then(j=>{const el=$('#tports');if(!el)return;
+      el.innerHTML=j.ports.length?j.ports.map(p=>`<button class="pchip" data-pp="${p.port}" data-pa="${esc(p.addr)}" title="listening on ${esc(p.addr)}:${p.port}">${p.port}${PORTN[p.port]?` <span class="dim">${PORTN[p.port]}</span>`:''}</button>`).join(''):'<span class="dim small">nothing found (ss / netstat not available?) — type the port below</span>';
+      el.onclick=e=>{const b=e.target.closest('[data-pp]');if(!b)return;const a=b.dataset.pa;$('#t_rport').value=b.dataset.pp;
+        $('#t_rhost').value=['0.0.0.0','::','*',''].includes(a)?'127.0.0.1':a;$('#t_go').focus()}}).catch(e=>{const el=$('#tports');if(el)el.innerHTML=`<span class="dim small">${esc(e.message)}</span>`})}
+  $('#tlist').onclick=async e=>{const c=e.target.closest('[data-tcopy]'),st=e.target.closest('[data-tstop]'),re=e.target.closest('[data-tre]'),dl=e.target.closest('[data-tdel]');
+    if(c){try{await navigator.clipboard.writeText(c.dataset.tcopy);toast('Copied '+esc(c.dataset.tcopy),'ok')}catch(_){}}
+    else if(st||dl){try{TUN=(await api('/api/tunnel',{op:dl?'forget':'stop',id:(st||dl).dataset[st?'tstop':'tdel']})).tunnels}catch(err){toast(esc(err.message),'bad')}redraw()}
+    else if(re){const t=TUN.find(x=>x.id===re.dataset.tre);if(!t)return;try{TUN=(await api('/api/tunnel',{op:'forget',id:t.id})).tunnels}catch(_){}
+      await start(t.server,t.rport,t.rhost,t.lport,re)}}}
+const PORTN={22:'ssh',80:'http',443:'https',3000:'web',3306:'mysql',5432:'postgres',6379:'redis',8080:'web',8000:'web',9000:'web',27017:'mongo',5672:'rabbitmq',15672:'rabbitmq ui',9200:'elastic',5601:'kibana',9090:'prometheus',3100:'loki',8443:'https',11211:'memcached',2375:'docker',2376:'docker',9443:'portainer',1433:'mssql',1521:'oracle',53:'dns',25:'smtp'};
+if(!EMBED)tunRefresh();
 const WT={tabs:[],cur:null,n:0};
 function wtSave(){try{localStorage.setItem('dctl.tabs',JSON.stringify({tabs:WT.tabs.map(t=>({server:t.server,page:t.page})),cur:WT.tabs.findIndex(t=>t.id===WT.cur)}))}catch(_){}}
 function wtOpen(server,page,activate=true,go){if(EMBED)return parent.wtOpen(server,page||S.page,activate,go);page=page||S.page;
@@ -3994,7 +4342,7 @@ function mergeFleet(list){const by=Object.fromEntries((list||[]).map(x=>[x.name,
 function renderPTabs(){$$('#ptabs a').forEach(a=>a.classList.toggle('on',a.dataset.pg===S.page))}
 $('#ptabs').onclick=async e=>{const a=e.target.closest('[data-pg]');if(!a)return;if(!EMBED&&WT.cur)wtShow(null);
   if(a.dataset.pg===S.page&&S.view==='home')return;if(!await closeDetail())return;
-  S.page=a.dataset.pg;S.hgroup=null;S.hq='';try{localStorage.setItem('dctl.page',S.page)}catch(_){}S.fleet=[];S.layout=null;loadHome()};
+  S.page=a.dataset.pg;S.hgroup=null;S.hq='';S.sel=null;try{localStorage.setItem('dctl.page',S.page)}catch(_){}S.fleet=[];S.layout=null;loadHome()};
 let scanning=false;
 async function bgScan(check){const pg=S.page,may=s=>HC||check||s.keep;   // status check off: leave the other servers alone
   const names=S.fleet.filter(s=>s.state!=='unreachable'&&s.state!=='unknown'&&may(s)).map(s=>s.name);if(!names.length)return;
@@ -4006,7 +4354,7 @@ async function bgScan(check){const pg=S.page,may=s=>HC||check||s.keep;   // stat
 function pmSum(n){const d=S.pm2[n];if(!d)return null;const v=pmVisible(d),ps=v.flatMap(x=>x.procs);
   return{on:ps.filter(pRun).length,all:ps.length,locked:v.filter(x=>x.locked).length}}
 function renderHome(quiet){
-  if(quiet&&!$('#modal').classList.contains('hidden')){S.homeDirty=true;return}
+  if(quiet&&(S.drag||!$('#modal').classList.contains('hidden'))){S.homeDirty=true;return}
   const L=S.layout||{ungrouped:[],groups:[]},by=Object.fromEntries(S.fleet.map(s=>[s.name,s]));
   const t=S.lastCheck?S.lastCheck.toLocaleTimeString():'';let i=0;
   const hadFocus=document.activeElement&&document.activeElement.id==='hq',caret=hadFocus?document.activeElement.selectionStart:0;
@@ -4021,37 +4369,40 @@ function renderHome(quiet){
   else if(S.hgroup){const gi=L.groups.findIndex(g=>g.name===S.hgroup),g=L.groups[gi],subs=subsOf(L,g.name),all=gAll(L,g);
     const first=!L.groups.slice(0,gi).some(x=>(x.parent||'')===(g.parent||''));
     body=`<div class="ghead"><button class="icon-btn" data-gback="${esc(g.parent||'')}" title="${g.parent?'Back to '+esc(g.parent):'Back to all groups'}">${ic('back',16)}</button>
-      <h2><span class="gico">${ic('folder',16)}</span>${g.parent?`<span class="gpar" data-opg="${esc(g.parent)}" title="Open ${esc(g.parent)}">${esc(g.parent)}</span><span class="gsep">›</span>`:''}${esc(g.name)}</h2><span class="gcount"><span style="color:var(--ok)">●</span> ${online(all)}/${all.length} online</span><span class="grow"></span>
+      <h2><span class="gico" ${g.color?`style="background:color-mix(in srgb,${TAGC[g.color]} 18%,transparent);color:${TAGC[g.color]}"`:''}>${g.icon?`<span class="gemo">${esc(g.icon)}</span>`:ic('folder',16)}</span>${g.parent?`<span class="gpar" data-opg="${esc(g.parent)}" title="Open ${esc(g.parent)}">${esc(g.parent)}</span><span class="gsep">›</span>`:''}${esc(g.name)}</h2><span class="gcount"><span style="color:var(--ok)">●</span> ${online(all)}/${all.length} online</span><span class="grow"></span>
       <span class="gacts">${first?'':`<button class="btn ghost sm" data-gact="up" data-g="${esc(g.name)}" title="Show this group earlier in the list">${ic('up',13)} Move up</button>`}
       ${g.parent?'':`<button class="btn ghost sm" data-gact="sub" data-g="${esc(g.name)}" title="Make a group inside ${esc(g.name)}">${ic('folder',13)} New subgroup</button>`}
       <button class="btn ghost sm" data-gact="run" data-g="${esc(g.name)}" title="Run a command on all servers of this group${subs.length?' and its subgroups':''}">${ic('play',12)} Run on all</button>
+      <button class="btn ghost sm" data-gact="style" data-g="${esc(g.name)}" title="Colour and icon of this group">${ic('tagi',13)} Colour & icon</button>
       <button class="btn ghost sm" data-gact="ren" data-g="${esc(g.name)}">${ic('edit',13)} Rename</button>
       <button class="btn ghost sm" data-gact="del" data-g="${esc(g.name)}">${ic('x',13)} Delete ${g.parent?'subgroup':'group'}</button></span></div>
       ${subs.length?`<section class="gsec"><div class="thd">Subgroups <span class="gcount">${subs.length}</span></div><div class="tgrid">${subs.map(x=>gtile(x,by,++i)).join('')}</div></section>
       <section class="gsec"><div class="thd">${g.servers.length?'Servers directly in '+esc(g.name):'Servers'} <span class="gcount">${g.servers.length}</span></div>${tiles(g.servers,g.name)}</section>`:tiles(g.servers,g.name)}`}
   else{const top=L.groups.filter(g=>!g.parent);body=`${top.length?`<section class="gsec"><div class="thd">Groups <span class="gcount">${top.length}</span></div><div class="tgrid">${top.map(g=>gtile(g,by,++i)).join('')}</div></section>`:''}
-    ${L.ungrouped.length||!L.groups.length?`<section class="gsec"><div class="thd">${L.groups.length?'Servers not in a group':'Servers'} <span class="gcount">${L.ungrouped.length}</span></div>${tiles(L.ungrouped,'')}</section>`:''}`}
+    ${L.ungrouped.length||!L.groups.length?`<section class="gsec" data-dropg=""><div class="thd">${L.groups.length?'Servers not in a group':'Servers'} <span class="gcount">${L.ungrouped.length}</span></div>${tiles(L.ungrouped,'')}</section>`:''}`}
   $('#home').innerHTML=`
   <div class="hero" style="align-items:center;margin-bottom:18px"><div>
       <h1 style="font-size:24px;margin:0;letter-spacing:-.4px;display:flex;align-items:center;gap:10px">${ic(S.page==='pm2'?'bolt':'box',22)} ${PGT[S.page]} servers</h1>
       <p class="mut small" style="margin-top:4px">${S.hgroup?'Click a server to open it in its own tab':'Click a group to see its servers, or a server to open it in a tab'}${HC?(t?' · last checked '+t:''):` · <span title="Turn it on in Settings → Connections">${ic('plug',11)} status check is off — servers connect only when you open them</span>`}</p></div>
-    <div class="hero-actions"><button class="btn ghost" id="hrefresh" title="${HC?'Check all servers again':'Status check is off: this checks all servers once (SSH to each)'}">${ic('restart',15)} ${HC?'Refresh':'Check all now'}</button><button class="btn ghost" id="hio" title="Export your server list to a file, or import servers from a file / pasted list">${ic('upload',15)} Import / Export</button><button class="btn" id="hgroup">${ic('folder',15)} New group</button><button class="btn primary" id="hadd">${ic('plus',15)} Add server</button></div></div>
+    <div class="hero-actions"><button class="btn ghost" id="hrefresh" title="${HC?'Check all servers again':'Status check is off: this checks all servers once (SSH to each)'}">${ic('restart',15)} ${HC?'Refresh':'Check all now'}</button><button class="btn ghost" id="hio" title="Export your server list to a file, or import servers from a file / pasted list">${ic('upload',15)} Import / Export</button><button class="btn ${S.sel?'primary':'ghost'}" id="hsel" title="Select several servers to move, label, connect or remove them together">${ic('check',15)} ${S.sel?'Done':'Select'}</button><button class="btn" id="hgroup">${ic('folder',15)} New group</button><button class="btn primary" id="hadd">${ic('plus',15)} Add server</button></div></div>
   ${empty?`<div class="empty" style="border:1.5px dashed var(--line2);border-radius:var(--r)"><div class="bigic">${ic(S.page==='pm2'?'bolt':'box',22)}</div><b>No servers on the ${PGT[S.page]} page yet</b>
       <div style="margin:6px 0 16px">Add a server from your SSH config, or a new one.</div><button class="btn primary" data-addg="">${ic('plus',15)} Add server</button></div>`
     :`<div class="search hfilter"><span>${ic('search',15)}</span><input id="hq" placeholder="Filter servers by name or address…" autocomplete="off" value="${esc(S.hq||'')}"></div>${body}`}`;
   const hq=$('#hq');if(hq){hq.oninput=()=>{S.hq=hq.value;renderHome(true)};if(hadFocus){hq.focus();hq.setSelectionRange(caret,caret)}}
   $('#hrefresh').onclick=e=>busy(e.currentTarget,()=>loadHome(true));$('#hadd').onclick=()=>addServer(S.hgroup||'');$('#hio').onclick=openServerIO;$('#hgroup').onclick=newGroup;
+  $('#hsel').onclick=()=>selMode(!S.sel);$('#home').classList.toggle('selmode',!!S.sel);selBar();
 }
 const subsOf=(L,n)=>L.groups.filter(g=>g.parent===n),gAll=(L,g)=>[...g.servers,...subsOf(L,g.name).flatMap(x=>x.servers)];
 function gtile(g,by,i){const L=S.layout,sub=subsOf(L,g.name).length,ss=gAll(L,g).map(n=>by[n]).filter(Boolean),nc=ss.filter(notChecked).length,on=ss.filter(s=>!OFF.includes(s.state)&&!notChecked(s)).length,off=ss.length-on-nc;
   const lock=ss.filter(s=>s.state==='need_password').length,run=S.page==='pm2'?null:ss.reduce((a,s)=>a+((counts(s)||{}).run||0),0);
-  return `<div class="gtile" data-opg="${esc(g.name)}" style="--d:${i*25}ms"><span class="tic">${ic('folder',17)}</span>
+  const gc=g.color?TAGC[g.color]:'';
+  return `<div class="gtile ${gc?'tg':''}" draggable="true" data-dg="${esc(g.name)}" data-opg="${esc(g.name)}" style="--d:${i*25}ms;--tg:${gc||'transparent'}" title="Drag a server here to move it into ${esc(g.name)}; drag the group to change the order"><span class="tic" ${gc?`style="--c:${gc}"`:''}>${g.icon?`<span class="gemo">${esc(g.icon)}</span>`:ic('folder',17)}</span>
     <div class="tbody2"><div class="tname">${esc(g.name)}</div><div class="tsub">${sub?`${sub} subgroup${sub==1?'':'s'} · `:''}${ss.length} server${ss.length==1?'':'s'} · ${nc===ss.length&&ss.length?'<span class="dim">not checked</span>':`<span class="ok">${on} online</span>`}${off?` · <span class="bad">${off} offline</span>`:''}${lock?` · <span class="warn">${lock} locked</span>`:''}${run?` · ${run} running`:''}</div></div>
     <span class="gchev">${ic('chev',16)}</span></div>`}
 function stile(s,i){
   const pm=S.page==='pm2',st=pm&&s.state!=='unreachable'?'ok':s.state,off=pm?s.state==='unreachable':OFF.includes(s.state),m=s.m||{},c=counts(s),ps=pm?pmSum(s.name):null;
   let sub;
-  if(notChecked(s))return `<div class="stile st-unknown ${s.tag&&s.tag.c?'tg':''}" data-open="${esc(s.name)}" style="--d:${i*25}ms;--tg:${tagCol(s.tag)}" title="${esc(s.name)} · ${esc(s.host||'')} · not checked">
+  if(notChecked(s))return `<div class="stile st-unknown ${s.tag&&s.tag.c?'tg':''} ${S.sel&&S.sel.has(s.name)?'picked':''}" draggable="true" data-ds="${esc(s.name)}" data-open="${esc(s.name)}" style="--d:${i*25}ms;--tg:${tagCol(s.tag)}" title="${esc(s.name)} · ${esc(s.host||'')} · not checked">
     <span class="tic">${ic('server',17)}</span>
     <div class="tbody2"><div class="tname">${esc(s.name)}${tagChip(s.tag)}${s.protected?`<span class="shield" title="Protected: changes ask you to type the server name">${ic('shield',12)}</span>`:''}</div><div class="tsub dim">Not checked · click to open</div></div>
     <button class="icon-btn kp ${s.keep?'on':''}" data-keep="${esc(s.name)}" title="${s.keep?'Always connected':'Click to keep it connected all the time'}">${ic('plug',15)}</button>
@@ -4061,7 +4412,7 @@ function stile(s,i){
   else if(pm)sub=ps?`<span class="ok">${ps.on} online</span> · ${ps.all-ps.on} stopped${ps.locked?` · <span class="warn">${ps.locked} locked</span>`:''}`:m.pm2?'loading…':'No PM2 running';
   else sub=c?`<span class="ok">${c.run} running</span> · ${c.all-c.run} stopped`:m.hasdocker===false?'Docker not installed':'loading…';
   const bar=(p,l)=>{if(p==null)return'';p=clamp(p);return `<i title="${l} ${p}%"><b style="height:${p}%;background:${pcol(p)}"></b></i>`};
-  return `<div class="stile st-${st} ${off?'off':''} ${s.tag&&s.tag.c?'tg':''}" data-open="${esc(s.name)}" style="--d:${i*25}ms;--tg:${tagCol(s.tag)}" title="${esc(s.name)} · ${esc(s.host||'')}">
+  return `<div class="stile st-${st} ${off?'off':''} ${s.tag&&s.tag.c?'tg':''} ${S.sel&&S.sel.has(s.name)?'picked':''}" draggable="true" data-ds="${esc(s.name)}" data-open="${esc(s.name)}" style="--d:${i*25}ms;--tg:${tagCol(s.tag)}" title="${esc(s.name)} · ${esc(s.host||'')}">
     <span class="tic">${ic('server',17)}</span>
     <div class="tbody2"><div class="tname">${esc(s.name)}${tagChip(s.tag)}${s.protected?`<span class="shield" title="Protected: changes ask you to type the server name">${ic('shield',12)}</span>`:''}</div><div class="tsub">${sub}</div></div>
     ${off?'':`<span class="tmeters" title="CPU · Memory · Disk">${bar(cpuPct(m),'CPU')}${bar(m.mem,'Memory')}${bar(m.disk,'Disk')}</span>`}
@@ -4101,12 +4452,14 @@ $('#home').addEventListener('click',async e=>{
     else if(a==='add')addServer(g);
     else if(a==='run'){const G=S.layout.groups.find(x=>x.name===g);openRun(G?gAll(S.layout,G):[])}
     else if(a==='sub')newGroup(g);
+    else if(a==='style')styleGroup(g);
     else if(a==='ren')renameGroup(g);
     else if(a==='del'){const G=S.layout.groups.find(x=>x.name===g)||{},ns=subsOf(S.layout,g).length;
       if(await confirmBox(`Delete ${G.parent?'subgroup':'group'} <b>${esc(g)}</b>? Its servers move to <b>${esc(G.parent||'Ungrouped')}</b>${ns?` and its ${ns} subgroup${ns==1?'':'s'} become${ns==1?'s a':''} normal group${ns==1?'':'s'}`:''} — nothing changes on the servers.`,'Delete '+(G.parent?'subgroup':'group'),true)){
         await layoutOp('group_delete',{group:g}).catch(()=>{});if(S.hgroup===null||S.hgroup===g){S.hgroup=G.parent||null;renderHome(true)}}}
     return}
   if(ad)return addServer(ad.dataset.addg);
+  if(S.sel&&op){e.preventDefault();e.stopPropagation();const n=op.dataset.open;S.sel.has(n)?S.sel.delete(n):S.sel.add(n);op.classList.toggle('picked',S.sel.has(n));selBar();return}
   if(op&&(e.ctrlKey||e.metaKey)&&!EMBED){e.preventDefault();return wtOpen(op.dataset.open)}
   if(op){const s=S.fleet.find(x=>x.name===op.dataset.open);
     if(S.page==='pm2'){if(s&&s.state==='unreachable'){toast(`<b>${esc(s.name)}</b>: ${esc(s.error||'offline')}`,'bad',6000);return}return wtOpen(op.dataset.open)}
@@ -4117,6 +4470,72 @@ $('#home').addEventListener('click',async e=>{
 async function toggleKeep(name){const s=S.fleet.find(x=>x.name===name);if(!s)return;const on=!s.keep;
   try{await api('/api/keep',{server:name,on});for(const x of S.fleet)if(x.name===name)x.keep=on;renderHome(true);
     toast(on?`${ic('plug',14)} <b>${esc(name)}</b> stays connected all the time`:`<b>${esc(name)}</b> connects only when needed now`,'ok')}catch(e){toast(esc(e.message),'bad')}}
+
+// ---------- group colour & icon ----------
+const GEMO=['🚀','🔥','🟢','🟡','🔴','🔵','🧪','🛠️','💾','🌐','☁️','🏢','🏠','🔒','⚡','📦','🐳','🧩','💼','🎯','⭐','🛒','📊','🇮🇳'];
+function styleGroup(name){const g=(S.layout.groups||[]).find(x=>x.name===name);if(!g)return;let c=g.color||'',icn=g.icon||'';
+  modal(`<div class="form"><h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('tagi',18)}</span> Colour & icon · ${esc(name)}</h3>
+    <label>Colour</label><div class="swrow" id="gs_c">${['',...Object.keys(TAGC)].map(k=>`<button class="sw ${k?'':'none'} ${k===c?'on':''}" data-c="${k}" style="--tg:${k?TAGC[k]:'transparent'}" title="${k||'No colour'}"></button>`).join('')}</div>
+    <label>Icon</label><div class="emgrid" id="gs_e"><button class="emb ${icn?'':'on'}" data-e="" title="Folder (default)">${ic('folder',16)}</button>${GEMO.map(x=>`<button class="emb ${x===icn?'on':''}" data-e="${x}">${x}</button>`).join('')}</div>
+    <div class="row" style="margin-top:10px;gap:8px;align-items:center"><span class="small dim">or type / paste any emoji:</span><input id="gs_cu" maxlength="8" style="width:80px;flex:none" value="${icn&&!GEMO.includes(icn)?esc(icn):''}"></div>
+    <div class="row end" style="margin-top:10px"><span id="gs_err" class="err grow"></span><button class="btn ghost" id="mno">Cancel</button><button class="btn primary" id="myes">${ic('check',14)} Save</button></div></div>`);
+  $$('#gs_c [data-c]').forEach(b=>b.onclick=()=>{c=b.dataset.c;$$('#gs_c [data-c]').forEach(x=>x.classList.toggle('on',x===b))});
+  $$('#gs_e [data-e]').forEach(b=>b.onclick=()=>{icn=b.dataset.e;$('#gs_cu').value='';$$('#gs_e [data-e]').forEach(x=>x.classList.toggle('on',x===b))});
+  $('#gs_cu').oninput=e=>{icn=e.target.value.trim();$$('#gs_e [data-e]').forEach(x=>x.classList.toggle('on',x.dataset.e===icn))};
+  $('#mno').onclick=closeModal;
+  $('#myes').onclick=async()=>{try{const j=await api('/api/layout',{page:S.page,op:'group_style',group:name,color:c,icon:icn});applyPage(j);closeModal();renderHome(true)}catch(e){$('#gs_err').textContent=e.message}}}
+
+// ---------- drag & drop on the home page ----------
+let dropEl=null;
+function dropTarget(e){const d=S.drag;if(!d||!S.layout)return null;
+  const g=e.target.closest('[data-dg]'),bk=e.target.closest('[data-gback]'),ug=e.target.closest('[data-dropg]');
+  if(d.t==='s'){if(g)return{el:g,group:g.dataset.dg};if(bk)return{el:bk,group:bk.dataset.gback||''};if(ug)return{el:ug,group:''};return null}
+  if(!g||g.dataset.dg===d.name)return null;
+  const G=S.layout.groups,a=G.find(x=>x.name===d.name),b=G.find(x=>x.name===g.dataset.dg);
+  if(!a||!b||(a.parent||'')!==(b.parent||''))return null;
+  const lvl=G.filter(x=>(x.parent||'')===(a.parent||'')),ia=lvl.indexOf(a),ib=lvl.indexOf(b);
+  return{el:g,before:ia<ib?((lvl[ib+1]||{}).name||''):b.name}}
+function dndEnd(){S.drag=null;document.body.classList.remove('dnd');if(dropEl){dropEl.classList.remove('dropok');dropEl=null}
+  if(S.homeDirty&&$('#modal').classList.contains('hidden')){S.homeDirty=false;renderHome(true)}}
+$('#home').addEventListener('dragstart',e=>{const sv=e.target.closest('[data-ds]'),gg=e.target.closest('[data-dg]');
+  if(sv){const n=sv.dataset.ds;S.drag={t:'s',names:S.sel&&S.sel.has(n)?[...S.sel]:[n]}}else if(gg)S.drag={t:'g',name:gg.dataset.dg};else return;
+  e.dataTransfer.effectAllowed='move';try{e.dataTransfer.setData('text/plain',S.drag.names?S.drag.names.join(','):S.drag.name)}catch(_){}
+  setTimeout(()=>document.body.classList.add('dnd'))});
+$('#home').addEventListener('dragover',e=>{const t=dropTarget(e);if(dropEl&&(!t||t.el!==dropEl)){dropEl.classList.remove('dropok');dropEl=null}
+  if(!t)return;e.preventDefault();e.dataTransfer.dropEffect='move';if(!dropEl){dropEl=t.el;dropEl.classList.add('dropok')}});
+$('#home').addEventListener('drop',async e=>{const t=dropTarget(e),d=S.drag;if(!t||!d)return dndEnd();e.preventDefault();dndEnd();
+  if(d.t==='g')return layoutOp('group_move',{group:d.name,before:t.before}).catch(()=>{});
+  const L=S.layout,inG=n=>t.group?((L.groups.find(x=>x.name===t.group)||{servers:[]}).servers.includes(n)):L.ungrouped.includes(n),names=d.names.filter(n=>!inG(n));
+  if(!names.length)return;
+  try{await layoutOp('move_many',{servers:names,group:t.group});if(S.sel)S.sel.clear();renderHome(true);
+    toast(`${names.length>1?names.length+' servers':esc(names[0])} → <b>${esc(t.group||'Ungrouped')}</b>`,'ok')}catch(_){}});
+$('#home').addEventListener('dragend',dndEnd);
+
+// ---------- select several servers on the home page ----------
+function selMode(on){S.sel=on?new Set():null;renderHome(true);selBar()}
+addEventListener('keydown',e=>{if(e.key==='Escape'&&S.sel&&$('#modal').classList.contains('hidden')&&!LOCKUI)selMode(false)});
+function selBar(){let b=$('#selbar');if(EMBED||!S.sel||S.view!=='home'){if(b)b.remove();return}
+  if(!b){b=document.createElement('div');b.id='selbar';document.body.appendChild(b)}
+  const n=S.sel.size,L=S.layout||{groups:[]},dis=n?'':'disabled',names=[...S.sel];
+  b.innerHTML=`<span class="small"><b style="font-size:14px">${n}</b> selected</span><span class="sep"></span>
+    <select id="sb_move" ${dis} title="Move the selected servers to a group"><option value="__">Move to…</option><option value="">Ungrouped</option>${L.groups.filter(g=>!g.parent).map(g=>`<option value="${esc(g.name)}">${esc(g.name)}</option>`+subsOf(L,g.name).map(x=>`<option value="${esc(x.name)}">   ${esc(g.name)} › ${esc(x.name)}</option>`).join('')).join('')}</select>
+    <button class="btn ghost sm" id="sb_kon" ${dis} title="Keep their SSH connection open all the time">${ic('plug',13)} Always connected</button>
+    <button class="btn ghost sm" id="sb_koff" ${dis} title="Connect only when needed">Connect when needed</button>
+    <span class="swrow" id="sb_tag" title="Colour label">${['',...Object.keys(TAGC)].map(c=>`<button class="sw ${c?'':'none'}" data-tc="${c}" style="--tg:${c?TAGC[c]:'transparent'}" title="${c?'Colour label: '+c:'Remove colour label'}" ${dis}></button>`).join('')}</span>
+    <button class="btn ghost sm" id="sb_rm" style="color:var(--bad)" ${dis}>${ic('x',13)} Remove from page</button><span class="sep"></span>
+    <button class="btn ghost sm" id="sb_all">Select all</button><button class="btn primary sm" id="sb_done">Done</button>`;
+  const after=(msg)=>{renderHome(true);toast(msg,'ok')};
+  $('#sb_done').onclick=()=>selMode(false);
+  $('#sb_all').onclick=()=>{const vis=$$('#home [data-ds]').map(x=>x.dataset.ds);const all=vis.every(x=>S.sel.has(x));vis.forEach(x=>all?S.sel.delete(x):S.sel.add(x));renderHome(true)};
+  $('#sb_move').onchange=async e=>{const g=e.target.value;if(g==='__')return;try{await layoutOp('move_many',{servers:names,group:g});S.sel.clear();after(`${names.length} server${names.length==1?'':'s'} → <b>${esc(g||'Ungrouped')}</b>`)}catch(_){selBar()}};
+  const keep=async on=>{let ok=0;for(const x of names){try{await api('/api/keep',{server:x,on});ok++;for(const f of S.fleet)if(f.name===x)f.keep=on}catch(err){toast(esc(err.message),'bad')}}
+    after(on?`${ok} server${ok==1?'':'s'} always connected`:`${ok} server${ok==1?'':'s'} connect only when needed`)};
+  $('#sb_kon').onclick=()=>keep(true);$('#sb_koff').onclick=()=>keep(false);
+  $$('#sb_tag [data-tc]').forEach(x=>x.onclick=async()=>{const c=x.dataset.tc;for(const nm of names){const f=S.fleet.find(z=>z.name===nm)||{};
+      try{const j=await api('/api/tag',{server:nm,c,l:(f.tag&&f.tag.l)||''});for(const z of S.fleet)if(z.name===nm)z.tag=j.tag}catch(err){toast(esc(err.message),'bad')}}
+    if(typeof wtRender==='function')wtRender();after(c?`Colour label set on ${names.length} server${names.length==1?'':'s'}`:'Colour label removed')});
+  $('#sb_rm').onclick=async()=>{if(!await confirmBox(`Remove <b>${names.length}</b> server${names.length==1?'':'s'} from the ${PGT[S.page]} page? Nothing changes on the servers — you can add them back any time.`,'Remove',true))return;
+    try{await layoutOp('remove_many',{servers:names});S.sel.clear();after(`${names.length} server${names.length==1?'':'s'} removed from the ${PGT[S.page]} page`)}catch(_){}}}
 async function layoutOp(op,extra){
   try{const j=await api('/api/layout',{page:S.page,op,...extra});applyPage(j);renderHome(true);return j}
   catch(e){toast(esc(e.message),'bad');throw e}}
@@ -4144,7 +4563,7 @@ function serverMenu(name){
       ${s.added?`<button class="btn sm" id="medit" title="Change host, user, port, key, jump host or name">${ic('edit',13)} Edit</button>`:`<span class="dim small" title="This server comes from ~/.ssh/config">edit in ~/.ssh/config</span>`}</div>
     <div class="row" style="gap:8px;margin-top:4px"><button class="btn primary" id="mterm" style="flex:1;justify-content:center">${ic('term',15)} Terminal</button>${EMBED?'':`<button class="btn" id="mtab" style="flex:1;justify-content:center" title="Open this server in its own tab">${ic('plus',15)} Open in new tab</button>`}
       <button class="btn" id="mrun" style="flex:1;justify-content:center">${ic('play',13)} Run command</button><button class="btn" id="mdisk" style="flex:1;justify-content:center">${ic('disk',15)} Disk cleanup</button></div>
-    <div class="row" style="gap:8px;margin-top:8px"><button class="btn" id="mfiles" style="flex:1;justify-content:center">${ic('folder',15)} Files</button><button class="btn" id="msvc" style="flex:1;justify-content:center">${ic('cpu',15)} Services</button><button class="btn" id="mdb" style="flex:1;justify-content:center">${ic('disk',15)} Databases</button></div>
+    <div class="row" style="gap:8px;margin-top:8px"><button class="btn" id="mfiles" style="flex:1;justify-content:center">${ic('folder',15)} Files</button><button class="btn" id="msvc" style="flex:1;justify-content:center">${ic('cpu',15)} Services</button><button class="btn" id="mdb" style="flex:1;justify-content:center">${ic('disk',15)} Databases</button><button class="btn" id="mtun" style="flex:1;justify-content:center" title="Open a port of this server on this computer (ssh -L)">${ic('link',15)} Port forward</button></div>
     <div class="row" style="gap:10px;margin-top:12px;align-items:center"><span class="shield">${ic('shield',18)}</span>
       <div class="grow small">${s.protected?'<b>Protected.</b> Restart, stop, delete, edit, cleanup… ask you to type the server name first.':'<b>Protect this server</b> (e.g. production): every change asks you to type its name first.'}</div>
       <button class="btn sm" id="mprot">${s.protected?'Remove protection':'Protect'}</button></div>
@@ -4159,7 +4578,7 @@ function serverMenu(name){
       <span class="grow"></span><button class="btn danger" id="mrm">${ic('x',14)} Remove from ${PGT[S.page]} page</button></div>
     ${s.added?`<div class="row end" style="margin-top:8px"><button class="btn ghost" id="mforget" style="color:var(--bad)">Forget this server completely</button></div>`:''}
     <div class="row end" style="margin-top:10px"><button class="btn ghost" id="mno">Close</button></div></div>`);
-  wireGroupSelect();$('#mno').onclick=closeModal;$('#mterm').onclick=()=>{closeModal();openTerm(name)};if($('#mtab'))$('#mtab').onclick=()=>{closeModal();wtOpen(name)};$('#mrun').onclick=()=>{closeModal();openRun([name])};$('#mdisk').onclick=()=>{closeModal();openDisk(name)};$('#mfiles').onclick=()=>{closeModal();openFiles(name)};$('#msvc').onclick=()=>{closeModal();openSvc(name)};$('#mdb').onclick=()=>{closeModal();openDb(name)};
+  wireGroupSelect();$('#mno').onclick=closeModal;$('#mterm').onclick=()=>{closeModal();openTerm(name)};if($('#mtab'))$('#mtab').onclick=()=>{closeModal();wtOpen(name)};$('#mrun').onclick=()=>{closeModal();openRun([name])};$('#mdisk').onclick=()=>{closeModal();openDisk(name)};$('#mfiles').onclick=()=>{closeModal();openFiles(name)};$('#msvc').onclick=()=>{closeModal();openSvc(name)};$('#mdb').onclick=()=>{closeModal();openDb(name)};$('#mtun').onclick=()=>{closeModal();openTunnel(name)};
   let tc=(s.tag&&s.tag.c)||'';
   const saveTag=async()=>{try{const j=await api('/api/tag',{server:name,c:tc,l:$('#mtagl').value});for(const x of S.fleet)if(x.name===name)x.tag=j.tag;s.tag=j.tag;
       if(S.view==='home')renderHome(true);else renderLHead();if(typeof wtRender==='function')wtRender();toast(j.tag?`Label saved for <b>${esc(name)}</b>`:`Label removed from <b>${esc(name)}</b>`,'ok')}catch(e){toast(esc(e.message),'bad')}};
@@ -5330,6 +5749,30 @@ const ACCC={violet:'#7c5cff',blue:'#3b82f6',green:'#10b981',orange:'#f97316',pin
 function applyLook(theme,accent){const R=document.documentElement;if(theme)R.dataset.theme=theme;if(accent)R.dataset.accent=accent;
   document.querySelectorAll('iframe').forEach(f=>{try{const d=f.contentDocument.documentElement;if(theme)d.dataset.theme=theme;if(accent)d.dataset.accent=accent}catch(_){}});
   if(window.FX&&FX.recolor)setTimeout(()=>FX.recolor(),30)}
+
+async function lockSettings(){const el=$('#st_lock');if(!el)return;
+  try{LOCKCFG=await api('/api/lock',{})}catch(_){}lockBtn();const L=LOCKCFG;
+  const idleIn=`<input id="lk_idle" type="number" min="0" max="1440" value="${L.idle}" style="width:80px"> <span class="dim small">minutes without using dctl (0 = only when dctl starts)</span>`;
+  if(!L.enabled){el.innerHTML=`<div class="dim small">Off. With a PIN, dctl asks for it when it starts, after some idle minutes, and when you press the ${ic('lock',11)} button in the header.</div>
+    <div class="two" style="grid-template-columns:1fr 1fr;margin-top:6px"><div><label>New PIN</label><input id="lk_p1" type="password" autocomplete="new-password" placeholder="4 or more characters"></div><div><label>Repeat PIN</label><input id="lk_p2" type="password" autocomplete="new-password"></div></div>
+    <div class="srow"><span>Lock after</span>${idleIn}</div>
+    <div class="row end" style="margin-top:8px"><span id="lk_err" class="err grow"></span><button class="btn sm primary" id="lk_set">${ic('lock',13)} Turn on app lock</button></div>`;
+    $('#lk_set').onclick=async()=>{const a=$('#lk_p1').value,b=$('#lk_p2').value;$('#lk_err').textContent='';
+      if(a!==b){$('#lk_err').textContent='The two PINs are different';return}
+      try{LOCKCFG=await api('/api/lock',{op:'set',pin:a,idle:+$('#lk_idle').value});lastAct=Date.now();toast(`${ic('lock',14)} App lock is on`,'ok');lockSettings()}catch(e){$('#lk_err').textContent=e.message}};
+    return}
+  el.innerHTML=`<div class="small"><span style="color:var(--ok)">●</span> <b>On.</b> <span class="dim">PIN hash in <code>${esc(L.file||'lock.json')}</code></span></div>
+    <div class="srow"><span>Lock after</span>${idleIn}</div>
+    <div class="two" style="grid-template-columns:1fr 1fr 1fr;margin-top:6px"><div><label>Current PIN</label><input id="lk_old" type="password" autocomplete="current-password"></div>
+      <div><label>New PIN <span class="dim">(to change)</span></label><input id="lk_p1" type="password" autocomplete="new-password"></div><div><label>Repeat new PIN</label><input id="lk_p2" type="password" autocomplete="new-password"></div></div>
+    <div class="row end" style="margin-top:8px;gap:8px"><span id="lk_err" class="err grow"></span><button class="btn sm ghost" id="lk_off" style="color:var(--bad)">Turn off</button><button class="btn sm" id="lk_chg">${ic('check',13)} Change PIN</button><button class="btn sm" id="lk_now">${ic('lock',13)} Lock now</button></div>`;
+  let it;$('#lk_idle').oninput=e=>{clearTimeout(it);it=setTimeout(async()=>{const v=+e.target.value;if(v>=0&&v<=1440){try{LOCKCFG=await api('/api/lock',{op:'idle',idle:v})}catch(err){toast(esc(err.message),'bad')}}},600)};
+  $('#lk_chg').onclick=async()=>{const a=$('#lk_p1').value,b=$('#lk_p2').value;$('#lk_err').textContent='';
+    if(!a){$('#lk_p1').focus();return}if(a!==b){$('#lk_err').textContent='The two new PINs are different';return}
+    try{LOCKCFG=await api('/api/lock',{op:'set',old:$('#lk_old').value,pin:a,idle:+$('#lk_idle').value});toast('PIN changed','ok');lockSettings()}catch(e){$('#lk_err').textContent=e.message}};
+  $('#lk_off').onclick=async()=>{$('#lk_err').textContent='';if(!$('#lk_old').value){$('#lk_err').textContent='Type the current PIN to turn it off';$('#lk_old').focus();return}
+    try{LOCKCFG=await api('/api/lock',{op:'off',old:$('#lk_old').value});toast('App lock is off','ok');lockSettings()}catch(e){$('#lk_err').textContent=e.message}};
+  $('#lk_now').onclick=()=>{closeModal();lockNow()}}
 async function openSettings(){
   let j,df;try{[j,df]=await Promise.all([api('/api/settings',{}),api('/api/defaults',{})])}catch(e){toast(esc(e.message),'bad');return}
   const st=j.settings,d=df.defaults||{},keep=new Set(j.keep);
@@ -5354,6 +5797,7 @@ async function openSettings(){
       <div class="srow" style="margin-top:12px"><span>Always connected</span><span class="dim small grow">these keep one SSH connection open all the time</span>
         <a class="small" id="st_kall" style="cursor:pointer;color:var(--at)">All</a><a class="small" id="st_knone" style="cursor:pointer;color:var(--at)">None</a></div>
       <div class="kplist" id="st_keep">${names.map(n=>`<label><input type="checkbox" data-kp="${esc(n)}" ${keep.has(n)?'checked':''}> <b>${esc(n)}</b>${tagChip(fleetTag(n))}</label>`).join('')||'<div class="dim small" style="padding:10px">No servers yet</div>'}</div></div>
+    <div class="sset"><h4>${ic('lock',15)} App lock</h4><div id="st_lock"></div></div>
     <div class="sset"><h4>${ic('info',15)} About</h4><div class="small">dctl <b>${esc(j.version||'')}</b> · settings in <code>${esc(j.conf)}</code></div></div>
     <div class="row end" style="margin-top:14px"><button class="btn primary" id="mno">Done</button></div></div>`,'stall');
   const save=async(set)=>{try{await api('/api/settings',{set})}catch(e){toast(esc(e.message),'bad')}};
@@ -5361,6 +5805,7 @@ async function openSettings(){
   $$('#st_acc [data-acc]').forEach(b=>b.onclick=()=>{$$('#st_acc [data-acc]').forEach(x=>x.classList.toggle('on',x===b));applyLook(null,b.dataset.acc);save({accent:b.dataset.acc})});
   $$('#st_fx [data-v]').forEach(b=>b.onclick=()=>{$$('#st_fx [data-v]').forEach(x=>x.classList.toggle('on',x===b));if(!window.FX)return;
     if(b.dataset.v==='off')FX.set(false);else{FX.setMode(b.dataset.v);if(!FX.on)FX.set(true)}});
+  lockSettings();
   $('#st_hc').onchange=async e=>{HC=e.target.checked;await save({homecheck:HC});document.documentElement.dataset.hc=HC?'1':'0';
     toast(HC?'Home page checks all servers again':'Home page no longer connects to servers by itself','ok');if(S.view==='home'){S.layout=null;loadHome()}};
   let it;$('#st_idle').oninput=e=>{clearTimeout(it);it=setTimeout(()=>{const v=+e.target.value;if(v>=5&&v<=3600)save({idle:v})},600)};
@@ -5962,6 +6407,10 @@ def main():
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     if not IS_WIN:
         threading.Thread(target=_keeper, daemon=True).start()
+
+        def _term(*_):             # `kill` / logout: clean up like Ctrl+C (close tunnels and kept connections)
+            raise KeyboardInterrupt
+        signal.signal(signal.SIGTERM, _term)
     print(f"dctl running at {url}", flush=True)
     try:
         if mode == "window":
@@ -5979,6 +6428,7 @@ def main():
         srv.shutdown()
         for k in list(KEEP):         # kept connections live only while dctl runs
             ssh_close(k)
+        tunnels_close()
 
 
 if __name__ == "__main__":

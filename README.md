@@ -50,11 +50,16 @@ dctl is a **desktop app** with its own window (Linux, macOS, Windows), plus a Ba
 - **Run a command on many servers at once**, with saved commands.
 - **Global search** (`Ctrl K`) over servers, containers, PM2 processes and ports.
 - **Pages and groups**: separate Docker and PM2 pages, with your own groups (Production, Staging, …). A group can have **subgroups** (e.g. Production › Mumbai): open the group and click **New subgroup**. The group tile and **Run on all** include the servers of its subgroups; deleting a subgroup moves its servers up to the parent group.
+- **Group colour & icon:** open a group → **Colour & icon** to give it a colour stripe and an emoji (🚀, 🐳, 🇮🇳, or any emoji you paste).
+- **Drag & drop:** drag a server tile onto a group or subgroup tile to move it there, onto *Servers not in a group* to take it out, or onto the ← back button to move it one level up. Drag a group tile onto another group to change the order.
+- **Select several servers:** **Select** on the home page, click the tiles you want (or *Select all*), then move them to a group, turn *Always connected* on/off, set a colour label or remove them from the page in one go. Dragging one selected tile moves all of them. Esc ends it.
 - Add servers from the UI (host, user, port, key or one-time password, optional **jump host / bastion**), or just use your `~/.ssh/config`. Made a typo? Open the server menu and press **Edit** to change any of it, including the name (dctl tests the new details before saving).
 - **Defaults for new servers:** tick *Remember this user, port and key* once, and the Add server form comes pre-filled with them next time. You can also set them any time in **Settings**.
 - **Always connected (per server):** the plug button on each server tile. On: dctl keeps one SSH connection open to that server all the time and re-opens it if it drops (fast, good for servers you use all day). Off (default): dctl connects only when it needs to and closes the connection 20 s after the last command. Kept connections are closed when dctl quits.
 - **Colour labels:** give a server a colour and a short label (e.g. red *PROD*, yellow *STAGING*) from its ⋯ menu. It shows as a stripe and a chip on the tile, on its tab and on the server page; included in export / import.
 - **Settings** (gear button, top right): theme (dark, light or same as the system), accent colour, background animation, defaults for new servers, how long unused connections stay open, and which servers are always connected.
+- **Port forward (tunnels):** server ⋯ menu → **Port forward** opens a port of the server on this computer, like `ssh -L`: pick one of the ports the server listens on (or type one), and dctl gives you `localhost:<port>` (the same number if it is free). Good for a database or an admin page that is not open to the internet. It listens on 127.0.0.1 only, the header shows how many tunnels are open, and they all close when dctl quits.
+- **App lock** (Settings → App lock): set a PIN and dctl asks for it when it starts, after some idle minutes (you choose; 0 = only at start) and when you press the lock button in the header. While locked, the server refuses every request, not only the screen. 5 wrong PINs in a row = wait 30 s. Forgot it? Quit dctl and delete `~/.config/dctl/lock.json`.
 - **Home page status check** (Settings → Connections): on by default, the home page connects to every server once to show its status. Turn it off and dctl touches a server only when you open it; tiles say *Not checked*, **Check all now** checks every server once, and always-connected servers still show live status.
 - **Import / Export** (Servers page): download every server (host, user, port, key path, jump host, page, group; servers from `~/.ssh/config` too, never passwords) as one `.json` file, and import it on another computer. Import also takes a pasted list, one server per line: `name host [user] [port] [key]`; a preview shows what will be added, what already exists and what has a problem (e.g. a key file missing on this computer) before anything is saved.
 
@@ -236,7 +241,8 @@ Files in `~/.config/dctl/`:
 |---|---|
 | `servers` | Optional list of SSH hosts, one per line |
 | `servers.json` | Servers added from the UI (mode `600`) |
-| `layout.json` | Which server is on which page and group, and PM2 user choices |
+| `layout.json` | Which server is on which page and group (with group colours / icons), and PM2 user choices |
+| `lock.json` | App lock: a salted hash of the PIN (never the PIN itself) and the idle minutes |
 | `protected.json` | Servers marked as protected |
 | `commands.json` | Saved commands for "Run on many servers" |
 
