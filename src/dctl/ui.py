@@ -4292,11 +4292,11 @@ const FX=EMBED?null:(()=>{
   const cv=$('#fx'),bg=document.querySelector('.bg'),cx=cv&&cv.getContext('2d');
   let COLS=['124,92,255','79,139,255','0,212,255','0,212,255','255,61,154'];
   function recolor(){const cs=getComputedStyle(document.documentElement),g=k=>cs.getPropertyValue(k).trim().replace(/\s/g,'');
-    const a=g('--a1rgb'),m=g('--amid'),b=g('--a2rgb');if(a&&m&&b){COLS=[a,m,b,b,'255,61,154'];for(const arr of [P,ST,BB,MC])for(const p of arr)p.c=rc()}}
+    const a=g('--a1rgb'),m=g('--amid'),b=g('--a2rgb');if(a&&m&&b){COLS=[a,m,b,b,'255,61,154'];for(const arr of [P,ST,BB,FF,FL,GX])for(const p of arr)p.c=rc();SPR={};if(mode==='flow')cx.clearRect(0,0,W,H)}}
   const rc=()=>COLS[Math.random()*COLS.length|0];
-  const MODES=['network','stars','bubbles','waves','matrix'];
+  const MODES=['network','stars','bubbles','aurora','fireflies','flow','galaxy'];
   let mode=(()=>{try{const v=localStorage.getItem('dctl.fxs');return MODES.includes(v)?v:'network'}catch(_){return 'network'}})();
-  let ST=[],BB=[],MC=[],warp=0,ox=0,oy=0,wt=0,tick=0;
+  let ST=[],BB=[],FF=[],FL=[],GX=[],SPR={},warp=0,spin=0,ox=0,oy=0,wt=0,tick=0;
   const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
   let on=(()=>{try{return localStorage.getItem('dctl.fx')!=='0'}catch(_){return true}})();
   let W=0,H=0,dpr=1,P=[],R=[],raf=0,last=0,idle=0,odd=false;
@@ -4312,7 +4312,9 @@ const FX=EMBED?null:(()=>{
       while(ST.length<n)ST.push(star(true));ST.length=n}
     else if(mode==='bubbles'){const n=Math.round(Math.max(18,Math.min(60,W*H/28000)));BB=BB.filter(b=>!b.pop);
       while(BB.length<n)BB.push(bub(true));BB.length=n}
-    else if(mode==='matrix'){const n=Math.ceil(W/16);while(MC.length<n)MC.push(mcol(true));MC.length=n}}
+    else if(mode==='fireflies'){const n=Math.round(Math.max(30,Math.min(80,W*H/18000)));while(FF.length<n)FF.push(fly());FF.length=n}
+    else if(mode==='flow'){const n=Math.round(Math.max(250,Math.min(700,W*H/2200)));while(FL.length<n)FL.push(flp());FL.length=n;cx.clearRect(0,0,W,H)}
+    else if(mode==='galaxy'){const n=Math.round(Math.max(1200,Math.min(2600,W*H/450)));ox=W/2;oy=H/2;while(GX.length<n)GX.push(gstar());GX.length=n}}
   // ---- network: drifting points joined by lines, swirling around the mouse
   function netStep(dt){const RA=260,mx=m.x,my=m.y,near=m.in;
     for(const p of P){
@@ -4362,34 +4364,66 @@ const FX=EMBED?null:(()=>{
     cx.fillStyle=g;cx.beginPath();cx.arc(b.x,b.y,b.r,0,6.283);cx.fill();
     cx.strokeStyle=`rgba(${b.c},${(.22+near*.35).toFixed(3)})`;cx.lineWidth=1;cx.beginPath();cx.arc(b.x,b.y,b.r,0,6.283);cx.stroke();
     cx.fillStyle=`rgba(255,255,255,${(.12+near*.2).toFixed(3)})`;cx.beginPath();cx.arc(b.x-b.r*.4,b.y-b.r*.4,Math.max(1,b.r*.14),0,6.283);cx.fill()}}
-  // ---- waves: flowing lines that bend towards the mouse; a click sends a ripple through them
-  function waveRender(){const N=7;cx.lineCap='round';
-    for(let k=0;k<N;k++){const base=H*.22+k*H*.56/(N-1),amp=22+k*7,fr=.0017+k*.00022,c=COLS[k%COLS.length];
-      cx.beginPath();
-      for(let x=-12;x<=W+12;x+=10){let y=base+Math.sin(x*fr+wt*(1+k*.13)+k)*amp+Math.sin(x*fr*2.3-wt*.7+k*2)*amp*.35;
-        if(m.in){const dx=x-m.x,e=Math.exp(-dx*dx/28800);y+=Math.max(-120,Math.min(120,(m.y-base)*.4))*e}
-        for(const r of R){const w=Math.abs(Math.hypot(x-r.x,base-r.y)-r.rad);if(w<70)y-=(1-w/70)*r.a*34}
-        x<-11?cx.moveTo(x,y):cx.lineTo(x,y)}
-      cx.strokeStyle=`rgba(${c},.05)`;cx.lineWidth=9;cx.stroke();
-      cx.strokeStyle=`rgba(${c},.32)`;cx.lineWidth=1.6;cx.stroke()}}
-  // ---- matrix: falling characters; columns near the mouse fall faster and glow
-  const GL='0123456789abcdef<>{}[]=/+*$#:;';
-  function mcol(any){return{y:any?Math.random()*H/16:-Math.random()*30,sp:.12+Math.random()*.3,len:8+(Math.random()*20|0),on:Math.random()<.55,c:rc()}}
-  function mxStep(dt){for(let i=0;i<MC.length;i++){const c=MC[i],near=m.in&&Math.abs(i*16+8-m.x)<90&&m.y>c.y*16-c.len*16-200;
-    c.y+=c.sp*(near?3:1)*dt;if((c.y-c.len)*16>H)Object.assign(MC[i],mcol(false))}}
-  function mxRender(){cx.font='13px ui-monospace,Menlo,Consolas,monospace';cx.textAlign='center';const T=tick>>3;
-    for(let i=0;i<MC.length;i++){const c=MC[i];if(!c.on)continue;const x=i*16+8,head=Math.floor(c.y);
-      const near=m.in?Math.max(0,1-Math.abs(x-m.x)/120):0;
-      for(let j=0;j<c.len;j++){const row=head-j,y=row*16;if(y<-16||y>H+16)continue;
-        const g=GL[(i*31+row*17+(j===0||(i+row+T)%11===0?T:0))%GL.length],a=j===0?.85:(1-j/c.len)*(.3+near*.4);
-        cx.fillStyle=`rgba(${c.c},${a.toFixed(3)})`;cx.fillText(g,x,y)}}}
+  // ---- aurora: glowing curtains of light that sway; they bend towards the mouse and light up under it
+  function auroraRender(){const st=8;
+    for(let k=0;k<3;k++){const c=COLS[[0,2,1][k]],base=H*(.28+k*.16),amp=38+k*14,pts=[];
+      for(let x=-st;x<=W+st;x+=st){let y=base+Math.sin(x*.0019+wt*(.55+k*.18)+k*2.1)*amp+Math.sin(x*.0047-wt*.8+k)*amp*.45;
+        if(m.in){const dx=x-m.x;y+=(Math.max(base-160,Math.min(base+160,m.y))-y)*.35*Math.exp(-dx*dx/45000)}
+        for(const r of R){const w=Math.abs(Math.hypot(x-r.x,y-r.y)-r.rad);if(w<60)y-=(1-w/60)*r.a*26}
+        const near=m.in?Math.max(0,1-Math.hypot(x-m.x,(y-m.y)*.6)/260):0;
+        const h=70+(Math.sin(x*.006+wt*1.3+k*4)*.5+.5)*(Math.sin(x*.0023-wt*.5+k)*.5+.5)*170+k*18+near*70;
+        pts.push([x,y,h,near])}
+      const g=cx.createLinearGradient(0,base-amp-260,0,base+amp+14);
+      g.addColorStop(0,`rgba(${c},0)`);g.addColorStop(.5,`rgba(${c},.08)`);g.addColorStop(.88,`rgba(${c},.26)`);g.addColorStop(1,`rgba(${c},0)`);
+      cx.fillStyle=g;cx.beginPath();pts.forEach(([x,y,h],i)=>i?cx.lineTo(x,y-h):cx.moveTo(x,y-h));
+      for(let i=pts.length-1;i>=0;i--)cx.lineTo(pts[i][0],pts[i][1]+8);cx.closePath();cx.fill();
+      cx.strokeStyle=g;cx.lineWidth=1.2;                         // fine vertical rays for the curtain texture
+      for(let i=0;i<pts.length;i++){const [x,y,h,near]=pts[i],f=.5+.5*Math.sin(i*1.7+wt*2.2+k*3);
+        cx.globalAlpha=Math.min(.9,.25+f*.45+near*.4);cx.beginPath();cx.moveTo(x+(f-.5)*4,y-h*(.55+f*.45));cx.lineTo(x,y+4);cx.stroke()}
+      cx.globalAlpha=1;cx.beginPath();pts.forEach(([x,y],i)=>i?cx.lineTo(x,y):cx.moveTo(x,y));cx.strokeStyle=`rgba(${c},.32)`;cx.lineWidth=1.5;cx.stroke()}}
+  // ---- fireflies: soft glowing dots that wander and blink; they gather around the mouse, a click scatters them
+  function sprite(c){if(SPR[c])return SPR[c];const o=document.createElement('canvas');o.width=o.height=64;const g2=o.getContext('2d'),gr=g2.createRadialGradient(32,32,0,32,32,32);
+    gr.addColorStop(0,`rgba(255,255,255,.95)`);gr.addColorStop(.12,`rgba(${c},.9)`);gr.addColorStop(.4,`rgba(${c},.25)`);gr.addColorStop(1,`rgba(${c},0)`);g2.fillStyle=gr;g2.fillRect(0,0,64,64);return SPR[c]=o}
+  function fly(){return{x:Math.random()*W,y:Math.random()*H,vx:0,vy:0,a:Math.random()*6.283,s:.25+Math.random()*.45,ph:Math.random()*6.283,f:.02+Math.random()*.03,r:5+Math.random()*9,c:Math.random()<.35?'255,206,92':rc()}}
+  function flyStep(dt){for(const p of FF){p.a+=(Math.random()-.5)*.25*dt;p.ph+=p.f*dt;
+      let ax=Math.cos(p.a)*p.s*.06,ay=Math.sin(p.a)*p.s*.06;
+      if(m.in){const dx=m.x-p.x,dy=m.y-p.y,d=Math.hypot(dx,dy)||1;if(d<320){const f=(1-d/320);ax+=(dx/d*(d<70?-.6:.35)-dy/d*.5)*f*.05;ay+=(dy/d*(d<70?-.6:.35)+dx/d*.5)*f*.05}}
+      for(const r of R){const dx=p.x-r.x,dy=p.y-r.y,d=Math.hypot(dx,dy)||1;if(Math.abs(d-r.rad)<50){ax+=dx/d*r.a*.5;ay+=dy/d*r.a*.5}}
+      p.vx=(p.vx+ax*dt)*Math.pow(.96,dt);p.vy=(p.vy+ay*dt)*Math.pow(.96,dt);p.x+=(p.vx+Math.cos(p.a)*p.s*.4)*dt;p.y+=(p.vy+Math.sin(p.a)*p.s*.4)*dt;
+      if(p.x<-30)p.x=W+30;else if(p.x>W+30)p.x=-30;if(p.y<-30)p.y=H+30;else if(p.y>H+30)p.y=-30}}
+  function flyRender(){for(const p of FF){const b=Math.pow(.5+.5*Math.sin(p.ph),2),near=m.in?Math.max(0,1-Math.hypot(p.x-m.x,p.y-m.y)/260):0,
+      sz=p.r*(1.4+b*1.6+near*1.2);cx.globalAlpha=Math.min(1,.15+b*.75+near*.3);cx.drawImage(sprite(p.c),p.x-sz,p.y-sz,sz*2,sz*2)}cx.globalAlpha=1}
+  // ---- flow: thousands of fine trails following an invisible current; the current swirls around the mouse
+  function flp(x,y){return{x:x??Math.random()*W,y:y??Math.random()*H,px:0,py:0,life:60+Math.random()*240,v:.8+Math.random()*1.2,c:rc()}}
+  function flowStep(dt){for(const p of FL){p.px=p.x;p.py=p.y;
+      let a=Math.sin(p.x*.0024+wt*.35)*Math.cos(p.y*.0029-wt*.25)*2.4+Math.sin((p.x+p.y)*.0011+wt*.2)*1.4;
+      let vx=Math.cos(a)*p.v,vy=Math.sin(a)*p.v;
+      if(m.in){const dx=p.x-m.x,dy=p.y-m.y,d=Math.hypot(dx,dy)||1;if(d<260){const f=(1-d/260)*2.2;vx+=(-dy/d)*f-dx/d*f*.25;vy+=(dx/d)*f-dy/d*f*.25}}
+      p.x+=vx*dt;p.y+=vy*dt;p.life-=dt;
+      if(p.life<0||p.x<-5||p.x>W+5||p.y<-5||p.y>H+5){Object.assign(p,flp());p.px=p.x;p.py=p.y}}}
+  function flowRender(){cx.globalCompositeOperation='destination-out';cx.fillStyle='rgba(0,0,0,.075)';cx.fillRect(0,0,W,H);cx.globalCompositeOperation='source-over';
+    cx.lineWidth=1.1;cx.lineCap='round';const by={};for(const p of FL)(by[p.c]=by[p.c]||[]).push(p);
+    for(const c in by){cx.strokeStyle=`rgba(${c},.55)`;cx.beginPath();for(const p of by[c]){cx.moveTo(p.px,p.py);cx.lineTo(p.x,p.y)}cx.stroke()}}
+  // ---- galaxy: a slowly turning spiral galaxy; its centre drifts towards the mouse, a click gives it a spin
+  function gstar(){const arm=Math.random()*2|0,r=Math.pow(Math.random(),1.35),sc=(Math.random()-.5)*(.75-.45*r)+(Math.random()-.5)*.25;
+    return{r,a:arm*Math.PI+r*5.6+sc*1.9,z:Math.random(),c:r<.14?'255,236,205':rc(),s:Math.random()<.04?3:Math.random()<.3?1.6:1}}
+  function galStep(dt){ox+=((m.in?W/2+(m.x-W/2)*.3:W/2)-ox)*.03*dt;oy+=((m.in?H/2+(m.y-H/2)*.3:H/2)-oy)*.03*dt;wt+=spin*.03*dt;spin*=Math.pow(.96,dt)}
+  function galRender(){const Rm=Math.min(W,H)*.68,t=wt*.6,tilt=.5,rot=-.35;
+    const g=cx.createRadialGradient(ox,oy,0,ox,oy,Rm*.45);g.addColorStop(0,`rgba(255,240,222,.35)`);g.addColorStop(.18,`rgba(${COLS[1]},.16)`);g.addColorStop(.6,`rgba(${COLS[0]},.05)`);g.addColorStop(1,`rgba(${COLS[0]},0)`);
+    cx.fillStyle=g;cx.beginPath();cx.ellipse(ox,oy,Rm*.45,Rm*.45*tilt,rot,0,6.283);cx.fill();
+    const ca=Math.cos(rot),sa=Math.sin(rot),big=[];
+    for(const p of GX){const ang=p.a+t*(1.7-p.r*1.15),x0=Math.cos(ang)*p.r*Rm,y0=Math.sin(ang)*p.r*Rm*tilt,x=ox+x0*ca-y0*sa,y=oy+x0*sa+y0*ca;
+      if(x<-6||x>W+6||y<-6||y>H+6)continue;
+      if(p.s>2){big.push(p,x,y);continue}
+      cx.fillStyle=`rgba(${p.c},${(.3+p.z*.65).toFixed(2)})`;cx.fillRect(x,y,p.s*1.2,p.s*1.2)}
+    for(let i=0;i<big.length;i+=3){const p=big[i],sz=4+p.z*6;cx.globalAlpha=.55+p.z*.45;cx.drawImage(sprite(p.c),big[i+1]-sz,big[i+2]-sz,sz*2,sz*2)}cx.globalAlpha=1}
   function step(dt){
     if(mode==='network')netStep(dt);else if(mode==='stars')starStep(dt);else if(mode==='bubbles')bubStep(dt);
-    else if(mode==='waves')wt+=.012*dt;else if(mode==='matrix')mxStep(dt);
+    else if(mode==='aurora')wt+=.01*dt;else if(mode==='fireflies')flyStep(dt);else if(mode==='flow'){wt+=.01*dt;flowStep(dt)}else if(mode==='galaxy'){wt+=.004*dt;galStep(dt)}
     tick++;for(const r of R){r.rad+=6*dt;r.a*=Math.pow(.955,dt)}R=R.filter(r=>r.a>.02)}
-  function render(){cx.clearRect(0,0,W,H);
-    if(mode==='network')netRender();else if(mode==='stars')starRender();else if(mode==='bubbles')bubRender();else if(mode==='waves')waveRender();else mxRender();
-    if(mode!=='waves')for(const r of R){cx.strokeStyle=`rgba(${COLS[0]},${(r.a*.5).toFixed(3)})`;cx.lineWidth=1.5;cx.beginPath();cx.arc(r.x,r.y,r.rad,0,6.283);cx.stroke()}}
+  function render(){if(mode==='flow')return flowRender();cx.clearRect(0,0,W,H);
+    if(mode==='network')netRender();else if(mode==='stars')starRender();else if(mode==='bubbles')bubRender();else if(mode==='aurora')auroraRender();else if(mode==='fireflies')flyRender();else galRender();
+    if(mode!=='aurora')for(const r of R){cx.strokeStyle=`rgba(${COLS[0]},${(r.a*.5).toFixed(3)})`;cx.lineWidth=1.5;cx.beginPath();cx.arc(r.x,r.y,r.rad,0,6.283);cx.stroke()}}
   function draw(t,once){
     if(!on||document.hidden){raf=0;return}
     const dt=Math.min(3,(t-(last||t))/16.67)||1;last=t;
@@ -4405,9 +4439,11 @@ const FX=EMBED?null:(()=>{
   function leave(){m.in=false;bg.style.setProperty('--mo','0')}
   function click(x,y){if(!on||reduce)return;R.push({x,y,rad:4,a:1});if(R.length>4)R.shift();
     if(mode==='stars')warp=1;
+    if(mode==='galaxy')spin=1;
+    if(mode==='flow')for(const p of FL.slice(0,60)){Object.assign(p,flp(x+(Math.random()-.5)*30,y+(Math.random()-.5)*30));p.px=p.x;p.py=p.y}
     if(mode==='bubbles')for(let i=0;i<6&&BB.length<120;i++){const b=bub(false,x,y),a=Math.random()*6.283;b.r=3+Math.random()*7;b.vx=Math.cos(a)*3;b.vy=Math.sin(a)*3;b.pop=1;BB.push(b)}
     kick()}
-  function setMode(v){if(!MODES.includes(v))return;mode=v;try{localStorage.setItem('dctl.fxs',v)}catch(_){}if(on){init();if(!raf)draw(performance.now(),true)}}
+  function setMode(v){if(!MODES.includes(v))return;mode=v;cx.clearRect(0,0,W,H);try{localStorage.setItem('dctl.fxs',v)}catch(_){}if(on){init();if(!raf)draw(performance.now(),true)}}
   function set(v){on=v;document.body.classList.toggle('nofx',!on);try{localStorage.setItem('dctl.fx',on?'1':'0')}catch(_){}
     if(on){size();kick()}else{cancelAnimationFrame(raf);raf=0}}
   if(!cx)return {move(){},leave(){},click(){},recolor(){},set(){},setMode(){},modes:MODES};
@@ -6074,7 +6110,7 @@ async function openSettings(){
     <div class="sset"><h4>${ic('cog',15)} Appearance</h4>
       <div class="srow"><span>Theme</span>${seg('st_theme',st.theme,[['dark','Dark'],['light','Light'],['system','Same as system']])}</div>
       <div class="srow"><span>Accent colour</span><div class="swrow" id="st_acc">${Object.entries(ACCC).map(([k,c])=>`<button class="sw ${k===st.accent?'on':''}" data-acc="${k}" style="--tg:${c}" title="${k}"></button>`).join('')}</div></div>
-      <div class="srow"><span>Background animation</span>${seg('st_fx',window.FX&&FX.on?FX.mode:'off',[['off','Off'],['network','Network'],['stars','Starfield'],['bubbles','Bubbles'],['waves','Waves'],['matrix','Matrix']])}</div>
+      <div class="srow"><span>Background animation</span>${seg('st_fx',window.FX&&FX.on?FX.mode:'off',[['off','Off'],['network','Network'],['stars','Starfield'],['bubbles','Bubbles'],['aurora','Aurora'],['fireflies','Fireflies'],['flow','Flow'],['galaxy','Galaxy']])}</div>
       <div class="dim small" style="margin-top:4px">All of them react to the mouse; click anywhere for a ripple.</div></div>
     <div class="sset"><h4>${ic('plus',15)} Defaults for new servers</h4>
       <div class="dim small">Pre-filled in <b>Add server → New server</b>.</div>
