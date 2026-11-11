@@ -42,6 +42,7 @@ dctl is a **desktop app** with its own window (Linux, macOS, Windows), plus a Ba
   - **Command suggestions** as you type, from your history and the server's own shell history (like zsh-autosuggestions). Press → or End to accept, Ctrl+→ for one word. Nothing is installed on the server.
   - **Copy on select**, Ctrl+Shift+C / Ctrl+Shift+V, and right-click to paste.
 - **Files**: browse any folder; view, copy, download or **edit** a file (with a diff review and backup); **upload** files from your computer (button or drag and drop). It uses sudo automatically, only where you need it.
+- **Copy to another server** (Files): send a file or a whole folder from one server to another. It is streamed through your computer (`tar | tar` over SSH, nothing stored locally), with a check first (free space, permissions, what already exists), live progress and cancel. Existing folders are merged and existing files replaced only after you confirm; the copy gets the owner of the target folder and keeps file modes.
 - **Protected servers**: mark production servers as protected. Then every change there (restart, stop, delete, edit, upload, cleanup, …) asks you to type the server name first.
 - **Disk cleanup**: shows what is using space (Docker images, build cache, container logs, journald, rotated logs, PM2 logs, big folders) and cleans it with one click, showing how much space was freed.
 - **systemd services**: running and failed services, restart / stop / start, status and journal logs.

@@ -2214,6 +2214,204 @@ def upload(handler, tk, name, overwrite, length):
 ROUTES.update({"/api/keep": r_keep, "/api/protect": r_protect, "/api/upcheck": r_upcheck})
 
 
+# ---- copy a file or folder from one server to another, streamed through this computer (tar | tar) ----
+XFERS = {}        # job -> {"src","path","dst","dir","name","total","done","state","error","procs","cancel","t0"}
+
+
+def _xfer_src_info(s, p):
+    """kind, apparent size and readability of a path on the source server."""
+    script = (f'P={_rpath(p)}; if [ ! -e "$P" ] && ! $S test -e "$P" 2>/dev/null; then echo "@@ERR no such file or folder"; exit 0; fi; '
+              'cd / ; echo "@@PATH $(readlink -f "$P" 2>/dev/null || $S readlink -f "$P")"; '
+              'if [ -d "$P" ] || $S test -d "$P" 2>/dev/null; then echo "@@KIND dir"; else echo "@@KIND file"; fi; '
+              'if [ -r "$P" ] && { [ ! -d "$P" ] || [ -x "$P" ]; }; then F=; echo @@R; elif [ -n "$S" ]; then F=$S; echo @@RSUDO; else F=; echo @@RNO; fi; '
+              'echo "@@SIZE $($F du -sb "$P" 2>/dev/null | cut -f1)"; '
+              'command -v tar >/dev/null 2>&1 || echo @@NOTAR')
+    rc, out, err = srun(s, script, timeout=60, lazy=True)
+    kv = {}
+    for line in out.decode("utf-8", "replace").splitlines():
+        if line.startswith("@@ERR "):
+            raise RemoteError(f"{s}: {p}: {line[6:]}")
+        if line.startswith("@@") and " " in line:
+            k, _, v = line[2:].partition(" "); kv[k] = v
+        elif line.startswith("@@"):
+            kv[line[2:]] = True
+    if "PATH" not in kv:
+        raise RemoteError(err.strip()[-300:] or f"{s}: could not check {p}")
+    if "NOTAR" in kv:
+        raise RemoteError(f"{s} has no tar command")
+    if "RNO" in kv:
+        if _sudo_locked(s):
+            raise NeedSudo(s)
+        raise RemoteError(f"{s}: you have no permission to read {kv['PATH']}, and no sudo there")
+    return {"path": kv["PATH"], "kind": kv.get("KIND", "file"), "sudo": "RSUDO" in kv,
+            "size": int(kv["SIZE"]) if (kv.get("SIZE") or "").isdigit() else None}
+
+
+def _xfer_dst_info(s, d, name):
+    script = (f'D={_rpath(d)}; if [ -d "$D" ] || $S test -d "$D" 2>/dev/null; then :; else echo "@@ERR folder does not exist"; exit 0; fi; '
+              'cd / ; echo "@@PATH $(readlink -f "$D" 2>/dev/null || $S readlink -f "$D")"; '
+              'if [ -w "$D" ] && [ -x "$D" ]; then echo @@W; elif [ -n "$S" ]; then echo @@WSUDO; else echo @@WNO; fi; '
+              f'N={q(name)}; if [ -e "$D/$N" ] || $S test -e "$D/$N" 2>/dev/null; then '
+              'if [ -d "$D/$N" ] || $S test -d "$D/$N" 2>/dev/null; then echo "@@EXISTS dir"; else echo "@@EXISTS file"; fi; fi; '
+              'echo "@@FREE $(df -PB1 "$D" 2>/dev/null | awk "NR==2{print \\$4}")"; '
+              'command -v tar >/dev/null 2>&1 || echo @@NOTAR')
+    rc, out, err = srun(s, script, timeout=40, lazy=True)
+    kv = {}
+    for line in out.decode("utf-8", "replace").splitlines():
+        if line.startswith("@@ERR "):
+            raise RemoteError(f"{s}: {d}: {line[6:]}")
+        if line.startswith("@@") and " " in line:
+            k, _, v = line[2:].partition(" "); kv[k] = v
+        elif line.startswith("@@"):
+            kv[line[2:]] = True
+    if "PATH" not in kv:
+        raise RemoteError(err.strip()[-300:] or f"{s}: could not check {d}")
+    if "NOTAR" in kv:
+        raise RemoteError(f"{s} has no tar command")
+    if "WNO" in kv:
+        if _sudo_locked(s):
+            raise NeedSudo(s)
+        raise RemoteError(f"{s}: you have no permission to write in {kv['PATH']}, and no sudo there")
+    return {"path": kv["PATH"], "sudo": "WSUDO" in kv, "exists": kv.get("EXISTS"),
+            "free": int(kv["FREE"]) if (kv.get("FREE") or "").isdigit() else None}
+
+
+def _xfer_args(d):
+    src, dst = d.get("server"), d.get("dst")
+    known = servers()
+    if src not in known or dst not in known:
+        raise RemoteError("unknown server")
+    p, ddir = _clean_path(d.get("path")), _clean_path(d.get("dir") or "~")
+    return src, p, dst, ddir
+
+
+def r_xcheck(d):
+    src, p, dst, ddir = _xfer_args(d)
+    si = _xfer_src_info(src, p)
+    name = si["path"].rstrip("/").rsplit("/", 1)[-1]
+    if not name:
+        raise RemoteError("can't copy the whole / folder")
+    di = _xfer_dst_info(dst, ddir, name)
+    if src == dst and (di["path"].rstrip("/") + "/").startswith(si["path"].rstrip("/") + "/"):
+        raise RemoteError("the target folder is inside what you are copying")
+    if src == dst and di["path"].rstrip("/") == si["path"].rsplit("/", 1)[0]:
+        raise RemoteError("that is the folder it is already in")
+    return {"src": si, "dst": di, "name": name}
+
+
+def _xfer_run(job):
+    j = XFERS[job]
+    src, dst, sp, dd, name = j["src"], j["dst"], j["path"], j["dir"], j["name"]
+    parent = sp.rsplit("/", 1)[0] or "/"
+    spre, sin = _sudo_pre(src, lazy=True)
+    dpre, din = _sudo_pre(dst, lazy=True)
+    sscript = (f'cd {q(parent)} || exit 70; N={q(name)}; '
+               'if [ -r "$N" ] && { [ ! -d "$N" ] || [ -x "$N" ]; }; then F=; else F=$S; fi; '
+               'exec $F tar -cf - -- "$N"')
+    # root extracts with --no-same-owner, then hands the copy to the owner of the target folder
+    dscript = (f'cd {q(dd)} || exit 70; N={q(name)}; '
+               'if [ -w . ] && [ -x . ]; then F=; elif [ -n "$S" ]; then F=$S; else exit 77; fi; '
+               '$F tar -xf - --no-same-owner || exit $?; '
+               'if [ -n "$F" ]; then $F chown -R "$(stat -c %u:%g .)" -- "$N" 2>/dev/null; fi; echo @@DONE')
+    ps = pd = None
+    try:
+        ps = subprocess.Popen(ssh_argv(src) + ["sh -c " + q(PRELUDE + spre + sscript)], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        pd = subprocess.Popen(ssh_argv(dst) + ["sh -c " + q(PRELUDE + dpre + dscript)], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        j["procs"] = [ps, pd]
+        bufs = {}
+        def drain(k, f):
+            bufs[k] = f.read()
+        th = [threading.Thread(target=drain, args=(k, f), daemon=True)
+              for k, f in (("se", ps.stderr), ("do", pd.stdout), ("de", pd.stderr))]
+        for t in th:
+            t.start()
+        if sin:
+            ps.stdin.write(sin)
+        ps.stdin.close()
+        if din:
+            pd.stdin.write(din)
+        broken = False
+        while True:
+            chunk = ps.stdout.read1(262144) if hasattr(ps.stdout, "read1") else ps.stdout.read(262144)
+            if not chunk or j["cancel"]:
+                break
+            try:
+                pd.stdin.write(chunk)
+            except (BrokenPipeError, OSError):
+                broken = True
+                break
+            j["done"] += len(chunk)
+        try:
+            pd.stdin.close()
+        except (BrokenPipeError, OSError):
+            pass
+        if j["cancel"] or broken:
+            ps.kill()
+        ps.wait(); pd.wait()
+        for t in th:
+            t.join(10)
+        serr, dout, derr = (bufs.get(k, b"").decode("utf-8", "replace") for k in ("se", "do", "de"))
+        for srv, o in ((src, serr), (dst, dout)):
+            if "@@SUDOFAIL" in o:
+                SUDO_PW.pop(srv, None)
+        if j["cancel"]:
+            j["state"], j["error"] = "cancelled", "cancelled - part of it may already be on " + dst
+        elif ps.returncode != 0 or pd.returncode != 0 or "@@DONE" not in dout:
+            why = (derr.strip() or serr.strip() or "").splitlines()[-3:]
+            if pd.returncode == 77:
+                why = [f"no permission to write in {dd}"]
+            j["state"] = "error"
+            j["error"] = ("; ".join(why) or f"copy failed (exit {ps.returncode}/{pd.returncode})")[-400:]
+            if ps.returncode not in (0, None) and pd.returncode == 0 and "@@DONE" in dout:
+                j["error"] = "some files could not be read on " + src + ": " + j["error"]
+        else:
+            j["state"] = "done"
+    except Exception as e:
+        j["state"], j["error"] = "error", str(e)[-400:]
+        for pr in (ps, pd):
+            if pr and pr.poll() is None:
+                pr.kill()
+    j["procs"] = []
+    j["t1"] = time.time()
+
+
+def r_xfer(d):
+    src, p, dst, ddir = _xfer_args(d)
+    chk = r_xcheck(d)
+    guard(d, dst, f"copy {chk['name']} into {chk['dst']['path']}")
+    if chk["dst"]["exists"] and not d.get("overwrite"):
+        raise RemoteError(f"{chk['name']} already exists in {chk['dst']['path']} on {dst}")
+    if chk["dst"]["exists"] and chk["dst"]["exists"] != chk["src"]["kind"]:
+        raise RemoteError(f"a {chk['dst']['exists']} named {chk['name']} is already there - it can't be replaced by a {chk['src']['kind']}")
+    now = time.time()
+    for k in [k for k, v in XFERS.items() if v.get("t1") and v["t1"] < now - 3600]:
+        del XFERS[k]
+    job = secrets.token_urlsafe(12)
+    XFERS[job] = {"src": src, "path": chk["src"]["path"], "dst": dst, "dir": chk["dst"]["path"], "name": chk["name"],
+                  "total": chk["src"]["size"], "done": 0, "state": "running", "error": "", "procs": [], "cancel": False, "t0": now}
+    threading.Thread(target=_xfer_run, args=(job,), daemon=True).start()
+    return {"job": job, "name": chk["name"], "to": chk["dst"]["path"]}
+
+
+def r_xfer_status(d):
+    j = XFERS.get(str(d.get("job") or "")[:64])
+    if not j:
+        raise RemoteError("unknown copy job")
+    if d.get("cancel") and j["state"] == "running":
+        j["cancel"] = True
+        for pr in j["procs"]:
+            try:
+                pr.kill()
+            except Exception:
+                pass
+    return {k: j.get(k) for k in ("src", "dst", "path", "dir", "name", "total", "done", "state", "error", "t0", "t1")}
+
+
+ROUTES.update({"/api/xcheck": r_xcheck, "/api/xfer": r_xfer, "/api/xfer_status": r_xfer_status})
+
+
 # ---- files inside a container (docker exec for listing, docker cp for download) ----
 CLS_SH = r"""P="$1"
 if [ -d "$P" ]; then cd "$P" || exit 3; echo "@@PATH $(pwd)"; echo "@@KIND dir"
@@ -2966,6 +3164,9 @@ kbd{font:500 10.5px var(--mono);padding:2px 6px;border-radius:5px;border:1px sol
 .stile .x{width:28px;height:28px;opacity:0;transition:.15s;flex:none}.stile:hover .x{opacity:.85}.stile .x:hover{opacity:1}
 .stile .kp{width:28px;height:28px;flex:none;color:var(--dim);opacity:.45;transition:.15s}.stile:hover .kp{opacity:.85}
 .stile .kp.on{color:var(--ok);opacity:1;background:rgba(52,211,153,.12)}.stile .kp:hover{opacity:1}
+.xfbox{position:fixed;left:18px;bottom:18px;width:min(380px,calc(100vw - 32px));z-index:70;padding:12px 14px;border-radius:12px;
+  background:var(--bg2);border:1px solid var(--line2);box-shadow:0 12px 40px rgba(0,0,0,.45)}
+.xfbox .mbar{width:100%;height:6px}.xfbox .mbar i{background:var(--grad)}
 .stile.off{opacity:.68}.stile.off .tic{--c:var(--bad)}
 .ttile-add{border-style:dashed;border-color:rgba(124,92,255,.4);background:transparent;color:#b3a6ff;justify-content:center}
 .gchev{color:var(--dim);flex:none;display:inline-flex}
@@ -3131,7 +3332,7 @@ mark{background:rgba(255,214,10,.35);color:inherit;border-radius:2px}
 .palnote{padding:8px 14px;color:var(--mut);font-size:12px;display:flex;gap:8px;align-items:center}
 @media (max-width:800px){.rwrap{grid-template-columns:1fr}.rleft{border-right:0;max-height:200px}.dkgrid{grid-template-columns:1fr}}
 .fblist{margin-top:10px;border:1px solid var(--line);border-radius:12px;max-height:58vh;overflow-y:auto;overflow-x:hidden}.fbown{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.fbrow{display:grid;grid-template-columns:22px minmax(140px,1fr) 64px 70px 100px 300px;gap:12px;align-items:center;padding:7px 12px;border-bottom:1px solid var(--line);cursor:pointer;font-size:13px}
+.fbrow{display:grid;grid-template-columns:22px minmax(140px,1fr) 64px 70px 100px 340px;gap:12px;align-items:center;padding:7px 12px;border-bottom:1px solid var(--line);cursor:pointer;font-size:13px}
 .fbrow:hover{background:rgba(124,92,255,.07)}.fbrow:last-child{border-bottom:0}
 .fbrow.dir .fbic{color:#b9a9ff}.fbrow.file .fbic{color:var(--mut)}.fbrow .fbic{display:inline-flex}
 .fbname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:12.5px}.fbrow.dir .fbname{font-weight:600;color:var(--fg)}
@@ -3330,7 +3531,7 @@ const P={
  copy:'<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',chev:'<path d="M9 18l6-6-6-6"/>',more:'<circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/>',
  disk:'<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
  folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
- plug:'<path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5"/>',shield:'<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/>',upload:'<path d="M12 16V4M6 9l6-6 6 6M4 21h16"/>',
+ plug:'<path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5"/>',send:'<path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/>',shield:'<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/>',upload:'<path d="M12 16V4M6 9l6-6 6 6M4 21h16"/>',
 };
 const ic=(n,s=16)=>`<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${P[n]||''}</svg>`;
 $('#kbtnic').innerHTML=ic('search',15);$('#sic').innerHTML=ic('search',15);$('#palic').innerHTML=ic('search',18);
@@ -4802,7 +5003,7 @@ function fbRender(){const d=FB.data;if(!d)return;
      <span class="fbic">${ic(it.type==='dir'?'folder':it.type==='link'?'chev':'file',15)}</span>
      <span class="fbname" title="${esc(it.name)}">${esc(it.name)}</span>
      <span class="dim small mono">${it.type==='dir'?'':fmtB(it.size)}</span><span class="dim small">${when(it.mtime)}</span><span class="dim small mono fbown" title="${esc(it.owner)}">${esc(it.owner)}</span>
-     <span class="fbacts">${it.type==='file'?`${!FB.c&&it.size<=5*1048576?`<button class="btn sm" data-fa="edit" title="Edit this file">${ic('edit',13)} Edit</button>`:''}${it.size<=50e6?`<button class="btn sm" data-fa="copy" title="Copy file content to clipboard">${ic('copy',13)} Copy</button>`:''}<button class="btn sm" data-fa="view" title="Open in a new browser tab">${ic('file',13)}</button><button class="btn sm primary" data-fa="dl">${ic('download',13)} Download</button>`:FB.c&&it.type==='dir'?`<button class="btn sm" data-fa="tar" title="Download this whole folder as a .tar file">${ic('download',13)} .tar</button>`:''}</span></div>`).join('')
+     <span class="fbacts">${it.type==='file'?`${!FB.c&&it.size<=5*1048576?`<button class="btn sm" data-fa="edit" title="Edit this file">${ic('edit',13)} Edit</button>`:''}${it.size<=50e6?`<button class="btn sm" data-fa="copy" title="Copy file content to clipboard">${ic('copy',13)} Copy</button>`:''}<button class="btn sm" data-fa="view" title="Open in a new browser tab">${ic('file',13)}</button><button class="btn sm primary" data-fa="dl">${ic('download',13)} Download</button>${FB.c?'':`<button class="btn sm" data-fa="xfer" title="Copy this file to another server">${ic('send',13)}</button>`}`:!FB.c&&it.type==='dir'?`<button class="btn sm" data-fa="xfer" title="Copy this folder to another server">${ic('send',13)} Copy to server</button>`:FB.c&&it.type==='dir'?`<button class="btn sm" data-fa="tar" title="Download this whole folder as a .tar file">${ic('download',13)} .tar</button>`:''}</span></div>`).join('')
    ||'<div class="dim" style="padding:20px;text-align:center">Empty folder</div>'}
 // ---------- upload files into the open folder ----------
 function upOne(ticket,f,overwrite,onp){return new Promise((res,rej)=>{const x=new XMLHttpRequest();
@@ -4836,12 +5037,70 @@ async function fbUpload(files){
   if($('#fblist')&&FB.server===server){if(FB.data&&FB.data.path===dir)fbLoad(dir);setTimeout(()=>{if(!FB.up&&$('#fbprog')&&!bad.length)$('#fbprog').classList.add('hidden')},2500)}}
 async function fbAct(a,full,it){
   if(a==='edit')return fbEdit(full,it);
+  if(a==='xfer')return xferOpen(FB.server,full,it);
   if(a==='dl'||a==='tar'){const x=document.createElement('a');x.href=dlUrl(FB.server,full,false,FB.c,a==='tar'?'dir':'file');x.download=it.name+(a==='tar'?'.tar':'');document.body.appendChild(x);x.click();x.remove();
     toast(`Downloading <b>${esc(it.name)}${a==='tar'?'.tar':''}</b>${it.size!=null&&a==='dl'?` (${fmtB(it.size)})`:''}`,'ok');return}
   if(a==='view'){window.open(dlUrl(FB.server,full,true,FB.c),'_blank');return}
   if(a==='copy'){try{const r=await fetch(dlUrl(FB.server,full,true,FB.c));if(!r.ok)throw new Error(await r.text());const t=await r.text();
       await navigator.clipboard.writeText(t);toast(`Copied <b>${esc(it.name)}</b> — ${t.split('\n').length.toLocaleString()} lines`,'ok')}
     catch(e){toast('Copy failed: '+esc(e.message),'bad')}}}
+
+// ---------- copy a file / folder to another server ----------
+const XF={job:null,timer:null};
+function xferOpen(src,full,it){
+  if(XF.job){toast('A copy is already running — wait for it or cancel it','info');return}
+  const names=[...new Set([...(S.known||[]).map(k=>k.name),...S.fleet.map(s=>s.name)])];
+  let last;try{last=JSON.parse(localStorage.getItem('dctl.xfer')||'{}')}catch(_){last={}}
+  const dst0=last.dst&&names.includes(last.dst)&&last.dst!==src?last.dst:(names.find(n=>n!==src)||src);
+  const dirFor=n=>{try{return (last.dirs||{})[n]||localStorage.getItem('dctl.path.'+n)||'~'}catch(_){return '~'}};
+  dlg2(`<h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('send',18)}</span> Copy to another server</h3>
+    <div class="form"><div class="note small" style="margin:0 0 4px"><b>${ic(it.type==='dir'?'folder':'file',13)} ${esc(it.name)}</b>${it.type==='dir'?' (whole folder)':` · ${fmtB(it.size)}`}<br><span class="mono dim">${esc(src)}:${esc(full)}</span></div>
+    <label>To server</label><select id="xf_dst" style="width:100%">${names.map(n=>`<option ${n===dst0?'selected':''}>${esc(n)}</option>`).join('')}</select>
+    <label>Into folder</label><input id="xf_dir" class="mono" spellcheck="false" value="${esc(dirFor(dst0))}" placeholder="~/backups   or   /var/www">
+    <div id="xf_info" class="small" style="margin-top:10px;min-height:20px"></div>
+    <div class="note small" style="margin-top:8px">Data goes <b>${esc(src)} → this computer → server</b>, nothing is stored on this computer. Owner and permissions follow the target folder; file modes are kept.</div></div>
+    <div class="row end" style="margin-top:12px"><button class="btn ghost" id="d2no">Cancel</button><button class="btn" id="xf_chk">Check</button><button class="btn primary" id="xf_go" disabled>${ic('send',14)} Copy</button></div>`);
+  let chk=null,seq=0;
+  const check=async()=>{const me=++seq,dst=$('#xf_dst').value,dir=$('#xf_dir').value.trim()||'~';chk=null;$('#xf_go').disabled=true;
+    $('#xf_info').innerHTML='<span class="spin"></span> checking both servers…';
+    try{const j=await api('/api/xcheck',{server:src,path:full,dst,dir});if(me!==seq||!$('#xf_info'))return;chk=j;
+      const big=j.src.size!=null&&j.dst.free!=null&&j.src.size>j.dst.free;
+      $('#xf_info').innerHTML=`<div>${ic('check',13)} <b>${esc(j.name)}</b> ${j.src.size!=null?`(${fmtB(j.src.size)})`:''} → <span class="mono">${esc(dst)}:${esc(j.dst.path.replace(/\/$/,''))}/${esc(j.name)}</span></div>
+        ${j.src.sudo||j.dst.sudo?`<div class="dim">${ic('lock',11)} uses sudo on ${[j.src.sudo&&esc(src),j.dst.sudo&&esc(dst)].filter(Boolean).join(' and ')}</div>`:''}
+        ${j.dst.free!=null?`<div class="${big?'bad':'dim'}">${fmtB(j.dst.free)} free there${big?' — not enough space':''}</div>`:''}
+        ${j.dst.exists?`<div class="warn" style="color:var(--warn)">${ic('alert',13)} ${j.dst.exists===j.src.kind?(j.src.kind==='dir'?'A folder with this name is already there — copying <b>merges</b> into it and replaces files with the same name.':'A file with this name is already there — it will be <b>replaced</b>.'):`A ${j.dst.exists} with this name is already there, so this can't be copied.`}</div>`:''}`;
+      $('#xf_go').disabled=big||(j.dst.exists&&j.dst.exists!==j.src.kind);
+      $('#xf_go').innerHTML=j.dst.exists?`${ic('send',14)} ${j.src.kind==='dir'?'Merge':'Replace'}`:`${ic('send',14)} Copy`;
+      $('#xf_go').classList.toggle('danger',!!j.dst.exists);$('#xf_go').classList.toggle('primary',!j.dst.exists)}
+    catch(e){if(me===seq&&$('#xf_info'))$('#xf_info').innerHTML=`<span style="color:var(--bad)">${esc(e.message)}</span>`}};
+  $('#xf_dst').onchange=()=>{$('#xf_dir').value=dirFor($('#xf_dst').value);check()};
+  let t;$('#xf_dir').oninput=()=>{clearTimeout(t);chk=null;$('#xf_go').disabled=true;t=setTimeout(check,700)};
+  $('#xf_dir').onkeydown=e=>{if(e.key==='Enter'){clearTimeout(t);check()}};
+  $('#xf_chk').onclick=check;$('#d2no').onclick=closeDlg2;
+  $('#xf_go').onclick=async()=>{if(!chk)return;const dst=$('#xf_dst').value,dir=chk.dst.path;
+    try{last.dst=dst;last.dirs=Object.assign(last.dirs||{},{[dst]:dir});localStorage.setItem('dctl.xfer',JSON.stringify(last))}catch(_){}
+    $('#xf_go').disabled=true;
+    try{const j=await api('/api/xfer',{server:src,path:full,dst,dir,overwrite:!!chk.dst.exists});closeDlg2();xferWatch(j.job,src,dst)}
+    catch(e){if($('#xf_info'))$('#xf_info').innerHTML=`<span style="color:var(--bad)">${esc(e.message)}</span>`;if($('#xf_go'))$('#xf_go').disabled=false}};
+  check()}
+function xferWatch(job,src,dst){XF.job=job;
+  const box=()=>{let b=$('#xfbox');if(!b){b=document.createElement('div');b.id='xfbox';b.className='xfbox';document.body.appendChild(b)}return b};
+  const draw=j=>{if(j.total&&j.done>j.total)j.done=j.state==='running'?Math.min(j.done,j.total*.99):j.total;   // tar adds headers
+    const pct=j.total?Math.min(100,j.done/j.total*100):null,sec=Math.max(1,((j.t1||Date.now()/1000)-j.t0)),rate=j.done/sec;
+    const left=j.total&&rate>0&&j.state==='running'?Math.max(0,(j.total-j.done)/rate):null;
+    box().innerHTML=`<div class="row" style="gap:8px;align-items:center"><b class="grow" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${ic('send',13)} ${esc(j.name)}</b>
+      ${j.state==='running'?`<button class="btn ghost sm" id="xfcan">Cancel</button>`:`<button class="icon-btn" id="xfx" title="Close">${ic('x',14)}</button>`}</div>
+      <div class="dim small mono" style="margin:2px 0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(src)} → ${esc(dst)}:${esc(j.dir)}</div>
+      <div class="mbar"><i style="width:${pct==null?100:pct.toFixed(1)}%;${j.state==='done'?'background:var(--ok)':j.state==='running'?'':'background:var(--bad)'}"></i></div>
+      <div class="small" style="margin-top:6px">${j.state==='running'?`${fmtB(j.done)}${j.total?' of '+fmtB(j.total):''} · ${fmtB(rate)}/s${left!=null?` · ~${left<60?Math.round(left)+'s':Math.round(left/60)+'m'} left`:''}`
+        :j.state==='done'?`<span style="color:var(--ok)">${ic('check',12)} Copied ${fmtB(j.done)} in ${Math.round(sec)}s</span>`:`<span style="color:var(--bad)">${esc(j.error)}</span>`}</div>`;
+    const c=$('#xfcan');if(c)c.onclick=()=>api('/api/xfer_status',{job,cancel:true}).catch(()=>{});
+    const x=$('#xfx');if(x)x.onclick=()=>box().remove()};
+  const tick=async()=>{let j;try{j=await api('/api/xfer_status',{job})}catch(e){clearInterval(XF.timer);XF.job=null;return}
+    draw(j);if(j.state!=='running'){clearInterval(XF.timer);XF.job=null;
+      if(j.state==='done'){toast(`<b>${esc(j.name)}</b> copied to <b>${esc(dst)}</b>`,'ok');setTimeout(()=>{const b=$('#xfbox');if(b&&!XF.job)b.remove()},8000)}
+      else if(j.state==='error')toast(`Copy failed: ${esc(j.error)}`,'bad',9000)}};
+  clearInterval(XF.timer);XF.timer=setInterval(tick,1000);tick()}
 
 // ---------- edit a file on the server ----------
 const CM_BASE='https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/';
