@@ -2122,8 +2122,8 @@ def r_ls(d):
               'if [ -d "$P" ] || $S test -d "$P" 2>/dev/null; then K=dir; else K=file; fi; '
               'cd / ; R=$(readlink -f "$P" 2>/dev/null || $S readlink -f "$P"); echo "@@PATH $R"; echo "@@KIND $K"; '
               'if [ "$K" = dir ]; then if [ -r "$P" ] && [ -x "$P" ]; then F=; else F=$S; echo @@SUDO; fi; '
-              '$F find "$P" -mindepth 1 -maxdepth 1 -printf "%y\\t%s\\t%T@\\t%u\\t%f\\n" 2>/dev/null | head -2000; '
-              'else if [ -r "$P" ]; then :; else echo @@SUDO; fi; $S stat --printf "f\\t%s\\t%Y\\t%U\\t%n\\n" "$P" 2>/dev/null || stat --printf "f\\t%s\\t%Y\\t%U\\t%n\\n" "$P"; fi')
+              '$F find "$P" -mindepth 1 -maxdepth 1 -printf "%y\\t%s\\t%T@\\t%u\\t%g\\t%m\\t%f\\n" 2>/dev/null | head -2000; '
+              'else if [ -r "$P" ]; then :; else echo @@SUDO; fi; $S stat --printf "f\\t%s\\t%Y\\t%U\\t%G\\t%a\\t%n\\n" "$P" 2>/dev/null || stat --printf "f\\t%s\\t%Y\\t%U\\t%G\\t%a\\t%n\\n" "$P"; fi')
     rc, out, err = srun(s, script, timeout=40, lazy=True)       # try without sudo first
     if b"@@SUDO" in out and _sudo_locked(s):
         raise NeedSudo(s)                                          # this folder/file needs sudo: ask, then the UI retries
@@ -2138,11 +2138,12 @@ def r_ls(d):
         elif line == "@@SUDO":
             res["sudo"] = True
         else:
-            f = line.split("\t")
-            if len(f) == 5:
+            f = line.split("\t", 6)
+            if len(f) == 7:
                 try:
                     res["items"].append({"type": {"d": "dir", "l": "link"}.get(f[0], "file"), "size": int(f[1]),
-                                         "mtime": int(float(f[2])), "owner": f[3], "name": f[4].split("/")[-1]})
+                                         "mtime": int(float(f[2])), "owner": f[3], "group": f[4], "mode": f[5],
+                                         "name": f[6].split("/")[-1]})
                 except ValueError:
                     pass
     res["items"].sort(key=lambda x: (x["type"] != "dir", x["name"].lower()))
@@ -2529,12 +2530,36 @@ def _upname(n):
     return n
 
 
+def _relpath(r):
+    parts = str(r or "").split("/")
+    return "/".join(_upname(x) for x in parts)
+
+
 def r_upcheck(d):
     s, p = d["server"], _clean_path(d.get("dir"))
     names = [_upname(n) for n in (d.get("names") or [])][:500]
-    if not names:
+    mk = [_relpath(x) for x in (d.get("mkdirs") or [])][:5000]
+    if not names and not mk:
         raise RemoteError("no files")
-    guard(d, s, f"upload {len(names)} file{'s' if len(names) > 1 else ''} to {p}")
+    guard(d, s, f"upload {len(names)} file{'s' if len(names) > 1 else ''} to {p}" if not mk else f"upload a folder to {p}")
+    if mk:                         # folder upload: make the sub-folders first (owned like the target folder when sudo is used)
+        script = (f'D={_rpath(p)}; [ -d "$D" ] || $S test -d "$D" 2>/dev/null || {{ echo "@@ERR not a folder"; exit 0; }}; '
+                  'if [ -w "$D" ] && [ -x "$D" ]; then F=; elif [ -n "$S" ]; then F=$S; else echo @@WNO; exit 0; fi; '
+                  'O=$($F stat -c %U:%G "$D"); while IFS= read -r N; do $F mkdir -p -- "$D/$N" || echo "@@BAD $N"; '
+                  '[ -n "$F" ] && $F chown "$O" -- "$D/$N"; done; echo @@OK')
+        rc, out, err = srun(s, script, timeout=120, lazy=True, data=("\n".join(mk) + "\n").encode())
+        t = out.decode("utf-8", "replace")
+        if "@@WNO" in t:
+            if _sudo_locked(s):
+                raise NeedSudo(s)
+            raise RemoteError(f"you have no permission to write in {p}, and no sudo on this server")
+        if "@@ERR" in t:
+            raise RemoteError(f"{p}: not a folder")
+        bad = [l[6:] for l in t.splitlines() if l.startswith("@@BAD ")]
+        if bad or "@@OK" not in t:
+            raise RemoteError("could not create: " + ", ".join(bad[:5]) if bad else (err.strip()[-300:] or "could not create the folders"))
+        if not names:
+            return {"made": len(mk)}
     script = (f'D={_rpath(p)}; if [ -d "$D" ] || $S test -d "$D" 2>/dev/null; then :; else echo "@@ERR not a folder"; exit 0; fi; '
               'cd / ; echo "@@PATH $(readlink -f "$D" 2>/dev/null || $S readlink -f "$D")"; '
               'if [ -w "$D" ] && [ -x "$D" ]; then echo @@W; elif [ -n "$S" ]; then echo @@WSUDO; else echo @@WNO; fi; '
@@ -2567,6 +2592,44 @@ def r_upcheck(d):
     res["ticket"] = secrets.token_urlsafe(18)
     UPLOADS[res["ticket"]] = {"server": s, "dir": res["path"], "exp": now + 3600}
     return res
+
+
+def r_chmod(d):
+    """Permissions / owner of a file or folder (optionally recursive). Uses sudo only when the plain command is refused."""
+    s, p = d["server"], _clean_path(d.get("path"))
+    mode, owner, group = str(d.get("mode") or ""), str(d.get("owner") or "").strip(), str(d.get("group") or "").strip()
+    rec, web = bool(d.get("recursive")), bool(d.get("web"))
+    if mode and not re.fullmatch(r"[0-7]{3,4}", mode):
+        raise RemoteError("mode: 3 or 4 octal digits, e.g. 644 or 0755")
+    for v in (owner, group):
+        if v and not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.@ -]{0,63}\$?", v):      # also AD / domain names (user@domain, "domain users")
+            raise RemoteError(f"bad user / group name: {v[:40]}")
+    if not (mode or owner or group or web):
+        raise RemoteError("nothing to change")
+    R = "-R " if rec else ""
+    desc = " ".join(x for x in [f"chmod {R}{mode}" if mode else "", f"chown {R}{owner}:{group}" if owner or group else "",
+                               "folders 755 / files 644" if web else ""] if x) + f" {p}"
+    danger_check(d, f"chmod {R}{mode or 755} {p}" if (mode or web) else f"chown {R}{owner} {p}")
+    if rec and p.rstrip("/") in ("", "/bin", "/boot", "/etc", "/lib", "/lib64", "/proc", "/sbin", "/sys", "/usr", "/var", "/dev", "/run"):
+        raise RemoteError(f"refusing a recursive change on {p}")
+    guard(d, s, desc)
+    P = _rpath(p)
+    cmds = []
+    if web:
+        cmds.append(f'@ find {P} -type d -exec chmod 755 {{}} + && @ find {P} -type f -exec chmod 644 {{}} +')
+    if mode:
+        cmds.append(f"@ chmod {R}{mode} -- {P}")
+    if owner or group:
+        cmds.append(f"@ chown {R}{q(owner + (':' + group if group else ''))} -- {P}")
+    plain, sudo = (" && ".join(cmds).replace("@ ", x) for x in ("", "$S "))
+    script = (f'if E=$( {{ {plain}; }} 2>&1 ); then echo @@OK; elif [ -n "$S" ]; then {{ {sudo}; }} && echo @@OK; '
+              'else printf "%s\\n" "$E" >&2; fi')
+    rc, out, err = srun(s, script, timeout=300, lazy=True)
+    if b"@@OK" not in out:
+        if _sudo_locked(s) and ("not permitted" in err or "Permission denied" in err or not err.strip()):
+            raise NeedSudo(s)
+        raise RemoteError((err.strip()[-400:] or "change failed"))
+    return {"done": desc}
 
 
 def upload(handler, tk, name, overwrite, length):
@@ -2640,7 +2703,7 @@ def upload(handler, tk, name, overwrite, length):
     return {"path": D.rstrip("/") + "/" + name, "size": length, "sudo": sudo}
 
 
-ROUTES.update({"/api/lock": r_lock, "/api/tunnel": r_tunnel, "/api/settings": r_settings, "/api/tag": r_tag, "/api/keep": r_keep, "/api/protect": r_protect, "/api/upcheck": r_upcheck})
+ROUTES.update({"/api/chmod": r_chmod, "/api/lock": r_lock, "/api/tunnel": r_tunnel, "/api/settings": r_settings, "/api/tag": r_tag, "/api/keep": r_keep, "/api/protect": r_protect, "/api/upcheck": r_upcheck})
 
 
 # ---- copy a file or folder from one server to another, streamed through this computer (tar | tar) ----
@@ -3787,6 +3850,20 @@ kbd{font:500 10.5px var(--mono);padding:2px 6px;border-radius:5px;border:1px sol
 .tlabel.dot{width:9px;height:9px;padding:0;border-radius:50%;background:var(--tg);vertical-align:1px}
 .wt .tgd{width:7px;height:7px;border-radius:50%;background:var(--tg);flex:none}
 .sset .seg{flex-wrap:wrap}
+#mbox.fbdrop{outline:2px dashed var(--a1);outline-offset:-6px}
+#mbox.fbdrop .fbdroptxt{display:block}
+.fbdroptxt{display:none;position:sticky;bottom:8px;margin:8px auto 0;width:max-content;max-width:90%;padding:8px 14px;border-radius:10px;background:var(--a1);color:#fff;font-weight:600;font-size:12.5px;pointer-events:none;z-index:5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fbrow.fbdropin{outline:2px solid var(--a1);outline-offset:-2px;background:rgba(var(--a1rgb),.14)!important}
+.ptab{border-collapse:collapse;width:100%}.ptab th{font-size:11.5px;color:var(--mut);font-weight:500;padding:4px 8px;text-align:center}.ptab th:first-child{text-align:left}
+.ptab td{padding:6px 8px;border-top:1px solid var(--line);text-align:center}.ptab td:first-child{text-align:left}.ptab input{width:16px;height:16px;cursor:pointer}
+.fbmode{font-weight:500;color:var(--mut)}
+.kgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}@media(max-width:1100px){.kgrid{grid-template-columns:1fr 1fr}}@media(max-width:760px){.kgrid{grid-template-columns:1fr}}
+.ksec{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:rgba(var(--wx),.02)}.ksh{font-weight:600;margin-bottom:6px}
+.krow{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:5px 0;border-top:1px solid var(--line);font-size:12.5px}.krow:first-of-type{border-top:0}
+.kk{white-space:nowrap;color:var(--mut)}kbd{font-family:var(--mono);font-size:11.5px;padding:1px 6px;border-radius:5px;border:1px solid var(--line2);border-bottom-width:2px;background:var(--glass2);color:var(--fg)}
+.kbtn2{font-family:var(--mono);min-width:34px;padding:3px 9px;border-radius:6px;border:1px solid var(--line2);border-bottom-width:2px;background:var(--glass2);color:var(--fg);cursor:pointer}.kbtn2:hover{border-color:var(--a1)}.kbtn2.wait{border-color:var(--a1);color:var(--at)}
+.wnlist{max-height:60vh;overflow:auto}.wnv{padding:10px 0;border-top:1px solid var(--line)}.wnv:first-child{border-top:0}.wnh{font-size:14px;display:flex;gap:8px;align-items:center}
+.wnv ul{margin:6px 0 0;padding-left:20px}.wnv li{margin:3px 0;line-height:1.5}
 .thgal{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px;margin-bottom:6px}
 .thc{border:1.5px solid var(--line2);background:none;border-radius:11px;padding:6px;cursor:pointer;color:var(--fg);display:flex;flex-direction:column;gap:5px;text-align:left;transition:.12s}
 .thc:hover{border-color:rgba(var(--a1rgb),.6)}.thc.on{border-color:var(--a1);box-shadow:0 0 0 2px rgba(var(--a1rgb),.3)}
@@ -3983,7 +4060,7 @@ mark{background:rgba(255,214,10,.35);color:inherit;border-radius:2px}
 .palnote{padding:8px 14px;color:var(--mut);font-size:12px;display:flex;gap:8px;align-items:center}
 @media (max-width:800px){.rwrap{grid-template-columns:1fr}.rleft{border-right:0;max-height:200px}.dkgrid{grid-template-columns:1fr}}
 .fblist{margin-top:10px;border:1px solid var(--line);border-radius:12px;max-height:58vh;overflow-y:auto;overflow-x:hidden}.fbown{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.fbrow{display:grid;grid-template-columns:22px minmax(140px,1fr) 64px 70px 100px 340px;gap:12px;align-items:center;padding:7px 12px;border-bottom:1px solid var(--line);cursor:pointer;font-size:13px}
+.fbrow{display:grid;grid-template-columns:22px minmax(140px,1fr) 64px 70px 130px 376px;gap:12px;align-items:center;padding:7px 12px;border-bottom:1px solid var(--line);cursor:pointer;font-size:13px}
 .fbrow:hover{background:rgba(var(--a1rgb),.07)}.fbrow:last-child{border-bottom:0}
 .fbrow.dir .fbic{color:var(--at)}.fbrow.file .fbic{color:var(--mut)}.fbrow .fbic{display:inline-flex}
 .fbname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:12.5px}.fbrow.dir .fbname{font-weight:600;color:var(--fg)}
@@ -4252,7 +4329,7 @@ function toast(msg,type='info',ms=3800){
   t.querySelector('svg').style.color=type==='ok'?'var(--ok)':type==='bad'?'var(--bad)':'var(--at)';
   $('#toasts').appendChild(t);setTimeout(()=>{t.classList.add('out');setTimeout(()=>t.remove(),260)},ms);
 }
-function modal(h,wide){$('#mbox').className='box'+(wide===true?' wide':wide?' '+wide:'');$('#mbox').innerHTML=h;$('#modal').classList.remove('hidden')}
+function modal(h,wide){const mb=$('#mbox');mb.ondragenter=mb.ondragover=mb.ondragleave=mb.ondrop=null;$('#mbox').className='box'+(wide===true?' wide':wide?' '+wide:'');$('#mbox').innerHTML=h;$('#modal').classList.remove('hidden')}
 function closeModal(){$('#modal').classList.add('hidden');if(S.homeDirty&&S.view==='home'){S.homeDirty=false;renderHome(true)}}
 function confirmBox(msg,ok='Confirm',danger){return new Promise(res=>{
   modal(`<h3>${ic(danger?'alert':'info',20)} Are you sure?</h3><p>${msg}</p><div class="row end"><button class="btn ghost" id="mno">Cancel</button><button class="btn ${danger?'danger':'primary'}" id="myes">${esc(ok)}</button></div>`);
@@ -4571,6 +4648,76 @@ async function openTunnel(server){await tunRefresh();
       await start(t.server,t.rport,t.rhost,t.lport,re)}}}
 const PORTN={22:'ssh',80:'http',443:'https',3000:'web',3306:'mysql',5432:'postgres',6379:'redis',8080:'web',8000:'web',9000:'web',27017:'mongo',5672:'rabbitmq',15672:'rabbitmq ui',9200:'elastic',5601:'kibana',9090:'prometheus',3100:'loki',8443:'https',11211:'memcached',2375:'docker',2376:'docker',9443:'portainer',1433:'mssql',1521:'oracle',53:'dns',25:'smtp'};
 if(!EMBED)tunRefresh();
+
+// ---------- keyboard shortcuts ----------
+const KDEF={filter:'/',refresh:'r',add:'n',settings:'s',lock:'l',help:'?'};
+const KACT={filter:['Filter servers / containers on this page',()=>{const el=S.view==='home'?$('#hq'):$('#q');if(el){el.focus();el.select&&el.select()}}],
+  refresh:['Refresh (check the servers again)',()=>{const b=S.view==='home'?$('#hrefresh'):$('#rescan');b&&b.click()}],
+  add:['Add a server',()=>{if(S.view==='home')addServer(S.hgroup||'')}],
+  settings:['Open Settings',()=>openSettings()],
+  lock:['Lock dctl (when app lock is on)',()=>{if(LOCKCFG.enabled)lockNow();else toast('App lock is off — turn it on in Settings','info')}],
+  help:['Show this list',()=>openKeys()]};
+function keymap(){try{return {...KDEF,...JSON.parse(localStorage.getItem('dctl.keys')||'{}')}}catch(_){return {...KDEF}}}
+let gPend=0;
+function appKey(key){   // true = handled
+  if(gPend&&Date.now()-gPend<1200){gPend=0;const k=key.toLowerCase(),tab=pg=>{const t=document.querySelector(`#ptabs [data-pg="${pg}"]`);t&&t.click()};
+    if(k==='h'){tab(S.page);return true}if(k==='d'){tab('docker');return true}if(k==='p'){tab('pm2');return true}return false}
+  if(key==='g'){gPend=Date.now();return true}
+  for(const [act,k] of Object.entries(keymap()))if(key===k&&KACT[act]){KACT[act][1]();return true}
+  return false}
+function keyFree(e){const a=document.activeElement;
+  if(e.ctrlKey||e.metaKey||e.altKey||LOCKUI)return false;
+  if(a&&(a.closest?.('#termp')||/INPUT|TEXTAREA|SELECT/.test(a.tagName)||a.isContentEditable||a.closest?.('.CodeMirror')||a.closest?.('.xterm')))return false;
+  return $('#modal').classList.contains('hidden')&&$('#modal2').classList.contains('hidden')&&(!$('#pal')||$('#pal').classList.contains('hidden'))}
+document.addEventListener('keydown',e=>{if(!keyFree(e))return;
+  if(EMBED){if(e.key.length===1){try{if(parent.__dctlKey&&parent.__dctlKey(e.key))e.preventDefault()}catch(_){}}return}
+  if(e.key.length===1&&appKey(e.key))e.preventDefault()});
+if(!EMBED)window.__dctlKey=k=>{if(!$('#modal').classList.contains('hidden')||!$('#modal2').classList.contains('hidden')||LOCKUI)return false;return appKey(k)};
+function openKeys(){const km=keymap(),K=k=>`<kbd>${esc(k)}</kbd>`;
+  const sec=(t,rows)=>`<div class="ksec"><div class="ksh">${t}</div>${rows.map(([k,d])=>`<div class="krow"><span>${d}</span><span class="kk">${k}</span></div>`).join('')}</div>`;
+  modal(`<h3><span class="bigic" style="width:36px;height:36px;border-radius:11px"><b style="font-size:17px">?</b></span> Keyboard shortcuts</h3>
+   <div class="kgrid">
+    <div class="ksec"><div class="ksh">dctl <span class="dim small" style="font-weight:400">· click a key to change it</span></div>
+      ${Object.entries(KACT).map(([a,[d]])=>`<div class="krow"><span>${d}</span><button class="kbtn2" data-kch="${a}" title="Change this key">${esc(km[a])}</button></div>`).join('')}
+      <div class="row end" style="margin-top:6px"><button class="btn ghost sm" id="kreset">Reset to defaults</button></div></div>
+    ${sec('Go to',[[`${K('g')} ${K('h')}`,'Home page'],[`${K('g')} ${K('d')}`,'Docker servers'],[`${K('g')} ${K('p')}`,'PM2 servers'],[`${K('Ctrl')} ${K('K')}`,'Search servers, containers, PM2, ports'],[K('Esc'),'Close the window / search']])}
+    ${sec('Home page',[[`${K('Ctrl')} + click`,'Open a server in a new tab without switching'],['middle-click','Same as Ctrl + click'],['drag a tile','Move a server into a group / reorder groups'],[K('Esc'),'End “Select” mode']])}
+    ${sec('Terminal',[[`${K('Ctrl')} ${K('Shift')} ${K('C')}`,'Copy'],[`${K('Ctrl')} ${K('Shift')} ${K('V')}`,'Paste'],[`${K('Ctrl')} ${K('C')}`,'Copy when text is selected, otherwise stop the command'],[`${K('→')} / ${K('End')}`,'Accept the grey suggestion'],[`${K('Ctrl')} ${K('→')}`,'Accept one word of it']])}
+    ${sec('Editors & SQL',[[`${K('Ctrl')} ${K('S')}`,'Review the changes and save'],[K('Tab'),'Indent (compose editor)'],[`${K('Ctrl')} ${K('Enter')}`,'Run the SQL query']])}
+   </div>
+   <div class="row end" style="margin-top:12px"><button class="btn primary" id="mno">Close</button></div>`,'xl');
+  $('#mno').onclick=closeModal;
+  $('#kreset').onclick=()=>{try{localStorage.removeItem('dctl.keys')}catch(_){}openKeys();toast('Shortcuts reset','ok')};
+  $$('[data-kch]').forEach(b=>b.onclick=()=>{const act=b.dataset.kch;b.textContent='press a key…';b.classList.add('wait');
+    const h=ev=>{ev.preventDefault();ev.stopPropagation();removeEventListener('keydown',h,true);
+      if(ev.key==='Escape'||ev.key.length!==1||ev.key===' '||ev.key==='g'){if(ev.key==='g')toast('g is used for “go to” shortcuts','info');openKeys();return}
+      const cur=keymap(),clash=Object.keys(cur).find(x=>x!==act&&cur[x]===ev.key);if(clash)cur[clash]=cur[act];cur[act]=ev.key;
+      const diff={};for(const k in cur)if(cur[k]!==KDEF[k])diff[k]=cur[k];try{localStorage.setItem('dctl.keys',JSON.stringify(diff))}catch(_){}
+      openKeys();toast(`${esc(KACT[act][0])}: <kbd>${esc(ev.key)}</kbd>${clash?` (swapped with “${esc(KACT[clash][0])}”)`:''}`,'ok')};
+    addEventListener('keydown',h,true)})}
+
+// ---------- what's new ----------
+const WHATSNEW=[
+  {v:'0.4.26',items:['<b>Theme gallery</b>: Nord, Dracula, Tokyo Night, Catppuccin, Gruvbox, Solarized Dark / Light (Settings → Appearance)',
+    '<b>Home widgets</b>: servers online, servers that need attention, containers, the busiest servers',
+    '<b>Files</b>: drop files or whole folders anywhere on the Files window (or onto a folder); new <b>Folder</b> upload button',
+    '<b>Files</b>: permissions & owner editor (🔒 on each row) with presets, recursive and “web server” mode',
+    '<b>Keyboard shortcuts</b>: press <kbd>?</kbd> to see them; change the single-key ones','This <b>What\'s new</b> window (also in Settings → About)']},
+  {v:'0.4.25',items:['New background animations: <b>Aurora, Fireflies, Flow, Galaxy</b>']},
+  {v:'0.4.24',items:['<b>SQL query runner</b> in Databases (read-only unless you allow changes)','<b>Restore</b> a backup into its database, or a whole dump','<b>Dangerous command guard</b> in Run command, terminal and SQL']},
+  {v:'0.4.23',items:['Group <b>colour & emoji</b>','<b>Drag & drop</b> servers into groups, reorder groups','<b>Select</b> several servers and change them together','<b>Port forward</b> (tunnels) from the server menu','<b>App lock</b> with a PIN']},
+  {v:'0.4.22',items:['Choose the <b>background animation</b> style in Settings']},
+  {v:'0.4.21',items:['<b>Subgroups</b> inside groups']},
+];
+function openWhatsNew(list,manual){if(!list.length)return;
+  modal(`<h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('bolt',18)}</span> What's new in dctl</h3>
+   <div class="wnlist">${list.map((r,i)=>`<div class="wnv"><div class="wnh"><b>v${esc(r.v)}</b>${i===0&&!manual?' <span class="tag">new</span>':''}</div><ul>${r.items.map(x=>`<li>${x}</li>`).join('')}</ul></div>`).join('')}</div>
+   <div class="row end" style="margin-top:12px"><button class="btn primary" id="mno">Got it</button></div>`,'wide');
+  $('#mno').onclick=closeModal;try{localStorage.setItem('dctl.seen',WHATSNEW[0].v)}catch(_){}}
+if(!EMBED)setTimeout(function wn(){let seen;try{seen=localStorage.getItem('dctl.seen')}catch(_){return}
+  if(seen===WHATSNEW[0].v)return;
+  if(LOCKUI||!$('#modal').classList.contains('hidden')){setTimeout(wn,3000);return}
+  const i=WHATSNEW.findIndex(r=>r.v===seen);openWhatsNew(WHATSNEW.slice(0,i<0?1:Math.min(i,4)))},2500);
 const WT={tabs:[],cur:null,n:0};
 function wtSave(){try{localStorage.setItem('dctl.tabs',JSON.stringify({tabs:WT.tabs.map(t=>({server:t.server,page:t.page})),cur:WT.tabs.findIndex(t=>t.id===WT.cur)}))}catch(_){}}
 function wtOpen(server,page,activate=true,go){if(EMBED)return parent.wtOpen(server,page||S.page,activate,go);page=page||S.page;
@@ -6050,7 +6197,7 @@ function openFiles(server,path,o={}){FB.server=server;FB.q='';FB.c=o.container||
    <div class="row" style="gap:8px;margin-top:6px"><button class="btn sm" id="fbup" title="Parent folder">${ic('up',13)}</button><button class="btn sm" id="fbhome" title="Home folder">~</button>
      <input id="fbpath" class="mono" style="flex:1;font-size:12.5px" spellcheck="false" placeholder="/var/www/html  or a file path"><button class="btn primary sm" id="fbgo">Go</button></div>
    <div class="row" style="gap:8px;margin-top:8px"><div class="search" style="flex:1;min-width:0"><span>${ic('search',14)}</span><input id="fbq" placeholder="Filter in this folder…"></div><span id="fbinfo" class="dim small"></span>
-     ${FB.c?'':`<button class="btn sm" id="fbupl" title="Upload files from this computer into this folder (or drag files onto the list)">${ic('upload',13)} Upload</button><input type="file" id="fbfile" multiple class="hidden">`}</div>
+     ${FB.c?'':`<button class="btn sm" id="fbupl" title="Upload files from this computer into this folder (or drop files / folders anywhere on this window)">${ic('upload',13)} Upload</button><button class="btn sm" id="fbupd" title="Upload a whole folder with its sub-folders">${ic('folder',13)} Folder</button><input type="file" id="fbfile" multiple class="hidden"><input type="file" id="fbdir" webkitdirectory multiple class="hidden">`}</div>
    <div id="fbprog" class="hidden" style="margin-top:10px"></div>
    <div id="fblist" class="fblist"></div>
    <div class="row end" style="margin-top:10px"><button class="btn ghost" id="mno">Close</button></div>`,'xl');
@@ -6060,12 +6207,8 @@ function openFiles(server,path,o={}){FB.server=server;FB.q='';FB.c=o.container||
   $('#fbhome').onclick=()=>fbLoad(FB.c?'/':'~');$('#fbup').onclick=()=>{const p=(FB.data&&FB.data.path)||FB.path;fbLoad(p.replace(/\/[^\/]+\/?$/,'')||'/')};
   $('#fbq').oninput=e=>{FB.q=e.target.value.toLowerCase();fbRender()};
   if(!FB.c){$('#fbupl').onclick=()=>$('#fbfile').click();$('#fbfile').onchange=e=>{const f=[...e.target.files];e.target.value='';fbUpload(f)};
-    const L=$('#fblist'),on=e=>{if(e.dataTransfer&&[...e.dataTransfer.types].includes('Files')){e.preventDefault();L.classList.add('fbdrop')}};
-    L.ondragenter=on;L.ondragover=on;L.ondragleave=e=>{if(!L.contains(e.relatedTarget))L.classList.remove('fbdrop')};
-    L.ondrop=e=>{e.preventDefault();L.classList.remove('fbdrop');const f=[...(e.dataTransfer.files||[])];
-      const dirs=[...(e.dataTransfer.items||[])].filter(i=>i.webkitGetAsEntry&&i.webkitGetAsEntry()?.isDirectory).length;
-      if(dirs)toast('Folders can\'t be uploaded — only files (zip the folder first)','info');
-      fbUpload(f.filter((x,i)=>!(e.dataTransfer.items[i]?.webkitGetAsEntry?.()?.isDirectory)))}}
+    $('#fbupd').onclick=()=>$('#fbdir').click();$('#fbdir').onchange=e=>{const f=[...e.target.files];e.target.value='';fbUpload(f)};
+    fbDropWire()}
   $('#fblist').onclick=e=>{const a=e.target.closest('[data-fa]');const r=e.target.closest('[data-fn]');if(!r)return;
     const it=FB.data.items[+r.dataset.fn],full=FB.data.kind==='file'?FB.data.path:FB.data.path.replace(/\/$/,'')+'/'+it.name;
     if(a){e.stopPropagation();return fbAct(a.dataset.fa,full,it)}
@@ -6092,40 +6235,120 @@ function fbRender(){const d=FB.data;if(!d)return;
   $('#fblist').innerHTML=rows.map(([it,i])=>`<div class="fbrow ${it.type}" data-fn="${i}">
      <span class="fbic">${ic(it.type==='dir'?'folder':it.type==='link'?'chev':'file',15)}</span>
      <span class="fbname" title="${esc(it.name)}">${esc(it.name)}</span>
-     <span class="dim small mono">${it.type==='dir'?'':fmtB(it.size)}</span><span class="dim small">${when(it.mtime)}</span><span class="dim small mono fbown" title="${esc(it.owner)}">${esc(it.owner)}</span>
-     <span class="fbacts">${it.type==='file'?`${!FB.c&&it.size<=5*1048576?`<button class="btn sm" data-fa="edit" title="Edit this file">${ic('edit',13)} Edit</button>`:''}${it.size<=50e6?`<button class="btn sm" data-fa="copy" title="Copy file content to clipboard">${ic('copy',13)} Copy</button>`:''}<button class="btn sm" data-fa="view" title="Open in a new browser tab">${ic('file',13)}</button><button class="btn sm primary" data-fa="dl">${ic('download',13)} Download</button><button class="btn sm" data-fa="xfer" title="Copy this file to a server folder${FB.c?' (out of the container)':''}">${ic('send',13)}</button>`:it.type==='dir'?`${FB.c?`<button class="btn sm" data-fa="tar" title="Download this whole folder as a .tar file">${ic('download',13)} .tar</button>`:''}<button class="btn sm" data-fa="xfer" title="Copy this folder to a server folder${FB.c?' (out of the container)':''}">${ic('send',13)} Copy to server</button>`:''}</span></div>`).join('')
+     <span class="dim small mono">${it.type==='dir'?'':fmtB(it.size)}</span><span class="dim small">${when(it.mtime)}</span><span class="dim small mono fbown" title="${esc((it.mode?modeStr(it.mode,it.type)+'  ':'')+it.owner+(it.group?':'+it.group:''))}">${it.mode?`<b class="fbmode">${esc(it.mode)}</b> `:''}${esc(it.owner)}</span>
+     <span class="fbacts">${!FB.c&&it.type!=='link'?`<button class="btn sm ghost" data-fa="perm" title="Permissions and owner (chmod / chown)">${ic('lock',13)}</button>`:''}${it.type==='file'?`${!FB.c&&it.size<=5*1048576?`<button class="btn sm" data-fa="edit" title="Edit this file">${ic('edit',13)} Edit</button>`:''}${it.size<=50e6?`<button class="btn sm" data-fa="copy" title="Copy file content to clipboard">${ic('copy',13)} Copy</button>`:''}<button class="btn sm" data-fa="view" title="Open in a new browser tab">${ic('file',13)}</button><button class="btn sm primary" data-fa="dl">${ic('download',13)} Download</button><button class="btn sm" data-fa="xfer" title="Copy this file to a server folder${FB.c?' (out of the container)':''}">${ic('send',13)}</button>`:it.type==='dir'?`${FB.c?`<button class="btn sm" data-fa="tar" title="Download this whole folder as a .tar file">${ic('download',13)} .tar</button>`:''}<button class="btn sm" data-fa="xfer" title="Copy this folder to a server folder${FB.c?' (out of the container)':''}">${ic('send',13)} Copy to server</button>`:''}</span></div>`).join('')
    ||'<div class="dim" style="padding:20px;text-align:center">Empty folder</div>'}
+
+// ---------- drop files / folders anywhere on the Files window ----------
+function fbDropWire(){const box=$('#mbox');let cnt=0,rowEl=null;
+  const isF=e=>e.dataTransfer&&[...e.dataTransfer.types].includes('Files');
+  const row=e=>{const r=e.target.closest&&e.target.closest('.fbrow.dir');return r&&r.dataset.fn!=null?r:null};
+  const setRow=r=>{if(rowEl&&rowEl!==r)rowEl.classList.remove('fbdropin');rowEl=r;if(r)r.classList.add('fbdropin')};
+  const end=()=>{cnt=0;box.classList.remove('fbdrop');setRow(null)};
+  box.ondragenter=e=>{if(!isF(e)||!$('#fblist'))return;e.preventDefault();cnt++;box.classList.add('fbdrop')};
+  box.ondragover=e=>{if(!isF(e)||!$('#fblist'))return;e.preventDefault();e.dataTransfer.dropEffect='copy';setRow(row(e));
+    const t=$('#fbdroptxt');if(t){const r=rowEl&&FB.data.items[+rowEl.dataset.fn];t.textContent='Drop to upload into '+(r?FB.data.path.replace(/\/$/,'')+'/'+r.name:FB.data.path)}};
+  box.ondragleave=e=>{if(!isF(e))return;if(--cnt<=0)end()};
+  box.ondrop=async e=>{if(!isF(e)||!$('#fblist'))return;e.preventDefault();const r=rowEl&&FB.data.items[+rowEl.dataset.fn],base=FB.data&&FB.data.path;end();
+    const items=await dropEntries(e.dataTransfer);if(!items.length)return;
+    fbUpload(items,r?base.replace(/\/$/,'')+'/'+r.name:null)};
+  box.onclick=null;
+  if(!$('#fbdroptxt')){const t=document.createElement('div');t.id='fbdroptxt';t.className='fbdroptxt';box.appendChild(t)}}
+async function dropEntries(dt){   // files and whole folders (with sub-folders) from a drop: [{file, rel}]
+  const out=[],ents=[...(dt.items||[])].map(i=>i.webkitGetAsEntry&&i.webkitGetAsEntry()).filter(Boolean);
+  if(!ents.length)return [...(dt.files||[])].map(f=>({file:f,rel:f.name}));
+  const fileOf=en=>new Promise((res,rej)=>en.file(res,rej));
+  const readAll=dir=>new Promise(res=>{const r=dir.createReader(),acc=[];const next=()=>r.readEntries(b=>{if(!b.length)return res(acc);acc.push(...b);next()},()=>res(acc));next()});
+  const walk=async(en,pre)=>{if(out.length>20000)return;
+    if(en.isFile){try{out.push({file:await fileOf(en),rel:pre+en.name})}catch(_){}}
+    else if(en.isDirectory){const kids=await readAll(en);if(!kids.length)out.push({dir:true,rel:pre+en.name});for(const k of kids)await walk(k,pre+en.name+'/')}};
+  for(const en of ents)await walk(en,'');
+  return out}
 // ---------- upload files into the open folder ----------
-function upOne(ticket,f,overwrite,onp){return new Promise((res,rej)=>{const x=new XMLHttpRequest();
-  x.open('POST',`/upload?ticket=${encodeURIComponent(ticket)}&name=${encodeURIComponent(f.name)}&overwrite=${overwrite?1:0}`);
+function upOne(ticket,f,overwrite,onp,name){return new Promise((res,rej)=>{const x=new XMLHttpRequest();
+  x.open('POST',`/upload?ticket=${encodeURIComponent(ticket)}&name=${encodeURIComponent(name||f.name)}&overwrite=${overwrite?1:0}`);
   x.setRequestHeader('X-Dctl',TOKEN);x.setRequestHeader('Content-Type','application/octet-stream');
   x.upload.onprogress=e=>{if(e.lengthComputable)onp(e.loaded/e.total)};
   x.onload=()=>{try{const j=JSON.parse(x.responseText);j.ok?res(j):rej(new Error(j.need_sudo?'sudo password needed':j.error))}catch(_){rej(new Error('HTTP '+x.status))}};
   x.onerror=()=>rej(new Error('connection to dctl lost'));x.send(f)})}
-async function fbUpload(files){
-  if(!files.length)return;if(!FB.data||FB.data.kind!=='dir'){toast('Open a folder first','info');return}
+async function fbUpload(items,dirArg){
+  items=(items||[]).map(x=>x instanceof File?{file:x,rel:x.webkitRelativePath||x.name}:x).filter(x=>x&&x.rel);
+  if(!items.length)return;const dir=dirArg||(FB.data&&FB.data.kind==='dir'&&FB.data.path);if(!dir){toast('Open a folder first','info');return}
   if(FB.up){toast('An upload is already running','info');return}
-  const dir=FB.data.path,server=FB.server;let chk;
-  try{chk=await api('/api/upcheck',{server,dir,names:files.map(f=>f.name)})}catch(e){toast(esc(e.message),'bad');return}
-  if(chk.dirs.length){toast(`Skipped ${chk.dirs.map(esc).join(', ')} — a folder with that name exists`,'bad',6000);files=files.filter(f=>!chk.dirs.includes(f.name))}
-  let over=false;
-  if(chk.exists.length){const n=chk.exists.length;
-    const a=await choose2(`${ic('alert',20)} ${n} file${n>1?'s':''} already exist${n>1?'':'s'}`,
-      `<p>In <code>${esc(chk.path)}</code>:</p><pre class="term" style="max-height:30vh;overflow:auto">${chk.exists.map(esc).join('\n')}</pre><p class="small mut">Replacing keeps the file's owner and permissions.</p>`,
-      [...(files.length>n?[['skip','Skip these']]:[]),['over','Replace','danger']]);
-    if(!a)return;if(a==='skip')files=files.filter(f=>!chk.exists.includes(f.name));else over=true}
-  if(!files.length)return;
+  const server=FB.server,prot=(S.fleet.find(x=>x.name===server)||{}).protected,cs=()=>prot?{confirm_server:server}:{};
+  const groups=new Map(),dirs=new Set();
+  for(const it of items){const i=it.rel.lastIndexOf('/'),sub=i<0?'':it.rel.slice(0,i);
+    const parts=it.rel.split('/');for(let k=1;k<(it.dir?parts.length+1:parts.length);k++)dirs.add(parts.slice(0,k).join('/'));
+    if(!it.dir){if(!groups.has(sub))groups.set(sub,[]);groups.get(sub).push({file:it.file,name:it.rel.slice(i+1)})}}
+  const topFiles=(groups.get('')||[]).map(f=>f.name),tops=[...new Set([...dirs].map(d=>d.split('/')[0]))];
+  let chk;try{chk=await api('/api/upcheck',{server,dir,names:[...topFiles,...tops].slice(0,500)})}catch(e){if(!e.message.startsWith('Cancelled'))toast(esc(e.message),'bad');return}
+  const base=chk.path,blockedDirs=chk.exists.filter(n=>tops.includes(n)),blockedFiles=chk.dirs.filter(n=>topFiles.includes(n));
+  if(blockedDirs.length||blockedFiles.length)toast(`Skipped ${[...blockedDirs,...blockedFiles].map(esc).join(', ')} — a ${blockedDirs.length?'file':'folder'} with that name is already there`,'bad',7000);
+  const skipTop=n=>blockedDirs.includes(n.split('/')[0]);
+  const exFiles=chk.exists.filter(n=>topFiles.includes(n)),merge=chk.dirs.filter(n=>tops.includes(n)&&!blockedDirs.includes(n));
+  let policy='over';
+  if(exFiles.length||merge.length){
+    const a=await choose2(`${ic('alert',20)} Some of this is already there`,
+      `<p>In <code>${esc(base)}</code>:</p><pre class="term" style="max-height:30vh;overflow:auto">${[...merge.map(n=>n+'/   (folder: files inside are merged)'),...exFiles].map(esc).join('\n')}</pre><p class="small mut">Replacing keeps each file's owner and permissions.</p>`,
+      [['skip','Keep existing files'],['over','Replace','danger']]);
+    if(!a)return;policy=a}
+  const mk=[...dirs].filter(d=>!skipTop(d));
+  try{if(mk.length)await api('/api/upcheck',{server,dir:base,mkdirs:mk,...cs()})}catch(e){toast(esc(e.message),'bad');return}
+  const todo=[];for(const [sub,fs] of groups){if(sub&&skipTop(sub))continue;for(const f of fs){if(!sub&&blockedFiles.includes(f.name))continue;todo.push({...f,sub})}}
+  if(!todo.length){toast(mk.length?`Created ${mk.length} folder${mk.length==1?'':'s'}`:'Nothing to upload','info');fbLoad(FB.data.path);return}
   FB.up=true;const P=$('#fbprog');P.classList.remove('hidden');
-  P.innerHTML=`<div class="note"><div class="row" style="margin-bottom:6px"><b>${ic('upload',14)} Uploading to <code>${esc(chk.path)}</code>${chk.sudo?` <span class="dim small">${ic('lock',11)} with sudo</span>`:''}</b></div>${files.map((f,i)=>`<div class="upl" id="up${i}"><b title="${esc(f.name)}">${esc(f.name)}</b><div class="mbar"><i style="width:0%"></i></div><span class="dim small mono">${fmtB(f.size)}</span></div>`).join('')}</div>`;
-  let ok=0,bad=[];
-  for(const [i,f] of files.entries()){const row=$('#up'+i),bar=row&&row.querySelector('i'),st=row&&row.querySelector('span');
-    try{await upOne(chk.ticket,f,over,p=>{if(bar)bar.style.width=(p*100).toFixed(1)+'%';if(st&&p>=1)st.innerHTML='<span class="spin"></span> checking'});
-      ok++;if(bar){bar.style.width='100%';bar.style.background='var(--ok)'}if(st)st.innerHTML=`<span style="color:var(--ok)">${ic('check',12)} done</span>`}
-    catch(e){bad.push(f.name+': '+e.message);if(bar)bar.style.background='var(--bad)';if(st)st.innerHTML=`<span style="color:var(--bad)" title="${esc(e.message)}">failed</span>`}}
-  FB.up=false;
-  if(bad.length)toast(`${ok} uploaded, ${bad.length} failed:<br>${bad.map(esc).join('<br>')}`,'bad',9000);else toast(`${ok} file${ok>1?'s':''} uploaded to <b>${esc(chk.path)}</b>`,'ok');
-  if($('#fblist')&&FB.server===server){if(FB.data&&FB.data.path===dir)fbLoad(dir);setTimeout(()=>{if(!FB.up&&$('#fbprog')&&!bad.length)$('#fbprog').classList.add('hidden')},2500)}}
+  const total=todo.reduce((a,t)=>a+t.file.size,0);let doneB=0,ok=0,skip=0;const bad=[];
+  P.innerHTML=`<div class="note"><div class="row" style="margin-bottom:6px;gap:8px"><b>${ic('upload',14)} Uploading to <code>${esc(base)}</code></b><span class="grow"></span><span class="dim small mono" id="upcnt"></span></div>
+    <div class="mbar"><i id="upbar" style="width:0%"></i></div><div class="dim small mono" id="upcur" style="margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div><div id="upbad"></div></div>`;
+  const ui=(cur)=>{const b=$('#upbar');if(b)b.style.width=(total?doneB/total*100:100).toFixed(1)+'%';const c=$('#upcnt');if(c)c.textContent=`${ok+skip+bad.length} / ${todo.length} files · ${fmtB(doneB)} / ${fmtB(total)}`;const u=$('#upcur');if(u&&cur!=null)u.textContent=cur};
+  const tickets={};
+  for(const [sub,fs] of [...new Set(todo.map(t=>t.sub))].map(sb=>[sb,todo.filter(t=>t.sub===sb)])){
+    const d=sub?base.replace(/\/$/,'')+'/'+sub:base;let tk,ex=[],exd=[];
+    try{for(let k=0;k<fs.length;k+=500){const c=await api('/api/upcheck',{server,dir:d,names:fs.slice(k,k+500).map(f=>f.name),...cs()});tk=c.ticket;ex.push(...c.exists);exd.push(...c.dirs)}}
+    catch(e){for(const f of fs){bad.push((sub?sub+'/':'')+f.name+': '+e.message);doneB+=f.file.size}ui();continue}
+    for(const f of fs){const rel=(sub?sub+'/':'')+f.name;
+      if(exd.includes(f.name)){bad.push(rel+': a folder with this name is already there');doneB+=f.file.size;ui();continue}
+      if(ex.includes(f.name)&&policy==='skip'){skip++;doneB+=f.file.size;ui();continue}
+      const b0=doneB;
+      try{await upOne(tk,f.file,ex.includes(f.name),p=>{doneB=b0+f.file.size*p;ui(rel)},f.name);ok++}
+      catch(e){bad.push(rel+': '+e.message)}doneB=b0+f.file.size;ui(rel)}}
+  FB.up=false;const bar=$('#upbar');if(bar)bar.style.background=bad.length?'var(--warn)':'var(--ok)';
+  ui(bad.length?'':`done${skip?` · ${skip} kept as they were`:''}`);
+  if(bad.length){const el=$('#upbad');if(el)el.innerHTML=`<pre class="term" style="max-height:20vh;overflow:auto;margin-top:8px;color:var(--bad)">${bad.slice(0,200).map(esc).join('\n')}</pre>`;toast(`${ok} uploaded, ${bad.length} failed`,'bad',8000)}
+  else toast(`${ok} file${ok==1?'':'s'} uploaded to <b>${esc(base)}</b>${skip?` (${skip} kept)`:''}`,'ok');
+  if($('#fblist')&&FB.server===server){if(FB.data)fbLoad(FB.data.path);setTimeout(()=>{if(!FB.up&&$('#fbprog')&&!bad.length)$('#fbprog').classList.add('hidden')},3000)}}
+function modeStr(m,t){m=String(m).slice(-3);return (t==='dir'?'d':'-')+[...m].map(d=>{d=+d;return (d&4?'r':'-')+(d&2?'w':'-')+(d&1?'x':'-')}).join('')}
+function fbPerm(full,it){const orig=String(it.mode||'644').padStart(3,'0').slice(-3),dir=it.type==='dir';
+  const who=[['Owner',it.owner||'owner'],['Group',it.group||'group'],['Others','everyone else']],bits=[[4,'Read'],[2,'Write'],[1,dir?'Open':'Run']];
+  dlg2(`<h3>${ic('lock',20)} Permissions · <span class="mono" style="font-size:15px">${esc(it.name)}</span></h3>
+   <p class="small dim mono" style="margin:-4px 0 10px;word-break:break-all">${esc(full)}</p>
+   <table class="ptab"><thead><tr><th></th>${bits.map(b=>`<th>${b[1]}</th>`).join('')}</tr></thead><tbody>
+    ${who.map((w,i)=>`<tr><td><b>${w[0]}</b> <span class="dim small mono">${esc(w[1])}</span></td>${bits.map(b=>`<td><input type="checkbox" data-pb="${i}:${b[0]}"></td>`).join('')}</tr>`).join('')}</tbody></table>
+   <div class="row" style="gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap"><label class="small" style="margin:0">Number</label><input id="pr_oct" class="mono" maxlength="4" style="width:70px;flex:none" value="${orig}">
+     <span class="mono dim small" id="pr_str"></span><span class="grow"></span>
+     ${[['644','files'],['755',dir?'folders':'scripts'],['600','private'],['700','private, runnable'],['664','group can write'],['775','group can write']].map(([m,t])=>`<button class="btn ghost sm" data-pm="${m}" title="${t}">${m}</button>`).join('')}</div>
+   <div class="form"><div class="two" style="grid-template-columns:1fr 1fr;margin-top:8px"><div><label>Owner</label><input id="pr_own" class="mono" value="${esc(it.owner||'')}" spellcheck="false"></div><div><label>Group</label><input id="pr_grp" class="mono" value="${esc(it.group||'')}" spellcheck="false"></div></div></div>
+   ${dir?`<label style="display:flex;gap:8px;align-items:center;cursor:pointer;margin-top:8px"><input type="checkbox" id="pr_rec"> Also everything inside this folder (recursive)</label>
+     <label style="display:flex;gap:8px;align-items:center;cursor:pointer;margin-top:6px"><input type="checkbox" id="pr_web"> <span>Web server style: all folders inside <b>755</b>, all files <b>644</b> <span class="dim small">(instead of the number above)</span></span></label>`:''}
+   <p class="small dim" style="margin:10px 0 0">${ic('lock',11)} Uses sudo only if the change is refused without it.</p>
+   <div id="pr_err" class="err" style="margin-top:6px"></div>
+   <div class="row end" style="margin-top:8px"><button class="btn ghost" id="d2no">Cancel</button><button class="btn primary" id="d2yes">${ic('check',14)} Apply</button></div>`);
+  const cbs=$$('#mbox2 [data-pb]'),oct=$('#pr_oct');
+  const fromBoxes=()=>{const v=[0,0,0];cbs.forEach(c=>{if(c.checked){const [i,b]=c.dataset.pb.split(':');v[+i]+= +b}});oct.value=v.join('');$('#pr_str').textContent=modeStr(oct.value,it.type)};
+  const toBoxes=()=>{const m=oct.value.trim();if(!/^[0-7]{3,4}$/.test(m)){$('#pr_str').textContent='?';return}const d=m.slice(-3);cbs.forEach(c=>{const [i,b]=c.dataset.pb.split(':');c.checked=!!(+d[+i]&+b)});$('#pr_str').textContent=modeStr(m,it.type)};
+  cbs.forEach(c=>c.onchange=fromBoxes);oct.oninput=toBoxes;toBoxes();
+  $$('#mbox2 [data-pm]').forEach(b=>b.onclick=()=>{oct.value=b.dataset.pm;toBoxes()});
+  if($('#pr_web'))$('#pr_web').onchange=e=>{oct.disabled=e.target.checked;cbs.forEach(c=>c.disabled=e.target.checked)};
+  $('#d2no').onclick=closeDlg2;
+  $('#d2yes').onclick=async()=>{const m=oct.value.trim(),own=$('#pr_own').value.trim(),grp=$('#pr_grp').value.trim(),rec=!!($('#pr_rec')&&$('#pr_rec').checked),web=!!($('#pr_web')&&$('#pr_web').checked);
+    const body={server:FB.server,path:full,recursive:rec,web};
+    if(!web&&(m!==orig||rec))body.mode=m;if(own!==(it.owner||'')||grp!==(it.group||'')){body.owner=own;body.group=grp}
+    if(!body.mode&&!body.owner&&!web){closeDlg2();return}
+    const b=$('#d2yes');b.disabled=true;$('#pr_err').textContent='';
+    try{const j=await api('/api/chmod',body);closeDlg2();toast(`Done: <code>${esc(j.done)}</code>`,'ok',5000);if(FB.data)fbLoad(FB.data.path)}
+    catch(e){if($('#pr_err')){$('#pr_err').textContent=e.message;b.disabled=false}}}}
 async function fbAct(a,full,it){
+  if(a==='perm')return fbPerm(full,it);
   if(a==='edit')return fbEdit(full,it);
   if(a==='xfer')return xferOpen(FB.server,full,it,FB.c);
   if(a==='dl'||a==='tar'){const x=document.createElement('a');x.href=dlUrl(FB.server,full,false,FB.c,a==='tar'?'dir':'file');x.download=it.name+(a==='tar'?'.tar':'');document.body.appendChild(x);x.click();x.remove();
@@ -6194,7 +6417,8 @@ async function openSettings(){
         <a class="small" id="st_kall" style="cursor:pointer;color:var(--at)">All</a><a class="small" id="st_knone" style="cursor:pointer;color:var(--at)">None</a></div>
       <div class="kplist" id="st_keep">${names.map(n=>`<label><input type="checkbox" data-kp="${esc(n)}" ${keep.has(n)?'checked':''}> <b>${esc(n)}</b>${tagChip(fleetTag(n))}</label>`).join('')||'<div class="dim small" style="padding:10px">No servers yet</div>'}</div></div>
     <div class="sset"><h4>${ic('lock',15)} App lock</h4><div id="st_lock"></div></div>
-    <div class="sset"><h4>${ic('info',15)} About</h4><div class="small">dctl <b>${esc(j.version||'')}</b> · settings in <code>${esc(j.conf)}</code></div></div>
+    <div class="sset"><h4>${ic('info',15)} About</h4><div class="small">dctl <b>${esc(j.version||'')}</b> · settings in <code>${esc(j.conf)}</code></div>
+      <div class="row" style="gap:8px;margin-top:8px"><button class="btn sm" id="st_new">${ic('bolt',13)} What's new</button><button class="btn sm" id="st_keys"><kbd style="font-size:11px">?</kbd> Keyboard shortcuts</button></div></div>
     <div class="row end" style="margin-top:14px"><button class="btn primary" id="mno">Done</button></div></div>`,'stall');
   const save=async(set)=>{try{await api('/api/settings',{set})}catch(e){toast(esc(e.message),'bad')}};
   $$('#st_theme [data-v]').forEach(b=>b.onclick=()=>{$$('#st_theme [data-v]').forEach(x=>x.classList.toggle('on',x===b));const t=THEMES.find(x=>x.id===b.dataset.v),cur=document.documentElement.dataset.accent;
@@ -6205,6 +6429,7 @@ async function openSettings(){
   $$('#st_fx [data-v]').forEach(b=>b.onclick=()=>{$$('#st_fx [data-v]').forEach(x=>x.classList.toggle('on',x===b));if(!window.FX)return;
     if(b.dataset.v==='off')FX.set(false);else{FX.setMode(b.dataset.v);if(!FX.on)FX.set(true)}});
   lockSettings();
+  $('#st_new').onclick=()=>{closeModal();openWhatsNew(WHATSNEW.slice(0,6),true)};$('#st_keys').onclick=()=>{closeModal();openKeys()};
   $('#st_wg').onchange=e=>{try{localStorage.setItem('dctl.widgets',e.target.checked?'1':'0')}catch(_){}if(S.view==='home')renderHome(true)};
   $('#st_hc').onchange=async e=>{HC=e.target.checked;await save({homecheck:HC});document.documentElement.dataset.hc=HC?'1':'0';
     toast(HC?'Home page checks all servers again':'Home page no longer connects to servers by itself','ok');if(S.view==='home'){S.layout=null;loadHome()}};
@@ -6673,7 +6898,6 @@ document.addEventListener('keydown',e=>{
     if(!$('#modal').classList.contains('hidden')){$('#mno')?.click();return}
     if(!$('#pal').classList.contains('hidden')){closePal();return}
     if(S.sel&&!document.activeElement.closest?.('.CodeMirror')){closeDetail();return}}
-  if(e.key==='/'&&!typing&&S.view==='list'){e.preventDefault();$('#q').focus()}
 });
 window.addEventListener('resize',moveInk);
 window.addEventListener('beforeunload',e=>{if(dirty()||edDirty()||(!EMBED&&WT.tabs.some(t=>{try{const w=t.frame&&t.frame.contentWindow;return w&&(w.dirty()||w.edDirty())}catch(_){return false}}))){e.preventDefault();e.returnValue=''}});
