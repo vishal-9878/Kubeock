@@ -2011,7 +2011,7 @@ class WS:
             self.sock.sendall(h + data)
 
 
-def terminal(handler, server, container=None, remote_cmd=None, answer=None):
+def terminal(handler, server, container=None, remote_cmd=None, answer=None, argv=None):
     req = handler.headers
     key = req.get("Sec-WebSocket-Key", "")
     acc = base64.b64encode(hashlib.sha1((key + WS_GUID).encode()).digest()).decode()
@@ -2022,6 +2022,11 @@ def terminal(handler, server, container=None, remote_cmd=None, answer=None):
     pid, fd = pty.fork()
     if pid == 0:                                         # child: the ssh session
         os.environ["TERM"] = "xterm-256color"
+        if argv:                                         # e.g. kubectl exec -it … (Kubernetes page)
+            try:
+                os.execvp(argv[0], argv)
+            finally:
+                os._exit(127)
         cmd = ssh_argv(server)
         i = cmd.index("BatchMode=yes"); del cmd[i - 1:i + 1]   # allow interactive prompts (passwords, host keys)
         remote = []
@@ -3595,6 +3600,12 @@ class H(BaseHTTPRequestHandler):
             if (qs.get("t", [""])[0] != TOKEN or origin not in (f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}")
                     or self.headers.get("Upgrade", "").lower() != "websocket"):
                 return self._send(403, "forbidden", "text/plain")
+            if qs.get("k8s"):
+                try:
+                    argv = K8S.exec_argv(qs["k8s"][0], qs.get("ns", [""])[0], qs.get("pod", [""])[0], qs.get("c", [""])[0])
+                except Exception as e:
+                    return self._send(400, str(e), "text/plain")
+                return terminal(self, None, argv=argv)
             server = qs.get("server", [""])[0]
             if server not in servers():
                 return self._send(404, "unknown server", "text/plain")
@@ -4206,11 +4217,12 @@ body.dnd .gtile,body.dnd .stile{transition:none}body.dnd .stile:hover,body.dnd .
 
 @media (max-width:1000px){.crow{grid-template-columns:100px 1fr 120px}.crow .c-ports,.crow .c-up{display:none}.dgauges{grid-template-columns:repeat(2,1fr)}.kbtn{min-width:0}.kbtn span{display:none}}
 @media (max-width:640px){.crow{grid-template-columns:1fr}.crow .bars{display:none}.top{padding:10px 14px}#crumb{display:none}}
+/*K8S_CSS*/
 </style></head><body>
 <div class="bg"><i></i><i></i><i></i><canvas id="fx"></canvas><em></em><b></b></div>
 <header class="top">
   <div class="brand" id="logo"><img src="/icon.png" alt="" class="logo-img"><span>dctl</span></div>
-  <nav class="ptabs" id="ptabs"><a data-pg="docker"><span class="mi" data-i="box"></span>Docker</a><a data-pg="pm2"><span class="mi" data-i="bolt"></span>PM2</a></nav>
+  <nav class="ptabs" id="ptabs"><a data-pg="docker"><span class="mi" data-i="box"></span>Docker</a><a data-pg="pm2"><span class="mi" data-i="bolt"></span>PM2</a><a data-pg="k8s"><span class="mi" data-i="k8s"></span>Kubernetes</a></nav>
   <nav id="crumb"></nav>
   <span class="grow"></span>
   <button class="btn ghost sm hidden" id="toptun" title="Open port forwards (tunnels)"></button>
@@ -4254,6 +4266,8 @@ body.dnd .gtile,body.dnd .stile{transition:none}body.dnd .stile:hover,body.dnd .
   <div class="lwrap"><div id="rows"></div></div>
 </section>
 
+<section id="k8v" class="view hidden"></section>
+<div id="k8bulk" class="hidden"></div><aside id="k8d" class="hidden"></aside>
 <div id="scrim" class="hidden"></div>
 <aside id="detail" class="hidden"></aside>
 <div id="bulkbar" class="hidden"></div>
@@ -4278,14 +4292,14 @@ body.dnd .gtile,body.dnd .stile{transition:none}body.dnd .stile:hover,body.dnd .
 <script>
 const TOKEN="__TOKEN__",NOPTY=__NOPTY__;
 const S={picked:new Set(),rpicked:new Set(),dtab:'containers',res:{},view:'home',fleet:[],containers:[],stats:{},sel:null,tab:'overview',file:null,orig:'',sha:'',tmp:null,cm:null,ta:null,
-  logTimer:null,liveTimer:null,mode:'docker',pm2:{},page:(()=>{try{return localStorage.getItem('dctl.page')==='pm2'?'pm2':'docker'}catch(_){return'docker'}})(),layout:null,layoutPage:null,known:[],gcol:{},fserver:'',filter:'all',collapsed:{},lastCheck:null,palI:0,palItems:[]};
+  logTimer:null,liveTimer:null,mode:'docker',pm2:{},page:(()=>{try{const p=localStorage.getItem('dctl.page');return p==='pm2'||p==='k8s'?p:'docker'}catch(_){return'docker'}})(),layout:null,layoutPage:null,known:[],gcol:{},fserver:'',filter:'all',collapsed:{},lastCheck:null,palI:0,palItems:[]};
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const OFF=['unreachable','no_access','error'];
 const STATE={ok:'Online',sudo:'Online · sudo',need_password:'Locked',no_access:'No access',unreachable:'Offline',error:'Error',unknown:'Checking'};
 
 // ---------- icons ----------
-const P={link:'<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
+const P={k8s:'<path d="M12 2.5l8.5 4.1 2.1 9.2-5.9 7.4H7.3l-5.9-7.4 2.1-9.2z"/><circle cx="12" cy="12.5" r="2.6"/><path d="M12 6.5v3.4M12 15.1v3.4M6.6 10.2l3 1.2M14.4 13.6l3 1.2M17.4 10.2l-3 1.2M9.6 13.6l-3 1.2"/>',layers:'<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',link:'<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
  box:'<path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
  server:'<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
  play:'<path d="M7 4l13 8-13 8z" fill="currentColor"/>',stop:'<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>',
@@ -4401,11 +4415,12 @@ function counts(s){const m=s.m||{};if(m.all!=null)return{run:m.run,all:m.all};
   const cs=S.containers.filter(c=>c.server===s.name);return cs.length?{run:cs.filter(c=>c.running).length,all:cs.length}:null}
 
 // ---------- views / nav ----------
-function setView(v){S.view=v;if(v!=='home'&&S.sel){S.sel=null}setTimeout(selBar);$('#home').classList.toggle('hidden',v!=='home');$('#listv').classList.toggle('hidden',v!=='list');
+function setView(v){const was=S.view;S.view=v;if(v!=='home'&&S.sel){S.sel=null}setTimeout(selBar);$('#home').classList.toggle('hidden',v!=='home');$('#listv').classList.toggle('hidden',v!=='list');
+  $('#k8v').classList.toggle('hidden',v!=='k8s');if(was==='k8s'&&v!=='k8s'&&window.k8Leave)k8Leave();
   if(v!=='list')stopLive();renderCrumb();renderBulk()}
 function renderCrumb(){$('#crumb').innerHTML=S.view==='list'?`<span class="dim">/</span><a id="cr-home">${PGT[S.page]} servers</a><span class="dim">/</span><b>${esc(S.fserver||'All servers')}</b>`:'';
   $('#cr-home')&&($('#cr-home').onclick=goHome)}
-async function goHome(){if(!await closeDetail())return;loadHome()}
+async function goHome(){if(!await closeDetail())return;if(S.view==='k8s'&&window.k8CloseD&&!await k8CloseD())return;loadHome()}
 $('#logo').onclick=()=>{if(!EMBED&&WT.cur)return wtShow(null);goHome()};$('#backhome').onclick=goHome;
 
 // ---------- server tabs: each tab is this same app in an iframe, opened on one server ----------
@@ -4661,9 +4676,9 @@ if(!EMBED)tunRefresh();
 
 // ---------- keyboard shortcuts ----------
 const KDEF={filter:'/',refresh:'r',add:'n',settings:'s',lock:'l',help:'?'};
-const KACT={filter:['Filter servers / containers on this page',()=>{const el=S.view==='home'?$('#hq'):$('#q');if(el){el.focus();el.select&&el.select()}}],
-  refresh:['Refresh (check the servers again)',()=>{const b=S.view==='home'?$('#hrefresh'):$('#rescan');b&&b.click()}],
-  add:['Add a server',()=>{if(S.view==='home')addServer(S.hgroup||'')}],
+const KACT={filter:['Filter servers / containers / resources on this page',()=>{const el=S.view==='home'?$('#hq'):S.view==='k8s'?$('#k8q'):$('#q');if(el){el.focus();el.select&&el.select()}}],
+  refresh:['Refresh (check the servers / cluster again)',()=>{const b=S.view==='home'?$('#hrefresh'):S.view==='k8s'?$('#k8ref'):$('#rescan');b&&b.click()}],
+  add:['Add a server (Kubernetes: create from YAML)',()=>{if(S.view==='home')addServer(S.hgroup||'');else if(S.view==='k8s'){const b=$('#k8new')||$('#k8add');b&&b.click()}}],
   settings:['Open Settings',()=>openSettings()],
   lock:['Lock dctl (when app lock is on)',()=>{if(LOCKCFG.enabled)lockNow();else toast('App lock is off — turn it on in Settings','info')}],
   help:['Show this list',()=>openKeys()]};
@@ -4671,7 +4686,7 @@ function keymap(){try{return {...KDEF,...JSON.parse(localStorage.getItem('dctl.k
 let gPend=0;
 function appKey(key){   // true = handled
   if(gPend&&Date.now()-gPend<1200){gPend=0;const k=key.toLowerCase(),tab=pg=>{const t=document.querySelector(`#ptabs [data-pg="${pg}"]`);t&&t.click()};
-    if(k==='h'){tab(S.page);return true}if(k==='d'){tab('docker');return true}if(k==='p'){tab('pm2');return true}return false}
+    if(k==='h'){tab(S.page);return true}if(k==='d'){tab('docker');return true}if(k==='p'){tab('pm2');return true}if(k==='k'){tab('k8s');return true}return false}
   if(key==='g'){gPend=Date.now();return true}
   for(const [act,k] of Object.entries(keymap()))if(key===k&&KACT[act]){KACT[act][1]();return true}
   return false}
@@ -4690,7 +4705,7 @@ function openKeys(){const km=keymap(),K=k=>`<kbd>${esc(k)}</kbd>`;
     <div class="ksec"><div class="ksh">dctl <span class="dim small" style="font-weight:400">· click a key to change it</span></div>
       ${Object.entries(KACT).map(([a,[d]])=>`<div class="krow"><span>${d}</span><button class="kbtn2" data-kch="${a}" title="Change this key">${esc(km[a])}</button></div>`).join('')}
       <div class="row end" style="margin-top:6px"><button class="btn ghost sm" id="kreset">Reset to defaults</button></div></div>
-    ${sec('Go to',[[`${K('g')} ${K('h')}`,'Home page'],[`${K('g')} ${K('d')}`,'Docker servers'],[`${K('g')} ${K('p')}`,'PM2 servers'],[`${K('Ctrl')} ${K('K')}`,'Search servers, containers, PM2, ports'],[K('Esc'),'Close the window / search']])}
+    ${sec('Go to',[[`${K('g')} ${K('h')}`,'Home page'],[`${K('g')} ${K('d')}`,'Docker servers'],[`${K('g')} ${K('p')}`,'PM2 servers'],[`${K('g')} ${K('k')}`,'Kubernetes clusters'],[`${K('Ctrl')} ${K('K')}`,'Search servers, containers, PM2, ports'],[K('Esc'),'Close the window / search']])}
     ${sec('Home page',[[`${K('Ctrl')} + click`,'Open a server in a new tab without switching'],['middle-click','Same as Ctrl + click'],['drag a tile','Move a server into a group / reorder groups'],[K('Esc'),'End “Select” mode']])}
     ${sec('Terminal',[[`${K('Ctrl')} ${K('Shift')} ${K('C')}`,'Copy'],[`${K('Ctrl')} ${K('Shift')} ${K('V')}`,'Paste'],[`${K('Ctrl')} ${K('C')}`,'Copy when text is selected, otherwise stop the command'],[`${K('→')} / ${K('End')}`,'Accept the grey suggestion'],[`${K('Ctrl')} ${K('→')}`,'Accept one word of it']])}
     ${sec('Editors & SQL',[[`${K('Ctrl')} ${K('S')}`,'Review the changes and save'],[K('Tab'),'Indent (compose editor)'],[`${K('Ctrl')} ${K('Enter')}`,'Run the SQL query']])}
@@ -4708,6 +4723,9 @@ function openKeys(){const km=keymap(),K=k=>`<kbd>${esc(k)}</kbd>`;
 
 // ---------- what's new ----------
 const WHATSNEW=[
+  {v:'0.5.0',items:['<b>Kubernetes page</b> (Lens-like): clusters from your kubeconfig or from servers over SSH (kubectl / k3s / microk8s)',
+    'Overview, all resource kinds and CRDs, describe, YAML edit, events, pod logs and <b>shell into pods</b>, scale, rollout restart, CronJob run, node cordon / drain',
+    'Port forwarding, <b>Helm</b> releases (values, history, rollback), create from YAML, protected clusters','Shortcut <kbd>g</kbd> <kbd>k</kbd> opens it']},
   {v:'0.4.26',items:['<b>Theme gallery</b>: Nord, Dracula, Tokyo Night, Catppuccin, Gruvbox, Solarized Dark / Light (Settings → Appearance)',
     '<b>Home widgets</b>: servers online, servers that need attention, containers, the busiest servers',
     '<b>Files</b>: drop files or whole folders anywhere on the Files window (or onto a folder); new <b>Folder</b> upload button',
@@ -4778,18 +4796,19 @@ function fleetTag(n){const f=S.fleet.find(x=>x.name===n);return f&&f.tag}
 let HC=document.documentElement.dataset.hc!=='0';   // check every server when the home page opens
 const notChecked=s=>!HC&&s.state==='unknown';
 async function loadHome(check){
+  if(S.page==='k8s')return k8Home();
   setView('home');renderPTabs();const pg=S.page;
   if(!S.layout||S.layoutPage!==pg)$('#home').innerHTML=`<div class="hero" style="margin-bottom:22px"><div><h1 style="font-size:24px;margin:0">${PGT[pg]} servers</h1><p class="mut small" style="margin-top:4px">${HC?'<span class="spin"></span> checking servers…':'loading…'}</p></div></div>
     <div class="grid">${'<div class="sk" style="height:230px"></div>'.repeat(3)}</div>`;
   try{const j=await api('/api/servers',{page:pg,check:!!check});if(S.page!==pg)return;applyPage(j);if(j.homecheck!=null)HC=j.homecheck;if(HC||check)S.lastCheck=new Date()}catch(e){toast(esc(e.message),'bad');return}
   renderHome();bgScan(check);
 }
-const PGT={docker:'Docker',pm2:'PM2'};
+const PGT={docker:'Docker',pm2:'PM2',k8s:'Kubernetes'};
 function applyPage(j){S.layout=j.layout;S.layoutPage=S.page;S.known=j.known||[];S.fleet=j.servers}
 function mergeFleet(list){const by=Object.fromEntries((list||[]).map(x=>[x.name,x]));S.fleet=S.fleet.map(x=>by[x.name]||x)}
 function renderPTabs(){$$('#ptabs a').forEach(a=>a.classList.toggle('on',a.dataset.pg===S.page))}
 $('#ptabs').onclick=async e=>{const a=e.target.closest('[data-pg]');if(!a)return;if(!EMBED&&WT.cur)wtShow(null);
-  if(a.dataset.pg===S.page&&S.view==='home')return;if(!await closeDetail())return;
+  if(a.dataset.pg===S.page&&(S.view==='home'||S.view==='k8s'&&!K.cid))return;if(!await closeDetail())return;if(S.view==='k8s'&&!await k8CloseD())return;
   S.page=a.dataset.pg;S.hgroup=null;S.hq='';S.sel=null;S.hstate=null;try{localStorage.setItem('dctl.page',S.page)}catch(_){}S.fleet=[];S.layout=null;loadHome()};
 let scanning=false;
 async function bgScan(check){const pg=S.page,may=s=>HC||check||s.keep;   // status check off: leave the other servers alone
@@ -5954,7 +5973,7 @@ async function openTerm(server,opts){opts=opts||{};
     theme:{background:'#05060a',foreground:'#d7dbea',cursor:'#9d8bff',selectionBackground:'rgba(124,92,255,.35)',black:'#1b1e2b',brightBlack:'#5c6378',
       red:'#ff5c7a',green:'#22e3a1',yellow:'#ffc94d',blue:'#7aa2ff',magenta:'#c49bff',cyan:'#22d3ee',white:'#d7dbea'}});
   const fit=new FitAddon.FitAddon();term.loadAddon(fit);term.open(el);
-  const tab={id,server,container:opts.container||'',db:opts.db||'',dbn:opts.dbn||'',dbl:opts.dbl||'',el,term,fit,ws:null,state:'connecting',sg:{pending:true,y:null,x:0,suf:''}};T.tabs.push(tab);
+  const tab={id,server,container:opts.container||'',k8s:opts.k8s||null,db:opts.db||'',dbn:opts.dbn||'',dbl:opts.dbl||'',el,term,fit,ws:null,state:'connecting',sg:{pending:true,y:null,x:0,suf:''}};T.tabs.push(tab);
   tab.sg.el=document.createElement('div');tab.sg.el.className='tsg';el.appendChild(tab.sg.el);
   tab.lbl=document.createElement('div');tab.lbl.className='tplabel';el.appendChild(tab.lbl);
   const focusPane=()=>{if(T.split>1&&T.cur!==id){T.cur=id;layoutTerms(false);renderTermTabs()}};
@@ -5965,7 +5984,7 @@ async function openTerm(server,opts){opts=opts||{};
       if(why.length){dangerConfirm(why,true).then(ok=>{if(ok&&tab.ws&&tab.ws.readyState===1)tab.ws.send('\x00'+d);term.focus()});return}}   // dangerous line: Enter waits for a typed "yes"
     tab.ws.send('\x00'+d)});   // no shell-history suggestions inside mysql
   if(!tab.db){term.onRender(()=>sgSoon(tab));term.onScroll(()=>sgSoon(tab))}
-  if(!tab.container&&!tab.db)histRemote(server);
+  if(!tab.container&&!tab.db&&!tab.k8s)histRemote(server);
   term.attachCustomKeyEventHandler(e=>{
     if(e.type==='keydown'&&!e.altKey&&!e.metaKey&&!e.shiftKey&&tab.sg.suf&&((!e.ctrlKey&&(e.key==='ArrowRight'||e.key==='End'))||(e.ctrlKey&&e.key==='ArrowRight'))){
       if(sgAccept(tab,e.ctrlKey)){e.preventDefault();return false}}
@@ -5980,7 +5999,9 @@ async function openTerm(server,opts){opts=opts||{};
 }
 function connectTerm(tab){
   tab.term.write(`\x1b[2mConnecting to ${tab.server}${tab.container?' › container '+tab.container:''}${tab.db?' › '+tab.dbl+(tab.dbn?' › '+tab.dbn:''):''}…\x1b[0m\r\n`);tab.state='connecting';renderTermTabs();
-  const ws=new WebSocket(`ws://${location.host}/ws/term?server=${encodeURIComponent(tab.server)}${tab.container?'&container='+encodeURIComponent(tab.container):''}${tab.db?'&db='+encodeURIComponent(tab.db)+'&dbn='+encodeURIComponent(tab.dbn):''}&t=${encodeURIComponent(TOKEN)}`);
+  const k=tab.k8s,qs=k?`k8s=${encodeURIComponent(k.cid)}&ns=${encodeURIComponent(k.ns)}&pod=${encodeURIComponent(k.pod)}&c=${encodeURIComponent(k.c||'')}`
+    :`server=${encodeURIComponent(tab.server)}${tab.container?'&container='+encodeURIComponent(tab.container):''}${tab.db?'&db='+encodeURIComponent(tab.db)+'&dbn='+encodeURIComponent(tab.dbn):''}`;
+  const ws=new WebSocket(`ws://${location.host}/ws/term?${qs}&t=${encodeURIComponent(TOKEN)}`);
   ws.binaryType='arraybuffer';tab.ws=ws;
   ws.onopen=()=>{tab.state='open';renderTermTabs();try{tab.fit.fit()}catch(_){}ws.send('\x01'+JSON.stringify({c:tab.term.cols,r:tab.term.rows}));if(T.cur===tab.id)tab.term.focus()};
   ws.onmessage=e=>tab.term.write(new Uint8Array(e.data));
@@ -6082,7 +6103,7 @@ function layoutTerms(refit){const B=$('#tbodies');B.className=T.split>1?'split l
 function renderTermTabs(){
   $('#ttabs').innerHTML=T.tabs.map(t=>`<a class="ttab ${t.id===T.cur?'on':''}" data-tid="${t.id}"><i class="tdot ${t.state}"></i>${esc(t.server)}${t.container?` <span class="dim">›</span> ${esc(t.container)}`:''}${t.db?` <span class="dim">›</span> ${ic('disk',12)} ${esc(t.dbn||t.dbl)}`:''}<span class="tx" data-tclose="${t.id}" title="Close session">${ic('x',12)}</span></a>`).join('');
   const n=T.tabs.length;$('#termbtn').classList.toggle('hidden',!n);$('#termbtn span').textContent=n>1?`Terminal · ${n}`:'Terminal';
-  const t=curTab();$('#trecon').classList.toggle('hidden',!t||t.state!=='closed');$('#tsudo').classList.toggle('hidden',!!(t&&t.db))}
+  const t=curTab();$('#trecon').classList.toggle('hidden',!t||t.state!=='closed');$('#tsudo').classList.toggle('hidden',!!(t&&(t.db||t.k8s)));$('#tfiles').classList.toggle('hidden',!!(t&&t.k8s))}
 function showTermPanel(){$('#termp').classList.remove('hidden');layoutTerms(true);const t=curTab();if(t)requestAnimationFrame(()=>t.term.focus())}
 function hideTermPanel(){$('#termp').classList.add('hidden')}
 function closeTerm(id){const t=T.tabs.find(x=>x.id===id);if(!t)return;const ws=t.ws;t.ws=null;try{ws&&ws.close()}catch(_){}t.term.dispose();t.el.remove();
@@ -6093,7 +6114,7 @@ $('#ttabs').onclick=async e=>{const c=e.target.closest('[data-tclose]');if(c){e.
     if(t&&t.state==='open'&&!await confirmBox(`Close the terminal session on <b>${esc(t.server)}</b>? Anything running in it is stopped.`,'Close session',true))return;return closeTerm(+c.dataset.tclose)}
   const a=e.target.closest('[data-tid]');if(a)activateTerm(+a.dataset.tid)};
 $('#tmin').onclick=hideTermPanel;$('#tfiles').onclick=()=>{const t=curTab();if(t){hideTermPanel();openFiles(t.server)}};$('#termbtn').onclick=showTermPanel;
-$('#tnew').onclick=()=>{const t=curTab();if(t)openTerm(t.server,{container:t.container,db:t.db,dbn:t.dbn,dbl:t.dbl})};
+$('#tnew').onclick=()=>{const t=curTab();if(t)openTerm(t.server,{container:t.container,db:t.db,dbn:t.dbn,dbl:t.dbl,k8s:t.k8s})};
 $('#trecon').onclick=()=>{const t=curTab();if(t){t.term.reset();connectTerm(t)}};
 $('#tsudo').onclick=()=>{const t=curTab();if(t&&t.ws&&t.ws.readyState===1){t.ws.send('\x00sudo -i\r');t.term.focus()}};
 $('#tsugg').checked=T.sugg;$('#tsugg').onchange=e=>{T.sugg=e.target.checked;try{localStorage.setItem('dctl.suggest',T.sugg?'1':'0')}catch(_){}
@@ -6942,6 +6963,7 @@ document.addEventListener('keydown',e=>{
 });
 window.addEventListener('resize',moveInk);
 window.addEventListener('beforeunload',e=>{if(dirty()||edDirty()||(!EMBED&&WT.tabs.some(t=>{try{const w=t.frame&&t.frame.contentWindow;return w&&(w.dirty()||w.edDirty())}catch(_){return false}}))){e.preventDefault();e.returnValue=''}});
+//K8S_JS
 if(EMBED){document.body.classList.add('embed');const P=new URLSearchParams(location.search),srv=P.get('server');
   S.page=P.get('page')==='pm2'?'pm2':'docker';
   openTerm=(...a)=>parent.openTerm(...a);           // one terminal panel for all tabs, in the main window
@@ -6956,6 +6978,12 @@ if(EMBED){document.body.classList.add('embed');const P=new URLSearchParams(locat
       applyPage(j);openServer(srv);if(P.get('c'))wtGoto({c:P.get('c')})}catch(e){toast(esc(e.message),'bad')}})();
 }else{loadHome().then(()=>wtRender());wtRestore()}
 </script></body></html>"""
+
+import sys as _sys
+from dctl import k8s as K8S, k8s_web as _k8w          # Kubernetes page (Lens-like)
+K8S.init(_sys.modules[__name__])
+ROUTES.update(K8S.ROUTES)
+HTML = HTML.replace("/*K8S_CSS*/", _k8w.K8S_CSS).replace("//K8S_JS", _k8w.K8S_JS)
 
 
 def _icon_path():
