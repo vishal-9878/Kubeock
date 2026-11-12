@@ -4101,7 +4101,7 @@ mark{background:rgba(255,214,10,.35);color:inherit;border-radius:2px}
 #wtabs .wt .x{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:5px;opacity:.55}#wtabs .wt .x:hover{opacity:1;background:rgba(var(--wx),.08)}
 #wtabs .wtadd{padding:5px 9px;margin-bottom:3px;border-radius:8px;color:var(--mut);cursor:pointer;flex:none}#wtabs .wtadd:hover{color:var(--fg);background:rgba(var(--wx),.05)}
 #wframes{flex:1;min-height:0;position:relative}#wframes iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent}
-body.intab #home,body.intab #listv,body.intab #detail,body.intab #scrim,body.intab #bulkbar{display:none!important}
+body.intab #home,body.intab #listv,body.intab #detail,body.intab #scrim,body.intab #bulkbar,body.intab #k8v,body.intab #k8d,body.intab #k8bulk,body.intab #selbar{display:none!important}
 body.embed>.top,body.embed>.bg,body.embed #backhome,body.embed #topnewtab{display:none!important}body.embed{background:transparent}
 #scrim{position:fixed;inset:0;background:rgba(var(--ov),.35);z-index:19;animation:fade .2s}
 #detail{position:fixed;top:0;right:0;bottom:0;width:min(860px,100vw);z-index:20;background:rgba(var(--pn),.92);backdrop-filter:blur(22px);border-left:1px solid var(--line2);
@@ -4838,6 +4838,7 @@ function openKeys(){const km=keymap(),K=k=>`<kbd>${esc(k)}</kbd>`;
 
 // ---------- what's new ----------
 const WHATSNEW=[
+  {v:'0.5.3',items:['<b>Cluster tabs</b>: open several Kubernetes clusters at once, each in its own tab like servers (click a cluster; Ctrl+click or middle-click opens it in the background; <b>+</b> on the tab bar lists clusters)']},
   {v:'0.5.2',items:['New background: <b>Space journey</b> — dctl is a spaceship flying through the galaxy while new planets (ringed gas giants, earth-like, icy, rocky, lava, alien) come by; it replaces the Planet style',
     'The bright grid that followed the mouse is gone']},
   {v:'0.5.1',items:['Kubernetes <b>node shell</b>: a root shell on any node (a short-lived privileged pod, deleted when you exit), like Lens',
@@ -4887,14 +4888,14 @@ async function wtClose(id){const i=WT.tabs.findIndex(x=>x.id===id);if(i<0)return
 window.wtCloseFrame=w=>{const t=WT.tabs.find(x=>x.frame&&x.frame.contentWindow===w);if(t)wtClose(t.id)};
 window.wtLabel=(w,server,page)=>{const t=WT.tabs.find(x=>x.frame&&x.frame.contentWindow===w);if(t&&server&&(t.server!==server||t.page!==page)){t.server=server;t.page=page;wtRender();wtSave()}};
 function wtRender(){const el=$('#wtabs');el.classList.toggle('hidden',!WT.tabs.length);if(!WT.tabs.length){el.innerHTML='';return}
-  const st=n=>{const f=S.fleet.find(x=>x.name===n);return f&&OFF.includes(f.state)?'off':''};
+  const st=n=>{const f=S.fleet.find(x=>x.name===n);return f&&OFF.includes(f.state)?'off':''},kn=c=>{const n=String(c).replace(/^(ctx|ssh):/,'');return n.startsWith('arn:')?n.split('/').pop():n.startsWith('gke_')?n.split('_').pop():n};
   el.innerHTML=`<div class="wt ${WT.cur?'':'on'}" data-wt="0" title="All servers">${ic('server',13)}<b>Servers</b></div>`
-    +WT.tabs.map(t=>`<div class="wt ${t.id===WT.cur?'on':''}" data-wt="${t.id}" title="${esc(t.server)} · ${PGT[t.page]} (middle-click to close)"><span class="d ${st(t.server)}"></span>${ic(t.page==='pm2'?'bolt':'box',12)}<b>${esc(t.server)}</b>${(fleetTag(t.server)||{}).c?`<span class="tgd" style="--tg:${tagCol(fleetTag(t.server))}" title="${esc(fleetTag(t.server).l||fleetTag(t.server).c)}"></span>`:''}<span class="x" data-wx="${t.id}">${ic('x',11)}</span></div>`).join('')
+    +WT.tabs.map(t=>`<div class="wt ${t.id===WT.cur?'on':''}" data-wt="${t.id}" title="${esc(t.page==='k8s'?kn(t.server):t.server)} · ${PGT[t.page]} (middle-click to close)"><span class="d ${t.page==='k8s'?'':st(t.server)}"></span>${ic(t.page==='pm2'?'bolt':t.page==='k8s'?'k8s':'box',12)}<b>${esc(t.page==='k8s'?kn(t.server):t.server)}</b>${(fleetTag(t.server)||{}).c?`<span class="tgd" style="--tg:${tagCol(fleetTag(t.server))}" title="${esc(fleetTag(t.server).l||fleetTag(t.server).c)}"></span>`:''}<span class="x" data-wx="${t.id}">${ic('x',11)}</span></div>`).join('')
     +`<span class="wtadd" id="wtadd" title="Open a server in a new tab">${ic('plus',14)}</span>`}
 $('#wtabs').addEventListener('click',e=>{const x=e.target.closest('[data-wx]');if(x){e.stopPropagation();return wtClose(+x.dataset.wx)}
   if(e.target.closest('#wtadd'))return wtPick();const t=e.target.closest('[data-wt]');if(t)wtShow(+t.dataset.wt||null)});
 $('#wtabs').addEventListener('auxclick',e=>{const t=e.button===1&&e.target.closest('[data-wt]');if(t&&+t.dataset.wt){e.preventDefault();wtClose(+t.dataset.wt)}});
-async function wtPick(){let list=S.fleet;if(S.layoutPage!==S.page||!list.length){try{const j=await api('/api/servers',{page:S.page});applyPage(j);list=S.fleet}catch(e){toast(esc(e.message),'bad');return}}
+async function wtPick(){if(S.page==='k8s'&&!EMBED)return wtPickK8s();let list=S.fleet;if(S.layoutPage!==S.page||!list.length){try{const j=await api('/api/servers',{page:S.page});applyPage(j);list=S.fleet}catch(e){toast(esc(e.message),'bad');return}}
   modal(`<h3>${ic('plus',18)} Open a server in a new tab</h3><div class="search" style="margin:8px 0"><span>${ic('search',14)}</span><input id="wtq" placeholder="Filter servers…" autocomplete="off"></div>
     <div id="wtl" class="fblist" style="max-height:50vh"></div><div class="row end" style="margin-top:10px"><button class="btn ghost" id="mno">Close</button></div>`);
   const draw=()=>{const q=$('#wtq').value.toLowerCase();$('#wtl').innerHTML=list.filter(s=>!q||(s.name+' '+(s.host||'')).toLowerCase().includes(q)).map(s=>
@@ -4902,8 +4903,16 @@ async function wtPick(){let list=S.fleet;if(S.layoutPage!==S.page||!list.length)
   draw();$('#wtq').oninput=draw;$('#wtq').focus();$('#mno').onclick=closeModal;
   $('#wtq').onkeydown=e=>{if(e.key==='Enter'){const f=$('#wtl [data-pick]');if(f)f.click()}};
   $('#wtl').onclick=e=>{const r=e.target.closest('[data-pick]');if(r){closeModal();wtOpen(r.dataset.pick)}}}
+async function wtPickK8s(){let cl;try{cl=(await api('/api/k8s_clusters')).clusters.filter(c=>!c.hidden)}catch(e){toast(esc(e.message),'bad');return}
+  const kn=n=>n.startsWith('arn:')?n.split('/').pop():n.startsWith('gke_')?n.split('_').pop():n;
+  modal(`<h3>${ic('plus',18)} Open a cluster in a new tab</h3><div class="search" style="margin:8px 0"><span>${ic('search',14)}</span><input id="wtq" placeholder="Filter clusters…" autocomplete="off"></div>
+    <div id="wtl" class="fblist" style="max-height:50vh"></div><div class="row end" style="margin-top:10px"><button class="btn ghost" id="mno">Close</button></div>`);
+  const draw=()=>{const q=$('#wtq').value.toLowerCase();$('#wtl').innerHTML=cl.filter(c=>!q||(c.name+' '+c.sub).toLowerCase().includes(q)).map(c=>
+    `<div class="dbrow" data-pick="${esc(c.id)}" style="cursor:pointer;grid-template-columns:18px minmax(140px,1fr) auto">${ic('k8s',14)}<span><b>${esc(kn(c.name))}</b> <span class="dim small">${esc(c.sub)}</span></span><span class="dim small">${WT.tabs.some(t=>t.page==='k8s'&&t.server===c.id)?'open':''}</span></div>`).join('')||'<div class="dim" style="padding:14px">No clusters</div>'};
+  draw();$('#wtq').oninput=draw;$('#wtq').focus();$('#mno').onclick=closeModal;
+  $('#wtl').onclick=e=>{const r=e.target.closest('[data-pick]');if(r){closeModal();wtOpen(r.dataset.pick,'k8s')}}}
 function wtRestore(){let v;try{v=JSON.parse(localStorage.getItem('dctl.tabs'))}catch(_){}if(!v||!Array.isArray(v.tabs))return;
-  v.tabs.forEach(t=>{if(t&&t.server)WT.tabs.push({id:++WT.n,server:String(t.server),page:t.page==='pm2'?'pm2':'docker',frame:null})});
+  v.tabs.forEach(t=>{if(t&&t.server)WT.tabs.push({id:++WT.n,server:String(t.server),page:['pm2','k8s'].includes(t.page)?t.page:'docker',frame:null})});
   wtRender();const c=WT.tabs[v.cur];if(c)wtShow(c.id)}
 
 const TAGC={red:'#ff4d6d',orange:'#ff9a4d',yellow:'#f5c518',green:'#22c98e',blue:'#4f8bff',purple:'#a855f7',gray:'#8a8fa8'};
@@ -7083,7 +7092,14 @@ document.addEventListener('keydown',e=>{
 window.addEventListener('resize',moveInk);
 window.addEventListener('beforeunload',e=>{if(dirty()||edDirty()||(!EMBED&&WT.tabs.some(t=>{try{const w=t.frame&&t.frame.contentWindow;return w&&(w.dirty()||w.edDirty())}catch(_){return false}}))){e.preventDefault();e.returnValue=''}});
 //K8S_JS
-if(EMBED){document.body.classList.add('embed');const P=new URLSearchParams(location.search),srv=P.get('server');
+if(EMBED&&new URLSearchParams(location.search).get('page')==='k8s'){document.body.classList.add('embed');      // a cluster tab
+  const cid=new URLSearchParams(location.search).get('server');S.page='k8s';
+  openTerm=(...a)=>parent.openTerm(...a);goHome=async()=>{if(await k8CloseD())parent.wtCloseFrame(window)};
+  window.wtActive=on=>{if(!on)kStop();else if(K.cid){kStart();k8Load(true)}};
+  (async()=>{setView('k8s');try{const j=await api('/api/k8s_clusters');Object.assign(K,{clusters:j.clusters,kubectl:j.kubectl,helm:j.helm,known:j.known})}catch(e){toast(esc(e.message),'bad')}
+    if(!K.clusters.some(c=>c.id===cid)){$('#k8v').innerHTML=`<div class="k8home"><div class="note warn">This cluster is not in your kubeconfig / dctl any more.</div></div>`;return}
+    k8Open(cid)})()}
+else if(EMBED){document.body.classList.add('embed');const P=new URLSearchParams(location.search),srv=P.get('server');
   S.page=P.get('page')==='pm2'?'pm2':'docker';
   openTerm=(...a)=>parent.openTerm(...a);           // one terminal panel for all tabs, in the main window
   goHome=async()=>{if(await closeDetail())parent.wtCloseFrame(window)};

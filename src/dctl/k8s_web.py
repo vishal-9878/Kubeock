@@ -132,7 +132,9 @@ function renderK8Home(){
   $('#k8cq').oninput=e=>{K.cfilter=e.target.value;const p=e.target.selectionStart;renderK8Home();const i=$('#k8cq');i.focus();i.setSelectionRange(p,p)};
   $('#k8sh')&&($('#k8sh').onchange=e=>{K.showHidden=e.target.checked;renderK8Home();k8Infos()});
   $$('#k8v .kcard').forEach(el=>{const c=K.clusters.find(x=>x.id===el.dataset.cid);
-    el.onclick=e=>{if(e.target.closest('[data-kmenu]'))return k8CMenu(c);if(e.target.closest('[data-kunlock]'))return k8Unlock(c);k8Open(c.id)}})}
+    el.onclick=e=>{if(e.target.closest('[data-kmenu]'))return k8CMenu(c);if(e.target.closest('[data-kunlock]'))return k8Unlock(c);
+      if(EMBED)return k8Open(c.id);wtOpen(c.id,'k8s',!(e.ctrlKey||e.metaKey))};      // each cluster opens in its own tab, like servers
+    el.onauxclick=e=>{if(e.button===1&&!EMBED){e.preventDefault();wtOpen(c.id,'k8s',false)}}})}
 function kCard(c,i){const inf=K.info[c.id];
   let st;if(!inf)st=`<span class="spin"></span> connecting…`;
   else if(inf.locked)st=`<span class="kc-warn">${ic('lock',13)} sudo password needed</span> <button class="btn sm" data-kunlock>Unlock</button>`;
@@ -150,7 +152,9 @@ async function k8Infos(){const list=K.clusters.filter(c=>(K.showHidden||!c.hidde
       K.info[c.id]=r;if(S.view==='k8s'&&!K.cid){const el=$(`#k8v .kcard[data-cid="${CSS.escape(c.id)}"]`);if(el){const idx=[...el.parentNode.children].indexOf(el);el.outerHTML=kCard(c,idx);renderK8HomeWire()}}}};
   await Promise.all([work(),work(),work(),work()])}
 function renderK8HomeWire(){$$('#k8v .kcard').forEach(el=>{const c=K.clusters.find(x=>x.id===el.dataset.cid);
-    el.onclick=e=>{if(e.target.closest('[data-kmenu]'))return k8CMenu(c);if(e.target.closest('[data-kunlock]'))return k8Unlock(c);k8Open(c.id)}})}
+    el.onclick=e=>{if(e.target.closest('[data-kmenu]'))return k8CMenu(c);if(e.target.closest('[data-kunlock]'))return k8Unlock(c);
+      if(EMBED)return k8Open(c.id);wtOpen(c.id,'k8s',!(e.ctrlKey||e.metaKey))};      // each cluster opens in its own tab, like servers
+    el.onauxclick=e=>{if(e.button===1&&!EMBED){e.preventDefault();wtOpen(c.id,'k8s',false)}}})}
 async function k8Unlock(c){if(await askSudo(c.name)){delete K.info[c.id];k8Infos()}}
 function k8CMenu(c){
   modal(`<div class="form"><h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('k8s',18)}</span> ${esc(kShort(c.name))}</h3>
@@ -204,7 +208,7 @@ function renderK8Head(){const c=kCl(),nsd=kNamespaced()&&K.kind!=='helm';
    <button class="btn ghost" id="k8ref" title="Refresh">${ic('restart',15)}</button>
    <button class="btn" id="k8new" title="Create a resource from YAML">${ic('plus',14)} Create</button>
    <button class="icon-btn" id="k8cm" title="Cluster options">${ic('more',16)}</button>`;
-  $('#k8back').onclick=async()=>{if(await k8CloseD())k8Home()};$('#k8ref').onclick=()=>k8Load();$('#k8new').onclick=k8Create;$('#k8cm').onclick=()=>k8CMenu(c);
+  $('#k8back').onclick=async()=>{if(!await k8CloseD())return;if(EMBED){try{parent.wtCloseFrame(window)}catch(_){}return}k8Home()};$('#k8ref').onclick=()=>k8Load();$('#k8new').onclick=k8Create;$('#k8cm').onclick=()=>k8CMenu(c);
   $('#k8live').onchange=e=>{K.live=e.target.checked};
   $('#k8crb')&&($('#k8crb').onclick=()=>{K.cr=null;K.data=null;renderK8Head();k8Load()});
   $('#k8ns')&&($('#k8ns').onchange=e=>{K.ns=e.target.value;lss('k8ns:'+K.cid,K.ns);K.data=null;K.pick.clear();k8Load()});
