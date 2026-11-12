@@ -235,6 +235,7 @@ function kQuick(r){const k=K.kind;let h='';
   if(['deployments','statefulsets','replicasets'].includes(k))h+=`<button class="icon-btn sm" data-qa="scale" title="Scale">${ic('up',14)}</button>`;
   if(['deployments','statefulsets','daemonsets'].includes(k))h+=`<button class="icon-btn sm" data-qa="restart" title="Rollout restart">${ic('restart',14)}</button>`;
   if(k==='cronjobs')h+=`<button class="icon-btn sm" data-qa="trigger" title="Run now">${ic('play',13)}</button>`;
+  if(k==='nodes'&&!NOPTY)h+=`<button class="icon-btn sm" data-qa="nshell" title="Root shell on this node">${ic('term',14)}</button>`;
   if(!['events','helm','crds'].includes(k)||K.cr)h+=`<button class="icon-btn sm x2" data-qa="delete" title="Delete">${ic('trash',14)}</button>`;
   return h}
 function renderK8Table(){const d=K.data;if(!d||!$('#k8body'))return;
@@ -306,6 +307,7 @@ async function kAct(op,r,kind){const o=kSel(r,kind),base={cid:K.cid,kind:o.kind,
   try{
     if(op==='logs'){await k8Detail(r,o.kind);kTab('logs');return}
     if(op==='shell')return kShell(o);
+    if(op==='nshell')return kNodeShell(o);
     if(op==='delete'){if(!await confirmBox(`Delete ${esc((KOBJ[o.kind]||o.kind).toLowerCase())} <b>${esc(o.name)}</b>${o.ns?` in <b>${esc(o.ns)}</b>`:''}?${o.kind==='pods'&&r.x&&r.x.owner?'<br><span class="dim small">It belongs to '+esc(r.x.owner)+', which will start a new pod.</span>':''}`,'Delete',true))return;
       await api('/api/k8s_action',{...base,op:'delete'});if(K.sel&&K.sel.name===o.name&&K.sel.ns===o.ns)k8CloseD(true);done(`<b>${esc(o.name)}</b> deleted`);return}
     if(op==='scale'){const cur=(r.x&&r.x.replicas)??1;const n=await kPrompt(`Scale ${esc(o.name)}`,'Replicas',String(cur),'number');if(n==null)return;
@@ -324,6 +326,10 @@ function kPrompt(title,label,val,type){return new Promise(res=>{
    <div class="row end" style="margin-top:12px"><button class="btn ghost" id="d2no">Cancel</button><button class="btn primary" id="d2yes">OK</button></div>`);
   const ok=()=>{const v=$('#d2v').value.trim();closeDlg2();res(v===''?null:v)};
   $('#d2yes').onclick=ok;$('#d2v').onkeydown=e=>{if(e.key==='Enter')ok()};$('#d2no').onclick=()=>{closeDlg2();res(null)};setTimeout(()=>{$('#d2v').focus();$('#d2v').select()},30)})}
+async function kNodeShell(o){const cl=kCl();
+  if(!await confirmBox(`Open a <b>root shell on node ${esc(o.name)}</b>?<br><br><span class="small dim">dctl starts a privileged pod (<code>busybox</code>, in <code>kube-system</code>) on that node which enters the node's namespaces, like Lens does. You get root on the node itself. The pod is deleted when you exit or close the shell.</span>`,'Open node shell'))return;
+  let confirm='';if(cl.protected){if(!await protectConfirm(cl.name,'open a root shell on node '+o.name))return;confirm=cl.name}
+  openTerm(kShort(cl.name),{container:'node › '+o.name,k8s:{cid:K.cid,node:o.name,confirm}})}
 async function kShell(o){const cs=(o.row.x&&o.row.x.containers)||[];let c=cs[0]||'';
   if(cs.length>1){c=await choose2(`Shell into ${esc(o.name)}`,'<p>Which container?</p>',cs.map(x=>[x,esc(x),'']));if(!c)return}
   openTerm(kShort(kCl().name),{container:o.name+(cs.length>1?'/'+c:''),k8s:{cid:K.cid,ns:o.ns,pod:o.name,c}})}
@@ -361,6 +367,7 @@ function kDHead(){const s=K.sel;if(!s)return;const r=s.row||{},k=s.kind,x=r.x||{
     if(['deployments','statefulsets','daemonsets'].includes(k))acts+=b('restart','Restart','restart');
     if(['deployments','services'].includes(k))acts+=b('pf','Port forward','globe');
     if(k==='cronjobs')acts+=b('trigger','Run now','play')+(x.suspend?b('resume','Resume','play'):b('suspend','Suspend','stop'));
+    if(k==='nodes'){if(!NOPTY)acts+=b('nshell','Shell','term','primary')}
     if(k==='nodes')acts+=(x.unschedulable?b('uncordon','Uncordon','check'):b('cordon','Cordon','stop'))+b('drain','Drain','alert');
     if(k==='crds'&&x.resource)acts+=b('crlist',`Show ${esc(x.kind||'resources')}`,'list','primary');
     if(k!=='events'&&k!=='crds')acts+=b('delete','Delete','trash','danger')}

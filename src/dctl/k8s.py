@@ -7,6 +7,7 @@ import json
 import os
 import random
 import re
+import secrets
 import shlex
 import shutil
 import signal
@@ -1098,6 +1099,45 @@ def exec_argv(cid, ns, pod, container):
     i = cmd.index("BatchMode=yes")
     del cmd[i - 1:i + 1]
     return cmd + ["-tt"] + U.target(name) + [remote]
+
+
+NODE_IMG = "busybox:1.36"
+NODE_SHELL = "command -v bash >/dev/null && exec bash -l || exec sh -l"
+
+
+def node_shell_argv(cid, node, confirm=""):
+    """Root shell on a node, like Lens: a privileged pod on that node (host PID / network / IPC) that enters the
+    node's namespaces with nsenter. `kubectl run --rm` deletes it when the shell ends; the trap also deletes it
+    when the terminal is closed (SIGHUP)."""
+    kind, name = parse_cid(cid)
+    node = chk_name(node)
+    U.guard({"confirm_server": confirm or ""}, name, f"open a root shell on node {node}")
+    pod = "dctl-node-shell-" + secrets.token_hex(3)
+    ov = json.dumps({"apiVersion": "v1", "spec": {
+        "nodeName": node, "hostPID": True, "hostNetwork": True, "hostIPC": True, "restartPolicy": "Never",
+        "terminationGracePeriodSeconds": 0, "tolerations": [{"operator": "Exists"}],
+        "containers": [{"name": pod, "image": NODE_IMG, "stdin": True, "stdinOnce": True, "tty": True,
+                        "securityContext": {"privileged": True},
+                        "command": ["nsenter", "-t", "1", "-m", "-u", "-i", "-n", "-p", "--", "sh", "-c", NODE_SHELL]}]}},
+        separators=(",", ":"))
+    run = ["run", pod, "-n", "kube-system", "--rm", "-it", "--restart=Never", "--image", NODE_IMG,
+           "--overrides", ov, "--pod-running-timeout=2m"]
+    rm = ["delete", "pod", pod, "-n", "kube-system", "--wait=false", "--ignore-not-found"]
+    msg = q("Starting a shell pod on node " + node + " (it is deleted when you exit)…")
+
+    def script(kc):               # closing the terminal sends SIGHUP to the whole session: kubectl ends, then the trap deletes the pod
+        return f"trap {q(kc(rm) + ' >/dev/null 2>&1')} EXIT; trap 'exit 129' HUP INT TERM; echo {msg}; {kc(run)}"
+    if kind == "ctx":
+        kb = kubectl_bin()
+        if not kb:
+            raise KErr("kubectl is not installed on this computer")
+        return ["sh", "-c", script(lambda args: " ".join(q(x) for x in [kb, "--context", name] + args))]
+    pfx = PFX[kmode(name)].replace("$S", "sudo")
+    sh = RPATH + script(lambda args: pfx + " " + " ".join(q(a) for a in args))
+    cmd = U.SSH[:]
+    i = cmd.index("BatchMode=yes")
+    del cmd[i - 1:i + 1]
+    return cmd + ["-tt"] + U.target(name) + ["sh -c " + q(sh)]
 
 
 ROUTES = {"/api/k8s_clusters": r_clusters, "/api/k8s_cfg": r_cfg, "/api/k8s_info": r_info, "/api/k8s_ns": r_ns,

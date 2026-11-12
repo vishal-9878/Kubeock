@@ -2091,9 +2091,12 @@ def terminal(handler, server, container=None, remote_cmd=None, answer=None, argv
     finally:
         alive = False
         try:
-            os.kill(pid, signal.SIGHUP)
+            os.killpg(pid, signal.SIGHUP)        # the whole session (pty.fork made the child a group leader), e.g. kubectl under sh
         except OSError:
-            pass
+            try:
+                os.kill(pid, signal.SIGHUP)
+            except OSError:
+                pass
         try:
             os.waitpid(pid, 0)
         except OSError:
@@ -3602,7 +3605,10 @@ class H(BaseHTTPRequestHandler):
                 return self._send(403, "forbidden", "text/plain")
             if qs.get("k8s"):
                 try:
-                    argv = K8S.exec_argv(qs["k8s"][0], qs.get("ns", [""])[0], qs.get("pod", [""])[0], qs.get("c", [""])[0])
+                    if qs.get("node"):
+                        argv = K8S.node_shell_argv(qs["k8s"][0], qs["node"][0], qs.get("confirm", [""])[0])
+                    else:
+                        argv = K8S.exec_argv(qs["k8s"][0], qs.get("ns", [""])[0], qs.get("pod", [""])[0], qs.get("c", [""])[0])
                 except Exception as e:
                     return self._send(400, str(e), "text/plain")
                 return terminal(self, None, argv=argv)
@@ -4433,9 +4439,9 @@ const FX=EMBED?null:(()=>{
   function recolor(){const cs=getComputedStyle(document.documentElement),g=k=>cs.getPropertyValue(k).trim().replace(/\s/g,'');
     const a=g('--a1rgb'),m=g('--amid'),b=g('--a2rgb');if(a&&m&&b){COLS=[a,m,b,b,'255,61,154'];for(const arr of [P,ST,BB,FF,FL,GX])for(const p of arr)p.c=rc();SPR={};if(mode==='flow')cx.clearRect(0,0,W,H)}}
   const rc=()=>COLS[Math.random()*COLS.length|0];
-  const MODES=['network','stars','bubbles','aurora','fireflies','flow','galaxy'];
+  const MODES=['network','stars','bubbles','aurora','fireflies','flow','galaxy','solar','planet'];
   let mode=(()=>{try{const v=localStorage.getItem('dctl.fxs');return MODES.includes(v)?v:'network'}catch(_){return 'network'}})();
-  let ST=[],BB=[],FF=[],FL=[],GX=[],SPR={},warp=0,spin=0,ox=0,oy=0,wt=0,tick=0;
+  let FDT=1,ST=[],BB=[],FF=[],FL=[],GX=[],SS=[],CM=[],PA={},SPR={},warp=0,spin=0,ox=0,oy=0,wt=0,tick=0;
   const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
   let on=(()=>{try{return localStorage.getItem('dctl.fx')!=='0'}catch(_){return true}})();
   let W=0,H=0,dpr=1,P=[],R=[],raf=0,last=0,idle=0,odd=false;
@@ -4453,7 +4459,9 @@ const FX=EMBED?null:(()=>{
       while(BB.length<n)BB.push(bub(true));BB.length=n}
     else if(mode==='fireflies'){const n=Math.round(Math.max(30,Math.min(80,W*H/18000)));while(FF.length<n)FF.push(fly());FF.length=n}
     else if(mode==='flow'){const n=Math.round(Math.max(250,Math.min(700,W*H/2200)));while(FL.length<n)FL.push(flp());FL.length=n;cx.clearRect(0,0,W,H)}
-    else if(mode==='galaxy'){const n=Math.round(Math.max(1200,Math.min(2600,W*H/450)));ox=W/2;oy=H/2;while(GX.length<n)GX.push(gstar());GX.length=n}}
+    else if(mode==='galaxy'){const n=Math.round(Math.max(1200,Math.min(2600,W*H/450)));ox=W/2;oy=H/2;while(GX.length<n)GX.push(gstar());GX.length=n}
+    if(mode==='solar'||mode==='planet'){const n=Math.round(Math.max(120,Math.min(380,W*H/5000)));SS=[];for(let i=0;i<n;i++)SS.push({x:Math.random()*W,y:Math.random()*H,r:Math.random()<.08?1.6:Math.random()*1.1+.3,tw:Math.random()*6.283,f:.02+Math.random()*.04,d:Math.random()});
+      ox=W/2;oy=H/2;CM=[];if(mode==='solar'&&!PL[0].a)PL.forEach((p,i)=>p.a=Math.random()*6.283)}}
   // ---- network: drifting points joined by lines, swirling around the mouse
   function netStep(dt){const RA=260,mx=m.x,my=m.y,near=m.in;
     for(const p of P){
@@ -4556,12 +4564,65 @@ const FX=EMBED?null:(()=>{
       if(p.s>2){big.push(p,x,y);continue}
       cx.fillStyle=`rgba(${p.c},${(.3+p.z*.65).toFixed(2)})`;cx.fillRect(x,y,p.s*1.2,p.s*1.2)}
     for(let i=0;i<big.length;i+=3){const p=big[i],sz=4+p.z*6;cx.globalAlpha=.55+p.z*.45;cx.drawImage(sprite(p.c),big[i+1]-sz,big[i+2]-sz,sz*2,sz*2)}cx.globalAlpha=1}
+  // ---- shared for the space styles: twinkling stars with parallax, comets / shooting stars
+  function spaceStars(par){for(const s of SS){s.tw+=s.f;const x=s.x-(m.in?(m.x-W/2)*par*s.d:0),y=s.y-(m.in?(m.y-H/2)*par*s.d:0),a=.25+.55*(.5+.5*Math.sin(s.tw));
+      cx.fillStyle=`rgba(${s.r>1.4?'255,236,200':'220,228,255'},${a.toFixed(2)})`;cx.fillRect(x,y,s.r,s.r)}}
+  function comet(x,y,ang){const a=ang??(Math.PI*.15+Math.random()*Math.PI*.2),v=9+Math.random()*6;CM.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:1})}
+  function comets(dt){for(const c of CM){c.x+=c.vx*dt;c.y+=c.vy*dt;c.life-=.012*dt;
+      const g=cx.createLinearGradient(c.x,c.y,c.x-c.vx*9,c.y-c.vy*9);g.addColorStop(0,`rgba(255,255,255,${(c.life*.95).toFixed(2)})`);g.addColorStop(.3,`rgba(${COLS[2]},${(c.life*.45).toFixed(2)})`);g.addColorStop(1,`rgba(${COLS[0]},0)`);
+      cx.strokeStyle=g;cx.lineWidth=2;cx.lineCap='round';cx.beginPath();cx.moveTo(c.x,c.y);cx.lineTo(c.x-c.vx*9,c.y-c.vy*9);cx.stroke();
+      cx.fillStyle=`rgba(255,255,255,${c.life.toFixed(2)})`;cx.beginPath();cx.arc(c.x,c.y,1.8,0,6.283);cx.fill()}
+    CM=CM.filter(c=>c.life>0&&c.x>-200&&c.x<W+200&&c.y>-200&&c.y<H+200);
+    if(Math.random()<.004*dt&&CM.length<3)comet(Math.random()*W*.7,-20)}
+  function sphere(x,y,r,col,lx,ly,dark){const g=cx.createRadialGradient(x+lx*r*.45,y+ly*r*.45,r*.08,x,y,r);
+    g.addColorStop(0,`rgba(255,255,255,.55)`);g.addColorStop(.18,col);g.addColorStop(.75,col);g.addColorStop(1,`rgba(0,0,0,${dark??.75})`);
+    cx.fillStyle=g;cx.beginPath();cx.arc(x,y,r,0,6.283);cx.fill()}
+  // ---- solar system: the sun and eight planets on tilted orbits; hover a planet for its name, a click sends a comet
+  const PL=[{n:'Mercury',r:.11,s:3,c:'#a7a39d',sp:2.4},{n:'Venus',r:.16,s:5,c:'#e7c47c',sp:1.6},{n:'Earth',r:.22,s:5.6,c:'#4a8ee6',sp:1.25,moon:1},
+    {n:'Mars',r:.28,s:4.2,c:'#d2643d',sp:1},{n:'Jupiter',r:.39,s:12,c:'#d8a270',sp:.55,bands:1},{n:'Saturn',r:.5,s:10,c:'#e2c88e',sp:.42,ring:1},
+    {n:'Uranus',r:.6,s:7,c:'#8bd6dd',sp:.3,ring:2},{n:'Neptune',r:.69,s:7,c:'#4c6fe2',sp:.24}];
+  function solarRender(dt){spaceStars(.012);const tilt=.36,Rx=Math.min(W*.68,H*1.55);
+    ox+=((m.in?W/2-(m.x-W/2)*.06:W/2)-ox)*.03*dt;oy+=((m.in?H*.52-(m.y-H/2)*.06:H*.52)-oy)*.03*dt;
+    cx.lineWidth=1;for(const p of PL){cx.strokeStyle=`rgba(${COLS[1]},.10)`;cx.beginPath();cx.ellipse(ox,oy,p.r*Rx,p.r*Rx*tilt,0,0,6.283);cx.stroke()}
+    const pos=PL.map(p=>{p.a+=.0016*p.sp*dt*(1+spin*6);const x=ox+Math.cos(p.a)*p.r*Rx,y=oy+Math.sin(p.a)*p.r*Rx*tilt,z=Math.sin(p.a);return{p,x,y,z,s:p.s*1.55*(Math.min(W,H)/850)*(.8+.3*(z+1)/2)}});
+    spin*=Math.pow(.97,dt);
+    const drawP=o=>{const {p,x,y,s}=o,dx=ox-x,dy=oy-y,dl=Math.hypot(dx,dy)||1,lx=dx/dl,ly=dy/dl;
+      if(p.ring){cx.strokeStyle=p.ring===1?'rgba(226,200,142,.55)':'rgba(160,220,230,.4)';cx.lineWidth=p.ring===1?s*.35:1.2;cx.beginPath();cx.ellipse(x,y,s*2.1,s*2.1*.32,-.35,Math.PI,2*Math.PI);cx.stroke()}
+      sphere(x,y,s,p.c,lx,ly);
+      if(p.bands){cx.save();cx.beginPath();cx.arc(x,y,s,0,6.283);cx.clip();for(let i=-3;i<=3;i++){cx.fillStyle=i%2?'rgba(120,70,40,.28)':'rgba(255,240,220,.12)';cx.fillRect(x-s,y+i*s*.26-s*.08,s*2,s*.16)}cx.restore()}
+      if(p.ring){cx.strokeStyle=p.ring===1?'rgba(240,220,170,.75)':'rgba(170,230,240,.55)';cx.lineWidth=p.ring===1?s*.35:1.2;cx.beginPath();cx.ellipse(x,y,s*2.1,s*2.1*.32,-.35,0,Math.PI);cx.stroke()}
+      if(p.moon){const ma=p.a*12,mx=x+Math.cos(ma)*s*2.4,my=y+Math.sin(ma)*s*2.4*.45;sphere(mx,my,Math.max(1.2,s*.27),'#c9c9c9',(ox-mx)/dl,(oy-my)/dl)}
+      if(m.in&&Math.hypot(m.x-x,m.y-y)<s+16){cx.font='600 12px Inter,system-ui,sans-serif';cx.fillStyle='rgba(255,255,255,.9)';cx.fillText(p.n,x+s+6,y-s-4)}};
+    pos.filter(o=>o.z<0).sort((a,b)=>a.z-b.z).forEach(drawP);
+    const sr=Math.min(W,H)*.045,pul=1+Math.sin(wt*3)*.04,g=cx.createRadialGradient(ox,oy,0,ox,oy,sr*6*pul);
+    g.addColorStop(0,'rgba(255,250,225,1)');g.addColorStop(.12,'rgba(255,214,110,.95)');g.addColorStop(.3,'rgba(255,160,60,.35)');g.addColorStop(1,'rgba(255,120,40,0)');
+    cx.fillStyle=g;cx.beginPath();cx.arc(ox,oy,sr*6*pul,0,6.283);cx.fill();
+    pos.filter(o=>o.z>=0).sort((a,b)=>a.z-b.z).forEach(drawP);
+    comets(dt)}
+  // ---- planet: a big ringed planet rising in the corner, with moons and shooting stars; the mouse moves it a little
+  function planetRender(dt){spaceStars(.02);
+    const R=Math.min(W,H)*.4,px=W*.83-(m.in?(m.x-W/2)*.04:0),py=H*.84-(m.in?(m.y-H/2)*.04:0),c0=COLS[0],c1=COLS[2];
+    const glow=cx.createRadialGradient(px,py,R*.9,px,py,R*1.35);glow.addColorStop(0,`rgba(${c1},.32)`);glow.addColorStop(1,`rgba(${c1},0)`);
+    cx.fillStyle=glow;cx.beginPath();cx.arc(px,py,R*1.35,0,6.283);cx.fill();
+    const ring=(a0,a1,al)=>{for(const [k,w,o] of [[1.42,R*.09,.6],[1.62,R*.07,.45],[1.82,R*.035,.32]]){cx.strokeStyle=`rgba(${c1},${(o*al).toFixed(2)})`;cx.lineWidth=w;cx.beginPath();cx.ellipse(px,py,R*k,R*k*.3,-.32,a0,a1);cx.stroke()}};
+    ring(Math.PI,2*Math.PI,.55);
+    const mn=[{d:2.25,sp:.0022,s:.07,c:'#cfd2da',ph:0},{d:2.9,sp:.0013,s:.045,c:'#e9c79a',ph:2.4}].map(o=>{const a=wt*o.sp*600+o.ph;return{...o,x:px+Math.cos(a)*R*o.d,y:py+Math.sin(a)*R*o.d*.3-R*.25,z:Math.sin(a)}});
+    mn.filter(o=>o.z<0).forEach(o=>sphere(o.x,o.y,R*o.s,o.c,-.7,-.7));
+    const g=cx.createRadialGradient(px-R*.35,py-R*.45,R*.1,px,py,R);g.addColorStop(0,`rgba(${c1},1)`);g.addColorStop(.55,`rgba(${c0},1)`);g.addColorStop(1,'rgba(8,8,20,1)');
+    cx.fillStyle=g;cx.beginPath();cx.arc(px,py,R,0,6.283);cx.fill();
+    cx.save();cx.beginPath();cx.arc(px,py,R,0,6.283);cx.clip();
+    for(let i=0;i<14;i++){const yy=py-R+i*R*.15+Math.sin(wt*.6+i)*R*.02,a=.025+.035*Math.sin(i*1.7+wt*.3);cx.fillStyle=`rgba(255,255,255,${Math.abs(a).toFixed(3)})`;cx.beginPath();cx.ellipse(px+Math.sin(wt*.2+i)*R*.1,yy,R*1.1,R*.035+R*.02*Math.abs(Math.sin(i)),-.12,0,6.283);cx.fill()}
+    const sh=cx.createLinearGradient(px-R*.6,py-R*.6,px+R*.7,py+R*.4);sh.addColorStop(0,'rgba(0,0,0,0)');sh.addColorStop(.6,'rgba(0,0,0,.35)');sh.addColorStop(1,'rgba(0,0,0,.8)');cx.fillStyle=sh;cx.fillRect(px-R,py-R,R*2,R*2);
+    cx.restore();
+    ring(0,Math.PI,1);
+    mn.filter(o=>o.z>=0).forEach(o=>sphere(o.x,o.y,R*o.s,o.c,-.7,-.7));
+    comets(dt)}
   function step(dt){
     if(mode==='network')netStep(dt);else if(mode==='stars')starStep(dt);else if(mode==='bubbles')bubStep(dt);
-    else if(mode==='aurora')wt+=.01*dt;else if(mode==='fireflies')flyStep(dt);else if(mode==='flow'){wt+=.01*dt;flowStep(dt)}else if(mode==='galaxy'){wt+=.004*dt;galStep(dt)}
+    else if(mode==='aurora')wt+=.01*dt;else if(mode==='fireflies')flyStep(dt);else if(mode==='flow'){wt+=.01*dt;flowStep(dt)}else if(mode==='galaxy'){wt+=.004*dt;galStep(dt)}else if(mode==='solar'||mode==='planet'){wt+=.01*dt;FDT=dt}
     tick++;for(const r of R){r.rad+=6*dt;r.a*=Math.pow(.955,dt)}R=R.filter(r=>r.a>.02)}
   function render(){if(mode==='flow')return flowRender();cx.clearRect(0,0,W,H);
-    if(mode==='network')netRender();else if(mode==='stars')starRender();else if(mode==='bubbles')bubRender();else if(mode==='aurora')auroraRender();else if(mode==='fireflies')flyRender();else galRender();
+    if(mode==='network')netRender();else if(mode==='stars')starRender();else if(mode==='bubbles')bubRender();else if(mode==='aurora')auroraRender();else if(mode==='fireflies')flyRender();else if(mode==='solar')solarRender(FDT);else if(mode==='planet')planetRender(FDT);else galRender();
     if(mode!=='aurora')for(const r of R){cx.strokeStyle=`rgba(${COLS[0]},${(r.a*.5).toFixed(3)})`;cx.lineWidth=1.5;cx.beginPath();cx.arc(r.x,r.y,r.rad,0,6.283);cx.stroke()}}
   function draw(t,once){
     if(!on||document.hidden){raf=0;return}
@@ -4578,7 +4639,8 @@ const FX=EMBED?null:(()=>{
   function leave(){m.in=false;bg.style.setProperty('--mo','0')}
   function click(x,y){if(!on||reduce)return;R.push({x,y,rad:4,a:1});if(R.length>4)R.shift();
     if(mode==='stars')warp=1;
-    if(mode==='galaxy')spin=1;
+    if(mode==='galaxy'||mode==='solar')spin=1;
+    if(mode==='solar'||mode==='planet')comet(x,y,Math.atan2(H/2-y,W/2-x)+(Math.random()-.5)*.6);
     if(mode==='flow')for(const p of FL.slice(0,60)){Object.assign(p,flp(x+(Math.random()-.5)*30,y+(Math.random()-.5)*30));p.px=p.x;p.py=p.y}
     if(mode==='bubbles')for(let i=0;i<6&&BB.length<120;i++){const b=bub(false,x,y),a=Math.random()*6.283;b.r=3+Math.random()*7;b.vx=Math.cos(a)*3;b.vy=Math.sin(a)*3;b.pop=1;BB.push(b)}
     kick()}
@@ -4723,6 +4785,8 @@ function openKeys(){const km=keymap(),K=k=>`<kbd>${esc(k)}</kbd>`;
 
 // ---------- what's new ----------
 const WHATSNEW=[
+  {v:'0.5.1',items:['Kubernetes <b>node shell</b>: a root shell on any node (a short-lived privileged pod, deleted when you exit), like Lens',
+    'New background animations: <b>Solar system</b> and <b>Planet</b> (Settings → Appearance)']},
   {v:'0.5.0',items:['<b>Kubernetes page</b> (Lens-like): clusters from your kubeconfig or from servers over SSH (kubectl / k3s / microk8s)',
     'Overview, all resource kinds and CRDs, describe, YAML edit, events, pod logs and <b>shell into pods</b>, scale, rollout restart, CronJob run, node cordon / drain',
     'Port forwarding, <b>Helm</b> releases (values, history, rollback), create from YAML, protected clusters','Shortcut <kbd>g</kbd> <kbd>k</kbd> opens it']},
@@ -5999,7 +6063,7 @@ async function openTerm(server,opts){opts=opts||{};
 }
 function connectTerm(tab){
   tab.term.write(`\x1b[2mConnecting to ${tab.server}${tab.container?' › container '+tab.container:''}${tab.db?' › '+tab.dbl+(tab.dbn?' › '+tab.dbn:''):''}…\x1b[0m\r\n`);tab.state='connecting';renderTermTabs();
-  const k=tab.k8s,qs=k?`k8s=${encodeURIComponent(k.cid)}&ns=${encodeURIComponent(k.ns)}&pod=${encodeURIComponent(k.pod)}&c=${encodeURIComponent(k.c||'')}`
+  const k=tab.k8s,qs=k?(k.node?`k8s=${encodeURIComponent(k.cid)}&node=${encodeURIComponent(k.node)}&confirm=${encodeURIComponent(k.confirm||'')}`:`k8s=${encodeURIComponent(k.cid)}&ns=${encodeURIComponent(k.ns)}&pod=${encodeURIComponent(k.pod)}&c=${encodeURIComponent(k.c||'')}`)
     :`server=${encodeURIComponent(tab.server)}${tab.container?'&container='+encodeURIComponent(tab.container):''}${tab.db?'&db='+encodeURIComponent(tab.db)+'&dbn='+encodeURIComponent(tab.dbn):''}`;
   const ws=new WebSocket(`ws://${location.host}/ws/term?${qs}&t=${encodeURIComponent(TOKEN)}`);
   ws.binaryType='arraybuffer';tab.ws=ws;
@@ -6463,7 +6527,7 @@ async function openSettings(){
         <span class="thp" style="background:${t.id==='system'?`linear-gradient(135deg,${t.bg} 50%,${t.pn} 50%)`:t.bg}"><i style="background:${t.id==='system'?'transparent':t.pn}"><b style="background:${t.fg}"></b><b style="background:${t.fg};width:40%;opacity:.5"></b><em style="background:linear-gradient(90deg,${t.a1},${t.a2})"></em></i></span>
         <span class="thn">${esc(t.name)}</span></button>`).join('')}</div>
       <div class="srow"><span>Accent colour</span><div class="swrow" id="st_acc"><button class="sw thsw ${st.accent==='theme'?'on':''} ${(THEMES.find(t=>t.id===st.theme)||{}).pal?'':'hidden'}" data-acc="theme" title="The theme's own colours" style="--tg:linear-gradient(135deg,${(THEMES.find(t=>t.id===st.theme)||THEMES[0]).a1},${(THEMES.find(t=>t.id===st.theme)||THEMES[0]).a2})"></button>${Object.entries(ACCC).map(([k,c])=>`<button class="sw ${k===st.accent?'on':''}" data-acc="${k}" style="--tg:${c}" title="${k}"></button>`).join('')}</div></div>
-      <div class="srow"><span>Background animation</span>${seg('st_fx',window.FX&&FX.on?FX.mode:'off',[['off','Off'],['network','Network'],['stars','Starfield'],['bubbles','Bubbles'],['aurora','Aurora'],['fireflies','Fireflies'],['flow','Flow'],['galaxy','Galaxy']])}</div>
+      <div class="srow"><span>Background animation</span>${seg('st_fx',window.FX&&FX.on?FX.mode:'off',[['off','Off'],['network','Network'],['stars','Starfield'],['bubbles','Bubbles'],['aurora','Aurora'],['fireflies','Fireflies'],['flow','Flow'],['galaxy','Galaxy'],['solar','Solar system'],['planet','Planet']])}</div>
       <div class="dim small" style="margin-top:4px">All of them react to the mouse; click anywhere for a ripple.</div>
       <div class="srow"><span>Home widgets</span><label class="toggle"><input type="checkbox" id="st_wg" ${widgetsOn()?'checked':''}><span></span>servers online, problems, containers and the busiest servers at the top of the home page</label></div></div>
     <div class="sset"><h4>${ic('plus',15)} Defaults for new servers</h4>
