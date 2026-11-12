@@ -121,8 +121,8 @@ def save_keep():
 
 
 SETTINGS_JSON = os.path.join(CONF, "settings.json")
-THEMES = ("dark", "light", "system")
-ACCENTS = ("violet", "blue", "green", "orange", "pink", "teal")
+THEMES = ("dark", "light", "system", "nord", "dracula", "tokyo", "catppuccin", "gruvbox", "solarized", "solarized-light")
+ACCENTS = ("violet", "blue", "green", "orange", "pink", "teal", "theme")
 SETTINGS_DEF = {"theme": "dark", "accent": "violet", "idle": 20, "homecheck": True}
 
 
@@ -3618,6 +3618,23 @@ HTML = r"""<!doctype html>
 :root[data-theme=light] .bg i,:root[data-theme=system] .bg i{opacity:.1}
 @media (prefers-color-scheme: dark){:root[data-theme=system] .bg i{opacity:.3}}
 :root[data-theme=light] .btn.primary,:root[data-theme=light] .tag{color:#fff}
+/* theme gallery: full palettes (with data-accent=theme they use their own accent colours) */
+:root[data-theme=nord]{color-scheme:dark;--bg:#242933;--bg2:#2e3440;--glass:rgba(46,52,64,.66);--glass2:rgba(57,63,75,.58);--line:rgba(236,239,244,.08);--line2:rgba(236,239,244,.14);--fg:#eceff4;--mut:#a7b1c2;--dim:#6b7589;--ok:#a3be8c;--bad:#bf616a;--warn:#ebcb8b;--badt:#bf616a;--wx:236,239,244;--dx:27,31,38;--pn:46,52,64;--ov:18,20,26;--glow:color-mix(in srgb,var(--a1) 18%,#242933)}
+:root[data-theme=nord][data-accent=theme]{--a1:#88c0d0;--a1rgb:136,192,208;--a2:#81a1c1;--a2rgb:129,161,193;--amid:132,176,200;--at:color-mix(in srgb,#88c0d0 70%,#fff);--grad:linear-gradient(135deg,#88c0d0 0%,rgb(132,176,200) 50%,#81a1c1 100%)}
+:root[data-theme=dracula]{color-scheme:dark;--bg:#1d1e26;--bg2:#282a36;--glass:rgba(40,42,54,.66);--glass2:rgba(52,54,65,.58);--line:rgba(248,248,242,.08);--line2:rgba(248,248,242,.14);--fg:#f8f8f2;--mut:#b4b8d4;--dim:#6272a4;--ok:#50fa7b;--bad:#ff5555;--warn:#f1fa8c;--badt:#ff5555;--wx:248,248,242;--dx:22,22,28;--pn:40,42,54;--ov:14,15,19;--glow:color-mix(in srgb,var(--a1) 18%,#1d1e26)}
+:root[data-theme=dracula][data-accent=theme]{--a1:#bd93f9;--a1rgb:189,147,249;--a2:#ff79c6;--a2rgb:255,121,198;--amid:222,134,224;--at:color-mix(in srgb,#bd93f9 70%,#fff);--grad:linear-gradient(135deg,#bd93f9 0%,rgb(222,134,224) 50%,#ff79c6 100%)}
+:root[data-theme=tokyo]{color-scheme:dark;--bg:#13131a;--bg2:#1a1b26;--glass:rgba(26,27,38,.66);--glass2:rgba(36,38,50,.58);--line:rgba(192,202,245,.08);--line2:rgba(192,202,245,.14);--fg:#c0caf5;--mut:#9aa5ce;--dim:#565f89;--ok:#9ece6a;--bad:#f7768e;--warn:#e0af68;--badt:#f7768e;--wx:192,202,245;--dx:14,14,20;--pn:26,27,38;--ov:10,10,13;--glow:color-mix(in srgb,var(--a1) 18%,#13131a)}
+:root[data-theme=tokyo][data-accent=theme]{--a1:#7aa2f7;--a1rgb:122,162,247;--a2:#bb9af7;--a2rgb:187,154,247;--amid:154,158,247;--at:color-mix(in srgb,#7aa2f7 70%,#fff);--grad:linear-gradient(135deg,#7aa2f7 0%,rgb(154,158,247) 50%,#bb9af7 100%)}
+:root[data-theme=catppuccin]{color-scheme:dark;--bg:#11111b;--bg2:#1e1e2e;--glass:rgba(30,30,46,.66);--glass2:rgba(40,41,58,.58);--line:rgba(205,214,244,.08);--line2:rgba(205,214,244,.14);--fg:#cdd6f4;--mut:#a6adc8;--dim:#6c7086;--ok:#a6e3a1;--bad:#f38ba8;--warn:#f9e2af;--badt:#f38ba8;--wx:205,214,244;--dx:13,13,20;--pn:30,30,46;--ov:8,8,14;--glow:color-mix(in srgb,var(--a1) 18%,#11111b)}
+:root[data-theme=catppuccin][data-accent=theme]{--a1:#cba6f7;--a1rgb:203,166,247;--a2:#89b4fa;--a2rgb:137,180,250;--amid:170,173,248;--at:color-mix(in srgb,#cba6f7 70%,#fff);--grad:linear-gradient(135deg,#cba6f7 0%,rgb(170,173,248) 50%,#89b4fa 100%)}
+:root[data-theme=gruvbox]{color-scheme:dark;--bg:#1d2021;--bg2:#282828;--glass:rgba(40,40,40,.66);--glass2:rgba(52,51,48,.58);--line:rgba(235,219,178,.08);--line2:rgba(235,219,178,.14);--fg:#ebdbb2;--mut:#bdae93;--dim:#7c6f64;--ok:#b8bb26;--bad:#fb4934;--warn:#fabd2f;--badt:#fb4934;--wx:235,219,178;--dx:22,24,25;--pn:40,40,40;--ov:14,16,16;--glow:color-mix(in srgb,var(--a1) 18%,#1d2021)}
+:root[data-theme=gruvbox][data-accent=theme]{--a1:#fe8019;--a1rgb:254,128,25;--a2:#fabd2f;--a2rgb:250,189,47;--amid:252,158,36;--at:color-mix(in srgb,#fe8019 70%,#fff);--grad:linear-gradient(135deg,#fe8019 0%,rgb(252,158,36) 50%,#fabd2f 100%)}
+:root[data-theme=solarized]{color-scheme:dark;--bg:#00212b;--bg2:#002b36;--glass:rgba(0,43,54,.66);--glass2:rgba(14,54,63,.58);--line:rgba(228,221,200,.08);--line2:rgba(228,221,200,.14);--fg:#e4ddc8;--mut:#93a1a1;--dim:#5f747b;--ok:#859900;--bad:#dc322f;--warn:#b58900;--badt:#dc322f;--wx:228,221,200;--dx:0,25,32;--pn:0,43,54;--ov:0,16,22;--glow:color-mix(in srgb,var(--a1) 18%,#00212b)}
+:root[data-theme=solarized][data-accent=theme]{--a1:#268bd2;--a1rgb:38,139,210;--a2:#2aa198;--a2rgb:42,161,152;--amid:40,150,181;--at:color-mix(in srgb,#268bd2 70%,#fff);--grad:linear-gradient(135deg,#268bd2 0%,rgb(40,150,181) 50%,#2aa198 100%)}
+:root[data-theme=solarized-light]{color-scheme:light;--bg:#f4ecd6;--bg2:#fdf6e3;--glass:rgba(253,246,227,.82);--glass2:rgba(253,246,227,.65);--line:rgba(7,54,66,.10);--line2:rgba(7,54,66,.18);--fg:#073642;--mut:#586e75;--dim:#93a1a1;--ok:#5f7a00;--bad:#c0261f;--warn:#946f00;--badt:#c0261f;--wx:7,54,66;--dx:253,246,227;--pn:253,246,227;--ov:7,54,66;--glow:color-mix(in srgb,var(--a1) 14%,transparent);--shadow:0 10px 30px -12px rgba(7,54,66,.25)}
+:root[data-theme=solarized-light][data-accent=theme]{--a1:#268bd2;--a1rgb:38,139,210;--a2:#2aa198;--a2rgb:42,161,152;--amid:40,150,181;--at:color-mix(in srgb,#268bd2 80%,#000);--grad:linear-gradient(135deg,#268bd2 0%,rgb(40,150,181) 50%,#2aa198 100%)}
+:root[data-theme=solarized-light] .bg i{opacity:.1}
+:root[data-theme=solarized-light] .btn.primary,:root[data-theme=solarized-light] .tag{color:#fff}
 *{box-sizing:border-box}html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--fg);font:13.5px/1.5 var(--sans);overflow:hidden;display:flex;flex-direction:column;-webkit-font-smoothing:antialiased}
 ::selection{background:rgba(var(--a1rgb),.4)}
@@ -3769,6 +3786,26 @@ kbd{font:500 10.5px var(--mono);padding:2px 6px;border-radius:5px;border:1px sol
   color:var(--tg);background:color-mix(in srgb,var(--tg) 16%,transparent);border:1px solid color-mix(in srgb,var(--tg) 40%,transparent)}
 .tlabel.dot{width:9px;height:9px;padding:0;border-radius:50%;background:var(--tg);vertical-align:1px}
 .wt .tgd{width:7px;height:7px;border-radius:50%;background:var(--tg);flex:none}
+.sset .seg{flex-wrap:wrap}
+.thgal{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px;margin-bottom:6px}
+.thc{border:1.5px solid var(--line2);background:none;border-radius:11px;padding:6px;cursor:pointer;color:var(--fg);display:flex;flex-direction:column;gap:5px;text-align:left;transition:.12s}
+.thc:hover{border-color:rgba(var(--a1rgb),.6)}.thc.on{border-color:var(--a1);box-shadow:0 0 0 2px rgba(var(--a1rgb),.3)}
+.thp{display:block;height:46px;border-radius:7px;padding:7px;position:relative;overflow:hidden;border:1px solid rgba(128,128,128,.25)}
+.thp i{display:flex;flex-direction:column;gap:4px;height:100%;border-radius:5px;padding:5px 6px}
+.thp b{display:block;height:4px;width:65%;border-radius:2px}.thp em{display:block;height:6px;width:50%;border-radius:3px;margin-top:auto}
+.thn{font-size:11.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sw.thsw{background:var(--tg)}
+.wgrow{display:grid;grid-template-columns:repeat(3,minmax(150px,1fr)) minmax(260px,1.6fr);gap:12px;margin:0 0 22px}
+@media(max-width:900px){.wgrow{grid-template-columns:1fr 1fr}}
+.wg{padding:12px 14px;border-radius:12px;background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(10px);min-width:0;display:flex;flex-direction:column;gap:4px}
+.wg[data-wst]{cursor:pointer}.wg[data-wst]:hover{border-color:rgba(var(--a1rgb),.5)}
+.wg.wbad{border-color:color-mix(in srgb,var(--bad) 45%,transparent);background:color-mix(in srgb,var(--bad) 7%,var(--glass))}
+.wgl{font-size:11.5px;color:var(--mut);display:flex;align-items:center;gap:6px;font-weight:500}
+.wgv{display:flex;align-items:baseline;gap:6px}.wgv b{font-size:24px;line-height:1.15;font-weight:700;display:flex;align-items:center}
+.wgs{font-size:11.5px;color:var(--dim)}.wgs a{color:var(--at);cursor:pointer}.wgs a:hover{text-decoration:underline}
+.wgm{display:grid;grid-template-columns:34px 1fr auto;align-items:center;gap:2px 8px;font-size:12px;cursor:pointer;padding:2px 0;border-radius:6px}
+.wgm:hover b{color:var(--at)}.wgm b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wgm i{grid-column:2/4;height:3px;border-radius:2px;background:rgba(var(--wx),.08);overflow:hidden}.wgm u{display:block;height:100%;border-radius:2px}
 .swrow{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
 .sw{width:24px;height:24px;border-radius:50%;border:2px solid transparent;cursor:pointer;background:var(--tg);padding:0;outline:none;transition:.12s}
 .sw:hover{transform:scale(1.12)}.sw.on{border-color:var(--fg);box-shadow:0 0 0 2px var(--bg2) inset}
@@ -4595,7 +4632,7 @@ function mergeFleet(list){const by=Object.fromEntries((list||[]).map(x=>[x.name,
 function renderPTabs(){$$('#ptabs a').forEach(a=>a.classList.toggle('on',a.dataset.pg===S.page))}
 $('#ptabs').onclick=async e=>{const a=e.target.closest('[data-pg]');if(!a)return;if(!EMBED&&WT.cur)wtShow(null);
   if(a.dataset.pg===S.page&&S.view==='home')return;if(!await closeDetail())return;
-  S.page=a.dataset.pg;S.hgroup=null;S.hq='';S.sel=null;try{localStorage.setItem('dctl.page',S.page)}catch(_){}S.fleet=[];S.layout=null;loadHome()};
+  S.page=a.dataset.pg;S.hgroup=null;S.hq='';S.sel=null;S.hstate=null;try{localStorage.setItem('dctl.page',S.page)}catch(_){}S.fleet=[];S.layout=null;loadHome()};
 let scanning=false;
 async function bgScan(check){const pg=S.page,may=s=>HC||check||s.keep;   // status check off: leave the other servers alone
   const names=S.fleet.filter(s=>s.state!=='unreachable'&&s.state!=='unknown'&&may(s)).map(s=>s.name);if(!names.length)return;
@@ -4617,7 +4654,10 @@ function renderHome(quiet){
   const online=names=>names.filter(n=>by[n]&&!OFF.includes(by[n].state)&&!notChecked(by[n])).length;
   const empty=!L.ungrouped.length&&!L.groups.length,q=(S.hq||'').toLowerCase().trim();
   let body;
-  if(q){const all=[...L.ungrouped,...L.groups.flatMap(g=>g.servers)].filter(n=>by[n]&&(n.toLowerCase().includes(q)||(by[n].host||'').toLowerCase().includes(q)));
+  const SF={off:['offline',s=>OFF.includes(s.state)&&!notChecked(s)],locked:['locked (sudo password needed)',s=>s.state==='need_password'],nc:['not checked',s=>notChecked(s)]};
+  if(S.hstate&&SF[S.hstate]&&!q){const [lbl,f]=SF[S.hstate],all=[...L.ungrouped,...L.groups.flatMap(g=>g.servers)].filter(n=>by[n]&&f(by[n]));
+    body=`<div class="thd" style="display:flex;align-items:center;gap:8px">${all.length} ${lbl} server${all.length==1?'':'s'} <button class="btn ghost sm" data-hclr>${ic('x',12)} Show all</button></div>${all.length?tiles(all,null):''}`}
+  else if(q){const all=[...L.ungrouped,...L.groups.flatMap(g=>g.servers)].filter(n=>by[n]&&(n.toLowerCase().includes(q)||(by[n].host||'').toLowerCase().includes(q)));
     body=`<div class="thd">${all.length} server${all.length==1?'':'s'} matching “${esc(S.hq)}”</div>${all.length?tiles(all,null):''}`}
   else if(S.hgroup){const gi=L.groups.findIndex(g=>g.name===S.hgroup),g=L.groups[gi],subs=subsOf(L,g.name),all=gAll(L,g);
     const first=!L.groups.slice(0,gi).some(x=>(x.parent||'')===(g.parent||''));
@@ -4631,7 +4671,7 @@ function renderHome(quiet){
       <button class="btn ghost sm" data-gact="del" data-g="${esc(g.name)}">${ic('x',13)} Delete ${g.parent?'subgroup':'group'}</button></span></div>
       ${subs.length?`<section class="gsec"><div class="thd">Subgroups <span class="gcount">${subs.length}</span></div><div class="tgrid">${subs.map(x=>gtile(x,by,++i)).join('')}</div></section>
       <section class="gsec"><div class="thd">${g.servers.length?'Servers directly in '+esc(g.name):'Servers'} <span class="gcount">${g.servers.length}</span></div>${tiles(g.servers,g.name)}</section>`:tiles(g.servers,g.name)}`}
-  else{const top=L.groups.filter(g=>!g.parent);body=`${top.length?`<section class="gsec"><div class="thd">Groups <span class="gcount">${top.length}</span></div><div class="tgrid">${top.map(g=>gtile(g,by,++i)).join('')}</div></section>`:''}
+  else{const top=L.groups.filter(g=>!g.parent);body=`${homeWidgets(L,by)}${top.length?`<section class="gsec"><div class="thd">Groups <span class="gcount">${top.length}</span></div><div class="tgrid">${top.map(g=>gtile(g,by,++i)).join('')}</div></section>`:''}
     ${L.ungrouped.length||!L.groups.length?`<section class="gsec" data-dropg=""><div class="thd">${L.groups.length?'Servers not in a group':'Servers'} <span class="gcount">${L.ungrouped.length}</span></div>${tiles(L.ungrouped,'')}</section>`:''}`}
   $('#home').innerHTML=`
   <div class="hero" style="align-items:center;margin-bottom:18px"><div>
@@ -4646,6 +4686,28 @@ function renderHome(quiet){
   $('#hsel').onclick=()=>selMode(!S.sel);$('#home').classList.toggle('selmode',!!S.sel);selBar();
 }
 const subsOf=(L,n)=>L.groups.filter(g=>g.parent===n),gAll=(L,g)=>[...g.servers,...subsOf(L,g.name).flatMap(x=>x.servers)];
+
+// ---------- widgets at the top of the home page ----------
+function widgetsOn(){try{return localStorage.getItem('dctl.widgets')!=='0'}catch(_){return true}}
+function homeWidgets(L,by){if(!widgetsOn())return'';
+  const all=[...new Set([...L.ungrouped,...L.groups.flatMap(g=>g.servers)])].map(n=>by[n]).filter(Boolean);if(!all.length)return'';
+  const pm=S.page==='pm2',nc=all.filter(notChecked),ck=all.filter(s=>!notChecked(s)),off=ck.filter(s=>OFF.includes(s.state)),lock=ck.filter(s=>s.state==='need_password'),up=ck.filter(s=>!OFF.includes(s.state));
+  let run=0,tot=0,stp=0;
+  if(pm){for(const s of up){const p=pmSum(s.name);if(p){run+=p.on;tot+=p.all}}}else{for(const s of up){const c=counts(s);if(c){run+=c.run;tot+=c.all}}}stp=tot-run;
+  const top=(f)=>up.map(s=>[s,f(s.m||{})]).filter(x=>x[1]!=null).sort((a,b)=>b[1]-a[1])[0];
+  const disk=top(m=>m.disk),cpu=top(m=>cpuPct(m)),mem=top(m=>m.mem);
+  const meter=(x,l)=>x?`<div class="wgm" data-open="${esc(x[0].name)}" title="Open ${esc(x[0].name)}"><span class="dim">${l}</span><b class="grow">${esc(x[0].name)}</b><span style="color:${pcol(clamp(x[1]))}">${Math.round(clamp(x[1]))}%</span><i><u style="width:${clamp(x[1])}%;background:${pcol(clamp(x[1]))}"></u></i></div>`:'';
+  const bad=off.length+lock.length;
+  return `<section class="wgrow">
+    <div class="wg"><div class="wgl">${ic('server',14)} Servers</div><div class="wgv"><b style="color:var(--ok)">${up.length}</b><span class="dim">/ ${all.length} online</span></div>
+      <div class="wgs">${nc.length?`<a data-wst="nc">${nc.length} not checked</a>`:'all checked'}</div></div>
+    <div class="wg ${bad?'wbad':''}" ${off.length?'data-wst="off"':lock.length?'data-wst="locked"':''}><div class="wgl">${ic('alert',14)} Needs attention</div>
+      <div class="wgv">${bad?`<b style="color:var(--bad)">${bad}</b><span class="dim">server${bad==1?'':'s'}</span>`:`<b style="color:var(--ok)">${ic('check',18)}</b><span class="dim">all good</span>`}</div>
+      <div class="wgs">${off.length?`<a data-wst="off">${off.length} offline</a>`:''}${off.length&&lock.length?' · ':''}${lock.length?`<a data-wst="locked">${lock.length} locked</a>`:''}${bad?'':(ck.length?'every checked server answers':'nothing checked yet')}</div></div>
+    <div class="wg"><div class="wgl">${ic(pm?'bolt':'box',14)} ${pm?'PM2 processes':'Containers'}</div><div class="wgv"><b>${run}</b><span class="dim">/ ${tot} running</span></div>
+      <div class="wgs">${stp?`<span style="color:var(--warn)">${stp} stopped</span>`:tot?'all running':'—'}</div></div>
+    <div class="wg wide"><div class="wgl">${ic('cpu',14)} Busiest servers</div>${meter(disk,'Disk')}${meter(cpu,'CPU')}${meter(mem,'RAM')}${disk||cpu||mem?'':'<div class="wgs">no data yet</div>'}</div>
+  </section>`}
 function gtile(g,by,i){const L=S.layout,sub=subsOf(L,g.name).length,ss=gAll(L,g).map(n=>by[n]).filter(Boolean),nc=ss.filter(notChecked).length,on=ss.filter(s=>!OFF.includes(s.state)&&!notChecked(s)).length,off=ss.length-on-nc;
   const lock=ss.filter(s=>s.state==='need_password').length,run=S.page==='pm2'?null:ss.reduce((a,s)=>a+((counts(s)||{}).run||0),0);
   const gc=g.color?TAGC[g.color]:'';
@@ -4698,6 +4760,8 @@ $('#home').addEventListener('click',async e=>{
   const mn=e.target.closest('[data-menu]'),ga=e.target.closest('[data-gact]'),ad=e.target.closest('[data-addg]'),op=e.target.closest('[data-open]');
   if(mn){e.stopPropagation();return serverMenu(mn.dataset.menu)}
   const og=e.target.closest('[data-opg]');if(og){S.hgroup=og.dataset.opg;S.hq='';renderHome(true);window.scrollTo(0,0);return}
+  const ws=e.target.closest('[data-wst]');if(ws&&!e.target.closest('[data-open]')){S.hstate=ws.dataset.wst;renderHome(true);return}
+  if(e.target.closest('[data-hclr]')){S.hstate=null;renderHome(true);return}
   const gb=e.target.closest('[data-gback]');if(gb){S.hgroup=gb.dataset.gback||null;renderHome(true);return}
   if(ga){const g=ga.dataset.g,a=ga.dataset.gact;
     if(a==='col'){S.gcol[S.page+':'+g]=!S.gcol[S.page+':'+g];renderHome(true)}
@@ -6072,6 +6136,7 @@ async function fbAct(a,full,it){
     catch(e){toast('Copy failed: '+esc(e.message),'bad')}}}
 
 // ---------- settings ----------
+const THEMES=[{"id": "dark", "name": "Dark", "light": false, "bg": "#06070c", "pn": "#141724", "fg": "#eceef6", "a1": "#7c5cff", "a2": "#00d4ff", "pal": false}, {"id": "light", "name": "Light", "light": true, "bg": "#eef0f6", "pn": "#ffffff", "fg": "#161925", "a1": "#7c5cff", "a2": "#00d4ff", "pal": false}, {"id": "system", "name": "Same as system", "light": false, "bg": "#06070c", "pn": "#eef0f6", "fg": "#8a8fa8", "a1": "#7c5cff", "a2": "#00d4ff", "pal": false}, {"id": "nord", "name": "Nord", "light": false, "bg": "#242933", "pn": "#2e3440", "fg": "#eceff4", "a1": "#88c0d0", "a2": "#81a1c1", "pal": true}, {"id": "dracula", "name": "Dracula", "light": false, "bg": "#1d1e26", "pn": "#282a36", "fg": "#f8f8f2", "a1": "#bd93f9", "a2": "#ff79c6", "pal": true}, {"id": "tokyo", "name": "Tokyo Night", "light": false, "bg": "#13131a", "pn": "#1a1b26", "fg": "#c0caf5", "a1": "#7aa2f7", "a2": "#bb9af7", "pal": true}, {"id": "catppuccin", "name": "Catppuccin", "light": false, "bg": "#11111b", "pn": "#1e1e2e", "fg": "#cdd6f4", "a1": "#cba6f7", "a2": "#89b4fa", "pal": true}, {"id": "gruvbox", "name": "Gruvbox", "light": false, "bg": "#1d2021", "pn": "#282828", "fg": "#ebdbb2", "a1": "#fe8019", "a2": "#fabd2f", "pal": true}, {"id": "solarized", "name": "Solarized Dark", "light": false, "bg": "#00212b", "pn": "#002b36", "fg": "#e4ddc8", "a1": "#268bd2", "a2": "#2aa198", "pal": true}, {"id": "solarized-light", "name": "Solarized Light", "light": true, "bg": "#f4ecd6", "pn": "#fdf6e3", "fg": "#073642", "a1": "#268bd2", "a2": "#2aa198", "pal": true}];
 const ACCC={violet:'#7c5cff',blue:'#3b82f6',green:'#10b981',orange:'#f97316',pink:'#ec4899',teal:'#14b8a6'};
 function applyLook(theme,accent){const R=document.documentElement;if(theme)R.dataset.theme=theme;if(accent)R.dataset.accent=accent;
   document.querySelectorAll('iframe').forEach(f=>{try{const d=f.contentDocument.documentElement;if(theme)d.dataset.theme=theme;if(accent)d.dataset.accent=accent}catch(_){}});
@@ -6108,10 +6173,14 @@ async function openSettings(){
   const seg=(id,cur,opts)=>`<div class="seg" id="${id}">${opts.map(([v,l])=>`<button data-v="${v}" class="${v===cur?'on':''}">${l}</button>`).join('')}</div>`;
   modal(`<div class="form"><h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('cog',18)}</span> Settings</h3>
     <div class="sset"><h4>${ic('cog',15)} Appearance</h4>
-      <div class="srow"><span>Theme</span>${seg('st_theme',st.theme,[['dark','Dark'],['light','Light'],['system','Same as system']])}</div>
-      <div class="srow"><span>Accent colour</span><div class="swrow" id="st_acc">${Object.entries(ACCC).map(([k,c])=>`<button class="sw ${k===st.accent?'on':''}" data-acc="${k}" style="--tg:${c}" title="${k}"></button>`).join('')}</div></div>
+      <div class="small mut" style="margin:2px 0 6px">Theme</div>
+      <div class="thgal" id="st_theme">${THEMES.map(t=>`<button class="thc ${t.id===st.theme?'on':''}" data-v="${t.id}" title="${esc(t.name)}">
+        <span class="thp" style="background:${t.id==='system'?`linear-gradient(135deg,${t.bg} 50%,${t.pn} 50%)`:t.bg}"><i style="background:${t.id==='system'?'transparent':t.pn}"><b style="background:${t.fg}"></b><b style="background:${t.fg};width:40%;opacity:.5"></b><em style="background:linear-gradient(90deg,${t.a1},${t.a2})"></em></i></span>
+        <span class="thn">${esc(t.name)}</span></button>`).join('')}</div>
+      <div class="srow"><span>Accent colour</span><div class="swrow" id="st_acc"><button class="sw thsw ${st.accent==='theme'?'on':''} ${(THEMES.find(t=>t.id===st.theme)||{}).pal?'':'hidden'}" data-acc="theme" title="The theme's own colours" style="--tg:linear-gradient(135deg,${(THEMES.find(t=>t.id===st.theme)||THEMES[0]).a1},${(THEMES.find(t=>t.id===st.theme)||THEMES[0]).a2})"></button>${Object.entries(ACCC).map(([k,c])=>`<button class="sw ${k===st.accent?'on':''}" data-acc="${k}" style="--tg:${c}" title="${k}"></button>`).join('')}</div></div>
       <div class="srow"><span>Background animation</span>${seg('st_fx',window.FX&&FX.on?FX.mode:'off',[['off','Off'],['network','Network'],['stars','Starfield'],['bubbles','Bubbles'],['aurora','Aurora'],['fireflies','Fireflies'],['flow','Flow'],['galaxy','Galaxy']])}</div>
-      <div class="dim small" style="margin-top:4px">All of them react to the mouse; click anywhere for a ripple.</div></div>
+      <div class="dim small" style="margin-top:4px">All of them react to the mouse; click anywhere for a ripple.</div>
+      <div class="srow"><span>Home widgets</span><label class="toggle"><input type="checkbox" id="st_wg" ${widgetsOn()?'checked':''}><span></span>servers online, problems, containers and the busiest servers at the top of the home page</label></div></div>
     <div class="sset"><h4>${ic('plus',15)} Defaults for new servers</h4>
       <div class="dim small">Pre-filled in <b>Add server → New server</b>.</div>
       <div class="two" style="grid-template-columns:1fr 2fr 90px;margin-top:6px"><div><label>SSH user</label><input id="st_user" value="${esc(d.user||'')}" placeholder="ubuntu"></div>
@@ -6128,11 +6197,15 @@ async function openSettings(){
     <div class="sset"><h4>${ic('info',15)} About</h4><div class="small">dctl <b>${esc(j.version||'')}</b> · settings in <code>${esc(j.conf)}</code></div></div>
     <div class="row end" style="margin-top:14px"><button class="btn primary" id="mno">Done</button></div></div>`,'stall');
   const save=async(set)=>{try{await api('/api/settings',{set})}catch(e){toast(esc(e.message),'bad')}};
-  $$('#st_theme [data-v]').forEach(b=>b.onclick=()=>{$$('#st_theme [data-v]').forEach(x=>x.classList.toggle('on',x===b));applyLook(b.dataset.v);save({theme:b.dataset.v})});
+  $$('#st_theme [data-v]').forEach(b=>b.onclick=()=>{$$('#st_theme [data-v]').forEach(x=>x.classList.toggle('on',x===b));const t=THEMES.find(x=>x.id===b.dataset.v),cur=document.documentElement.dataset.accent;
+    const acc=t.pal?'theme':(cur==='theme'?'violet':null),tsw=$('#st_acc .thsw');tsw.classList.toggle('hidden',!t.pal);if(t.pal)tsw.style.setProperty('--tg',`linear-gradient(135deg,${t.a1},${t.a2})`);
+    if(acc)$$('#st_acc [data-acc]').forEach(x=>x.classList.toggle('on',x.dataset.acc===acc));
+    applyLook(b.dataset.v,acc);save(acc?{theme:b.dataset.v,accent:acc}:{theme:b.dataset.v})});
   $$('#st_acc [data-acc]').forEach(b=>b.onclick=()=>{$$('#st_acc [data-acc]').forEach(x=>x.classList.toggle('on',x===b));applyLook(null,b.dataset.acc);save({accent:b.dataset.acc})});
   $$('#st_fx [data-v]').forEach(b=>b.onclick=()=>{$$('#st_fx [data-v]').forEach(x=>x.classList.toggle('on',x===b));if(!window.FX)return;
     if(b.dataset.v==='off')FX.set(false);else{FX.setMode(b.dataset.v);if(!FX.on)FX.set(true)}});
   lockSettings();
+  $('#st_wg').onchange=e=>{try{localStorage.setItem('dctl.widgets',e.target.checked?'1':'0')}catch(_){}if(S.view==='home')renderHome(true)};
   $('#st_hc').onchange=async e=>{HC=e.target.checked;await save({homecheck:HC});document.documentElement.dataset.hc=HC?'1':'0';
     toast(HC?'Home page checks all servers again':'Home page no longer connects to servers by itself','ok');if(S.view==='home'){S.layout=null;loadHome()}};
   let it;$('#st_idle').oninput=e=>{clearTimeout(it);it=setTimeout(()=>{const v=+e.target.value;if(v>=5&&v<=3600)save({idle:v})},600)};
