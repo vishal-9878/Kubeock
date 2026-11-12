@@ -3728,13 +3728,11 @@ body{margin:0;background:var(--bg);color:var(--fg);font:13.5px/1.5 var(--sans);o
 .bg i:nth-child(1){width:520px;height:520px;background:var(--a1);top:-160px;left:-120px}
 .bg i:nth-child(2){width:460px;height:460px;background:var(--a2);top:20%;right:-160px;animation-delay:-7s;opacity:.22}
 .bg i:nth-child(3){width:420px;height:420px;background:#ff3d9a;bottom:-200px;left:30%;animation-delay:-14s;opacity:.14}
-/* interactive layer: particles drawn on the canvas, plus a glow and a brighter grid that follow the mouse */
+/* interactive layer: the animation is drawn on the canvas, plus a soft glow that follows the mouse */
 .bg canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
-.bg em,.bg b{position:absolute;inset:0;pointer-events:none;opacity:var(--mo,0);transition:opacity .6s}
+.bg em{position:absolute;inset:0;pointer-events:none;opacity:var(--mo,0);transition:opacity .6s}
 .bg em{background:radial-gradient(520px circle at var(--mx,-999px) var(--my,-999px),rgba(var(--a1rgb),.2),rgba(var(--a2rgb),.08) 45%,transparent 70%)}
-.bg b{background-image:linear-gradient(rgba(var(--a1rgb),.24) 1px,transparent 1px),linear-gradient(90deg,rgba(var(--a1rgb),.24) 1px,transparent 1px);background-size:44px 44px;
-  -webkit-mask-image:radial-gradient(240px circle at var(--mx,-999px) var(--my,-999px),#000,transparent 75%);mask-image:radial-gradient(240px circle at var(--mx,-999px) var(--my,-999px),#000,transparent 75%)}
-body.nofx .bg canvas,body.nofx .bg em,body.nofx .bg b{display:none}
+body.nofx .bg canvas,body.nofx .bg em{display:none}
 @keyframes float{0%,100%{transform:translate(0,0) scale(1)}33%{transform:translate(60px,40px) scale(1.08)}66%{transform:translate(-40px,30px) scale(.95)}}
 
 /* generic */
@@ -4225,7 +4223,7 @@ body.dnd .gtile,body.dnd .stile{transition:none}body.dnd .stile:hover,body.dnd .
 @media (max-width:640px){.crow{grid-template-columns:1fr}.crow .bars{display:none}.top{padding:10px 14px}#crumb{display:none}}
 /*K8S_CSS*/
 </style></head><body>
-<div class="bg"><i></i><i></i><i></i><canvas id="fx"></canvas><em></em><b></b></div>
+<div class="bg"><i></i><i></i><i></i><canvas id="fx"></canvas><em></em></div>
 <header class="top">
   <div class="brand" id="logo"><img src="/icon.png" alt="" class="logo-img"><span>dctl</span></div>
   <nav class="ptabs" id="ptabs"><a data-pg="docker"><span class="mi" data-i="box"></span>Docker</a><a data-pg="pm2"><span class="mi" data-i="bolt"></span>PM2</a><a data-pg="k8s"><span class="mi" data-i="k8s"></span>Kubernetes</a></nav>
@@ -4446,7 +4444,7 @@ const FX=EMBED?null:(()=>{
   let on=(()=>{try{return localStorage.getItem('dctl.fx')!=='0'}catch(_){return true}})();
   let W=0,H=0,dpr=1,P=[],R=[],raf=0,last=0,idle=0,odd=false;
   const m={x:-999,y:-999,tx:-999,ty:-999,in:false,t:0};
-  function size(){dpr=Math.min(devicePixelRatio||1,1.5);W=innerWidth;H=innerHeight;cv.width=W*dpr;cv.height=H*dpr;cx.setTransform(dpr,0,0,dpr,0,0);
+  function size(){dpr=Math.min(devicePixelRatio||1,mode==='planet'?2:1.5);W=innerWidth;H=innerHeight;cv.width=W*dpr;cv.height=H*dpr;cx.setTransform(dpr,0,0,dpr,0,0);
     init();if(!raf)draw(performance.now(),true)}
   function init(){
     if(mode==='network'){const n=Math.max(40,Math.min(150,Math.round(W*H/12000)));
@@ -4461,7 +4459,7 @@ const FX=EMBED?null:(()=>{
     else if(mode==='flow'){const n=Math.round(Math.max(250,Math.min(700,W*H/2200)));while(FL.length<n)FL.push(flp());FL.length=n;cx.clearRect(0,0,W,H)}
     else if(mode==='galaxy'){const n=Math.round(Math.max(1200,Math.min(2600,W*H/450)));ox=W/2;oy=H/2;while(GX.length<n)GX.push(gstar());GX.length=n}
     if(mode==='solar'||mode==='planet'){const n=Math.round(Math.max(120,Math.min(380,W*H/5000)));SS=[];for(let i=0;i<n;i++)SS.push({x:Math.random()*W,y:Math.random()*H,r:Math.random()<.08?1.6:Math.random()*1.1+.3,tw:Math.random()*6.283,f:.02+Math.random()*.04,d:Math.random()});
-      ox=W/2;oy=H/2;CM=[];if(mode==='solar'&&!PL[0].a)PL.forEach((p,i)=>p.a=Math.random()*6.283)}}
+      ox=W/2;oy=H/2;CM=[];if(mode==='planet'){JS=[];NEB=null}if(mode==='solar'&&!PL[0].a)PL.forEach((p,i)=>p.a=Math.random()*6.283)}}
   // ---- network: drifting points joined by lines, swirling around the mouse
   function netStep(dt){const RA=260,mx=m.x,my=m.y,near=m.in;
     for(const p of P){
@@ -4599,23 +4597,77 @@ const FX=EMBED?null:(()=>{
     cx.fillStyle=g;cx.beginPath();cx.arc(ox,oy,sr*6*pul,0,6.283);cx.fill();
     pos.filter(o=>o.z>=0).sort((a,b)=>a.z-b.z).forEach(drawP);
     comets(dt)}
-  // ---- planet: a big ringed planet rising in the corner, with moons and shooting stars; the mouse moves it a little
-  function planetRender(dt){spaceStars(.02);
-    const R=Math.min(W,H)*.4,px=W*.83-(m.in?(m.x-W/2)*.04:0),py=H*.84-(m.in?(m.y-H/2)*.04:0),c0=COLS[0],c1=COLS[2];
-    const glow=cx.createRadialGradient(px,py,R*.9,px,py,R*1.35);glow.addColorStop(0,`rgba(${c1},.32)`);glow.addColorStop(1,`rgba(${c1},0)`);
-    cx.fillStyle=glow;cx.beginPath();cx.arc(px,py,R*1.35,0,6.283);cx.fill();
-    const ring=(a0,a1,al)=>{for(const [k,w,o] of [[1.42,R*.09,.6],[1.62,R*.07,.45],[1.82,R*.035,.32]]){cx.strokeStyle=`rgba(${c1},${(o*al).toFixed(2)})`;cx.lineWidth=w;cx.beginPath();cx.ellipse(px,py,R*k,R*k*.3,-.32,a0,a1);cx.stroke()}};
-    ring(Math.PI,2*Math.PI,.55);
-    const mn=[{d:2.25,sp:.0022,s:.07,c:'#cfd2da',ph:0},{d:2.9,sp:.0013,s:.045,c:'#e9c79a',ph:2.4}].map(o=>{const a=wt*o.sp*600+o.ph;return{...o,x:px+Math.cos(a)*R*o.d,y:py+Math.sin(a)*R*o.d*.3-R*.25,z:Math.sin(a)}});
-    mn.filter(o=>o.z<0).forEach(o=>sphere(o.x,o.y,R*o.s,o.c,-.7,-.7));
-    const g=cx.createRadialGradient(px-R*.35,py-R*.45,R*.1,px,py,R);g.addColorStop(0,`rgba(${c1},1)`);g.addColorStop(.55,`rgba(${c0},1)`);g.addColorStop(1,'rgba(8,8,20,1)');
-    cx.fillStyle=g;cx.beginPath();cx.arc(px,py,R,0,6.283);cx.fill();
-    cx.save();cx.beginPath();cx.arc(px,py,R,0,6.283);cx.clip();
-    for(let i=0;i<14;i++){const yy=py-R+i*R*.15+Math.sin(wt*.6+i)*R*.02,a=.025+.035*Math.sin(i*1.7+wt*.3);cx.fillStyle=`rgba(255,255,255,${Math.abs(a).toFixed(3)})`;cx.beginPath();cx.ellipse(px+Math.sin(wt*.2+i)*R*.1,yy,R*1.1,R*.035+R*.02*Math.abs(Math.sin(i)),-.12,0,6.283);cx.fill()}
-    const sh=cx.createLinearGradient(px-R*.6,py-R*.6,px+R*.7,py+R*.4);sh.addColorStop(0,'rgba(0,0,0,0)');sh.addColorStop(.6,'rgba(0,0,0,.35)');sh.addColorStop(1,'rgba(0,0,0,.8)');cx.fillStyle=sh;cx.fillRect(px-R,py-R,R*2,R*2);
-    cx.restore();
-    ring(0,Math.PI,1);
-    mn.filter(o=>o.z>=0).forEach(o=>sphere(o.x,o.y,R*o.s,o.c,-.7,-.7));
+  // ---- space journey (mode 'planet'): the app is a spaceship flying through the galaxy; new planets come towards it
+  // and pass by. Planet surfaces are generated (value-noise textures, lighting, atmosphere, rings) at 512 px for a sharp look.
+  const HP=new Uint8Array(512);(()=>{const p=[...Array(256).keys()];for(let i=255;i>0;i--){const j=Math.random()*(i+1)|0;[p[i],p[j]]=[p[j],p[i]]}for(let i=0;i<512;i++)HP[i]=p[i&255]})();
+  function vn(x,y){const xi=Math.floor(x),yi=Math.floor(y),xf=x-xi,yf=y-yi,u=xf*xf*(3-2*xf),v=yf*yf*(3-2*yf),h=(i,j)=>HP[(HP[i&255]+(j&255))&511]/255;
+    const a=h(xi,yi),b=h(xi+1,yi),c=h(xi,yi+1),d=h(xi+1,yi+1);return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v}
+  function fbm(x,y,o){let s=0,a=.5,f=1;for(let i=0;i<o;i++){s+=a*vn(x*f,y*f);f*=2.03;a*=.5}return s}
+  const mixc=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
+  const PTYPES=['gas','earth','rock','ice','lava','gas','alien'];
+  function makePlanet(type){const S=512,ring=type==='gas'&&Math.random()<.65||type==='ice'&&Math.random()<.3,D=ring?Math.round(S*.42):Math.round(S*.78),r=D/2;   // glow (1.22 r) and rings (2.25 r) stay inside the sprite
+    const body=document.createElement('canvas');body.width=body.height=D;const bx=body.getContext('2d'),img=bx.createImageData(D,D),px=img.data;
+    const ox2=Math.random()*100,oy2=Math.random()*100,L=[-.62,-.48,.62],ll=Math.hypot(...L);L[0]/=ll;L[1]/=ll;L[2]/=ll;
+    const pal={gas:[[214,170,120],[160,100,70],[236,214,176],[120,80,60],[200,150,110]],gas2:[[120,150,220],[70,90,170],[180,200,240],[50,60,130],[150,170,230]],
+      rock:[[120,104,92],[205,185,160]],ice:[[210,236,250],[140,195,230]],alien:[[150,90,220],[60,200,200]]};
+    const g2=Math.random()<.5?pal.gas:pal.gas2,tilt=(Math.random()-.5)*.5,ct=Math.cos(tilt),st=Math.sin(tilt);
+    const craters=[];if(type==='rock'||type==='ice')for(let i=0;i<26;i++)craters.push([Math.random()*2-1,Math.random()*2-1,.03+Math.random()**2*.16]);
+    for(let y=0;y<D;y++)for(let x=0;x<D;x++){let nx=(x+.5)/r-1,ny=(y+.5)/r-1;const d2=nx*nx+ny*ny;if(d2>1)continue;const nz=Math.sqrt(1-d2);
+      const tx=nx*ct-ny*st,ty=nx*st+ny*ct,u=tx/(nz+.7)*1.7+ox2,v=ty/(nz+.7)*1.7+oy2;let c,emit=0,spec=0;
+      if(type==='gas'){const t=ty*7+fbm(u*1.6,v*6,5)*2.2+fbm(u*4,v*14,3)*.6,k=(Math.sin(t*1.7)*.5+.5),k2=(Math.sin(t*3.1+1)*.5+.5);c=mixc(mixc(g2[0],g2[2],k),mixc(g2[1],g2[3],k2),.45);
+        const sx=u-ox2-.4,sy=v-oy2+.5;if(sx*sx*3+sy*sy*14<.05)c=mixc(c,[200,90,60],.6)}
+      else if(type==='earth'){const h=fbm(u*1.4,v*1.4,6);if(h>.53){const t=fbm(u*5+9,v*5,4);c=mixc([70,120,60],[170,150,100],Math.min(1,(h-.53)*6+t*.4));if(Math.abs(ty)>.82)c=[235,240,245]}
+        else{c=mixc([10,40,110],[30,90,170],h/.53);spec=1}const cl=fbm(u*2.2+40,v*3,5);if(cl>.55)c=mixc(c,[250,250,252],Math.min(1,(cl-.55)*4))}
+      else if(type==='rock'||type==='ice'){const P=type==='rock'?pal.rock:pal.ice,h=fbm(u*2.5,v*2.5,6);c=mixc(P[0],P[1],h);
+        for(const [cx2,cy2,cr] of craters){const dd=Math.hypot(tx-cx2,ty-cy2)/cr;if(dd<1){c=mixc(c,P[0].map(z=>z*.55),(1-dd)*.55);if(dd>.82)c=mixc(c,P[1].map(z=>Math.min(255,z*1.15)),.5)}}
+        if(type==='ice'&&Math.abs(fbm(u*3,v*3,4)-.5)<.012)c=mixc(c,[90,150,190],.6)}
+      else if(type==='lava'){const h=fbm(u*2.2,v*2.2,6);c=mixc([30,20,20],[70,50,45],h);const cr=Math.abs(fbm(u*3.5+3,v*3.5,5)-.5);if(cr<.035){emit=1-cr/.035}}
+      else{const t=fbm(u*1.8,v*1.8,6),k=Math.sin(t*9)*.5+.5;c=mixc(pal.alien[0],pal.alien[1],k)}
+      const dif=Math.max(0,nx*L[0]+ny*L[1]+nz*L[2]),sh=.1+1.05*Math.pow(dif,.7),limb=.62+.38*nz;
+      let R=c[0]*sh*limb,G=c[1]*sh*limb,B=c[2]*sh*limb;
+      if(spec){const hx=nx-L[0],hy=ny-L[1],hz=nz-L[2]+1,hl=Math.hypot(hx,hy,hz)||1,sp=Math.pow(Math.max(0,hz/hl),60)*.6;R+=255*sp;G+=255*sp;B+=255*sp}
+      if(emit){R=R*(1-emit)+255*emit;G=G*(1-emit)+(120+80*emit)*emit;B=B*(1-emit)+40*emit}
+      const o=(y*D+x)*4,edge=Math.min(1,(1-Math.sqrt(d2))*r*.9);px[o]=R;px[o+1]=G;px[o+2]=B;px[o+3]=255*edge}
+    bx.putImageData(img,0,0);
+    const cv2=document.createElement('canvas');cv2.width=cv2.height=S;const sx=cv2.getContext('2d'),C=S/2;
+    const atm={gas:'255,210,160',earth:'120,180,255',rock:'200,200,210',ice:'170,230,255',lava:'255,120,60',alien:'190,140,255'}[type];
+    const ag=sx.createRadialGradient(C,C,r*.92,C,C,r*1.22);ag.addColorStop(0,`rgba(${atm},${type==='rock'?.22:.55})`);ag.addColorStop(1,`rgba(${atm},0)`);
+    sx.fillStyle=ag;sx.beginPath();sx.arc(C,C,r*1.22,0,6.283);sx.fill();
+    const rt=-.38+Math.random()*.25,rings=ring?[...Array(9)].map((_,i)=>[1.35+i*.11,.08+Math.random()*.06,Math.random()]):[];
+    const drawRings=(a0,a1)=>{for(const [k,w,b] of rings){sx.strokeStyle=`rgba(${type==='ice'?'200,225,240':'225,205,165'},${(.18+b*.4).toFixed(2)})`;sx.lineWidth=r*w;sx.beginPath();sx.ellipse(C,C,r*k,r*k*.28,rt,a0,a1);sx.stroke()}};
+    if(ring)drawRings(Math.PI,2*Math.PI);
+    sx.drawImage(body,C-r,C-r);
+    if(ring)drawRings(0,Math.PI);
+    return {img:cv2,br:r/S}}
+  let JS=[],JP=[],NEB=null,jboost=0,jnext=0,jq=[];
+  function jInit(){const n=Math.round(Math.max(500,Math.min(1100,W*H/1700)));JS=[];for(let i=0;i<n;i++)JS.push(jstar(true));NEB=null;
+    if(!JP.length){jq=[];spawnPlanet(.9,true)}jnext=240}
+  function jstar(any){return{x:(Math.random()-.5)*3,y:(Math.random()-.5)*3,z:any?Math.random()*1+.02:1,pz:0,t:Math.random()<.15?1:0}}
+  let jlast='';
+  function spawnPlanet(z,now){let type;do{type=PTYPES[Math.random()*PTYPES.length|0]}while(type===jlast);jlast=type;
+    const side=Math.random()<.5?-1:1,zz=z??1.6,p={type,z:zz,x:side*(.16+Math.random()*.42)*zz,y:(Math.random()-.5)*.5*zz,r:.07+Math.random()*.13,sp:null,a:0};
+    JP.push(p);const go=()=>{p.sp=makePlanet(type)};now?go():setTimeout(go,30)}
+  function nebula(){const c2=document.createElement('canvas'),w=Math.ceil(W/3),h=Math.ceil(H/3);c2.width=w;c2.height=h;const g=c2.getContext('2d');
+    for(let i=0;i<7;i++){const x=Math.random()*w,y=Math.random()*h,rr=(.25+Math.random()*.45)*Math.max(w,h),cc=COLS[i%3],gr=g.createRadialGradient(x,y,0,x,y,rr);
+      gr.addColorStop(0,`rgba(${cc},${(.10+Math.random()*.08).toFixed(2)})`);gr.addColorStop(.5,`rgba(${cc},.04)`);gr.addColorStop(1,`rgba(${cc},0)`);g.fillStyle=gr;g.fillRect(0,0,w,h)}
+    const id=g.getImageData(0,0,w,h),d=id.data;for(let y=0;y<h;y++)for(let x=0;x<w;x++){const n=fbm(x/90,y/90,5),k=Math.max(0,n-.42)*1.9,o=(y*w+x)*4;d[o+3]=Math.min(255,d[o+3]*(.35+k*1.6))}
+    g.putImageData(id,0,0);return c2}
+  function planetRender(dt){if(!JS.length)jInit();if(!NEB)NEB=nebula();
+    const F=W*.62,v=.0024*(1+jboost*12)*dt;jboost*=Math.pow(.965,dt);
+    ox+=((m.in?W/2-(m.x-W/2)*.18:W/2)-ox)*.035*dt;oy+=((m.in?H/2-(m.y-H/2)*.18:H/2)-oy)*.035*dt;
+    cx.globalAlpha=.9;cx.drawImage(NEB,(ox-W/2)*.15-W*.05,(oy-H/2)*.15-H*.05,W*1.1,H*1.1);cx.globalAlpha=1;
+    cx.lineCap='round';
+    for(const s of JS){s.pz=s.z;s.z-=v;if(s.z<.02){Object.assign(s,jstar(false));s.pz=s.z;continue}
+      const x=ox+s.x/s.z*F,y=oy+s.y/s.z*F;if(x<-20||x>W+20||y<-20||y>H+20){if(s.z<.5){Object.assign(s,jstar(false));s.pz=s.z}continue}
+      const px=ox+s.x/s.pz*F,py=oy+s.y/s.pz*F,f=Math.min(1,.28+(1-s.z)*1.1),w=.5+f*1.7;
+      cx.strokeStyle=s.t?`rgba(255,226,190,${(f*.95).toFixed(2)})`:`rgba(215,228,255,${(f*.9).toFixed(2)})`;cx.lineWidth=w;cx.beginPath();cx.moveTo(px,py);cx.lineTo(x,y);cx.stroke()}
+    JP.sort((a,b)=>b.z-a.z);
+    for(const p of JP){p.z-=v*.55;if(!p.sp)continue;const sr=p.r/p.z*F,x=ox+p.x/p.z*F,y=oy+p.y/p.z*F,size=sr/p.sp.br;
+      if(x+size<-50||x-size>W+50||y+size<-50||y-size>H+50){p.gone=p.z<.6;continue}
+      cx.globalAlpha=Math.min(1,(1.75-p.z)*3);cx.drawImage(p.sp.img,x-size/2,y-size/2,size,size);cx.globalAlpha=1}
+    JP=JP.filter(p=>!p.gone&&p.z>p.r*1.1);
+    jnext-=dt*(1+jboost*6);if(jnext<=0&&JP.length<3){spawnPlanet();jnext=260+Math.random()*380}
+    const vg=cx.createRadialGradient(W/2,H/2,Math.min(W,H)*.35,W/2,H/2,Math.max(W,H)*.75);vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(0,0,0,.45)');cx.fillStyle=vg;cx.fillRect(0,0,W,H);
     comets(dt)}
   function step(dt){
     if(mode==='network')netStep(dt);else if(mode==='stars')starStep(dt);else if(mode==='bubbles')bubStep(dt);
@@ -4640,11 +4692,12 @@ const FX=EMBED?null:(()=>{
   function click(x,y){if(!on||reduce)return;R.push({x,y,rad:4,a:1});if(R.length>4)R.shift();
     if(mode==='stars')warp=1;
     if(mode==='galaxy'||mode==='solar')spin=1;
-    if(mode==='solar'||mode==='planet')comet(x,y,Math.atan2(H/2-y,W/2-x)+(Math.random()-.5)*.6);
+    if(mode==='solar')comet(x,y,Math.atan2(H/2-y,W/2-x)+(Math.random()-.5)*.6);
+    if(mode==='planet')jboost=1;
     if(mode==='flow')for(const p of FL.slice(0,60)){Object.assign(p,flp(x+(Math.random()-.5)*30,y+(Math.random()-.5)*30));p.px=p.x;p.py=p.y}
     if(mode==='bubbles')for(let i=0;i<6&&BB.length<120;i++){const b=bub(false,x,y),a=Math.random()*6.283;b.r=3+Math.random()*7;b.vx=Math.cos(a)*3;b.vy=Math.sin(a)*3;b.pop=1;BB.push(b)}
     kick()}
-  function setMode(v){if(!MODES.includes(v))return;mode=v;cx.clearRect(0,0,W,H);try{localStorage.setItem('dctl.fxs',v)}catch(_){}if(on){init();if(!raf)draw(performance.now(),true)}}
+  function setMode(v){if(!MODES.includes(v))return;const hd=(v==='planet')!==(mode==='planet');mode=v;cx.clearRect(0,0,W,H);try{localStorage.setItem('dctl.fxs',v)}catch(_){}if(on){if(hd)size();else init();if(!raf)draw(performance.now(),true)}}
   function set(v){on=v;document.body.classList.toggle('nofx',!on);try{localStorage.setItem('dctl.fx',on?'1':'0')}catch(_){}
     if(on){size();kick()}else{cancelAnimationFrame(raf);raf=0}}
   if(!cx)return {move(){},leave(){},click(){},recolor(){},set(){},setMode(){},modes:MODES};
@@ -4785,6 +4838,8 @@ function openKeys(){const km=keymap(),K=k=>`<kbd>${esc(k)}</kbd>`;
 
 // ---------- what's new ----------
 const WHATSNEW=[
+  {v:'0.5.2',items:['New background: <b>Space journey</b> — dctl is a spaceship flying through the galaxy while new planets (ringed gas giants, earth-like, icy, rocky, lava, alien) come by; it replaces the Planet style',
+    'The bright grid that followed the mouse is gone']},
   {v:'0.5.1',items:['Kubernetes <b>node shell</b>: a root shell on any node (a short-lived privileged pod, deleted when you exit), like Lens',
     'New background animations: <b>Solar system</b> and <b>Planet</b> (Settings → Appearance)']},
   {v:'0.5.0',items:['<b>Kubernetes page</b> (Lens-like): clusters from your kubeconfig or from servers over SSH (kubectl / k3s / microk8s)',
@@ -6527,7 +6582,7 @@ async function openSettings(){
         <span class="thp" style="background:${t.id==='system'?`linear-gradient(135deg,${t.bg} 50%,${t.pn} 50%)`:t.bg}"><i style="background:${t.id==='system'?'transparent':t.pn}"><b style="background:${t.fg}"></b><b style="background:${t.fg};width:40%;opacity:.5"></b><em style="background:linear-gradient(90deg,${t.a1},${t.a2})"></em></i></span>
         <span class="thn">${esc(t.name)}</span></button>`).join('')}</div>
       <div class="srow"><span>Accent colour</span><div class="swrow" id="st_acc"><button class="sw thsw ${st.accent==='theme'?'on':''} ${(THEMES.find(t=>t.id===st.theme)||{}).pal?'':'hidden'}" data-acc="theme" title="The theme's own colours" style="--tg:linear-gradient(135deg,${(THEMES.find(t=>t.id===st.theme)||THEMES[0]).a1},${(THEMES.find(t=>t.id===st.theme)||THEMES[0]).a2})"></button>${Object.entries(ACCC).map(([k,c])=>`<button class="sw ${k===st.accent?'on':''}" data-acc="${k}" style="--tg:${c}" title="${k}"></button>`).join('')}</div></div>
-      <div class="srow"><span>Background animation</span>${seg('st_fx',window.FX&&FX.on?FX.mode:'off',[['off','Off'],['network','Network'],['stars','Starfield'],['bubbles','Bubbles'],['aurora','Aurora'],['fireflies','Fireflies'],['flow','Flow'],['galaxy','Galaxy'],['solar','Solar system'],['planet','Planet']])}</div>
+      <div class="srow"><span>Background animation</span>${seg('st_fx',window.FX&&FX.on?FX.mode:'off',[['off','Off'],['network','Network'],['stars','Starfield'],['bubbles','Bubbles'],['aurora','Aurora'],['fireflies','Fireflies'],['flow','Flow'],['galaxy','Galaxy'],['solar','Solar system'],['planet','Space journey']])}</div>
       <div class="dim small" style="margin-top:4px">All of them react to the mouse; click anywhere for a ripple.</div>
       <div class="srow"><span>Home widgets</span><label class="toggle"><input type="checkbox" id="st_wg" ${widgetsOn()?'checked':''}><span></span>servers online, problems, containers and the busiest servers at the top of the home page</label></div></div>
     <div class="sset"><h4>${ic('plus',15)} Defaults for new servers</h4>
