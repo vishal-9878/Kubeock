@@ -4031,6 +4031,15 @@ mark{background:rgba(255,214,10,.35);color:inherit;border-radius:2px}
 .tdot{width:7px;height:7px;border-radius:50%;background:var(--warn)}.tdot.open{background:var(--ok);box-shadow:0 0 8px var(--ok)}.tdot.closed{background:var(--bad)}
 .btn.sm{padding:5px 10px;font-size:12px}
 #tbodies{flex:1;position:relative;min-height:0}
+.tsplit{padding:2px}.tsplit button{padding:4px 7px}
+#tbodies.split{display:grid;gap:6px;padding:6px}
+#tbodies.split.l2{grid-template-columns:1fr 1fr}#tbodies.split.l2v{grid-template-rows:1fr 1fr}#tbodies.split.l4{grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr}
+#tbodies.split .tbody{position:relative;inset:auto;min-width:0;min-height:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;padding:6px 2px 2px 8px}
+#tbodies.split .tbody.focus{border-color:rgba(var(--a1rgb),.65);box-shadow:0 0 0 1px rgba(var(--a1rgb),.25)}
+.tplabel{display:none;position:absolute;top:4px;right:10px;z-index:6;font:500 11px var(--mono);color:var(--mut);background:rgba(5,6,10,.85);padding:1px 8px;border-radius:6px;pointer-events:none;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#tbodies.split .tplabel{display:block}#tbodies.split .tbody.focus .tplabel{color:var(--at)}
+.tempty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;border:1px dashed var(--line2);border-radius:8px;color:var(--mut);font-size:12.5px;padding:12px;min-width:0;min-height:0}
+
 .tbody{position:absolute;inset:0;padding:8px 4px 4px 10px;display:none}.tbody.on{display:block}
 .tbody .xterm{height:100%}.tbody .xterm-viewport{background:#05060a!important}
 #termbtn i{display:inline-flex}
@@ -4259,6 +4268,7 @@ body.dnd .gtile,body.dnd .stile{transition:none}body.dnd .stile:hover,body.dnd .
     <button class="btn ghost sm" id="tsudo" title="Become root on this server (asks your sudo password in the terminal)">sudo -i</button>
     <label class="toggle tauto" title="Selected text is copied to the clipboard automatically. Ctrl+Shift+C copies, Ctrl+Shift+V or right-click pastes."><input type="checkbox" id="tauto"><span></span>Copy on select</label>
     <label class="toggle tauto" title="Suggest commands from your history as you type (like zsh-autosuggestions). Press → or End to accept, Ctrl+→ for one word. Nothing is installed on the server."><input type="checkbox" id="tsugg"><span></span>Suggestions</label>
+<span class="seg tsplit" id="tsplit" title="Split: see several terminals at once"><button data-sp="1" title="One terminal"><svg width="15" height="13" viewBox="0 0 15 13" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1" y="1" width="13" height="11" rx="1.5"/></svg></button><button data-sp="2" title="Two side by side"><svg width="15" height="13" viewBox="0 0 15 13" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1" y="1" width="13" height="11" rx="1.5"/><path d="M7.5 1v11"/></svg></button><button data-sp="2v" title="Two, one above the other"><svg width="15" height="13" viewBox="0 0 15 13" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1" y="1" width="13" height="11" rx="1.5"/><path d="M1 6.5h13"/></svg></button><button data-sp="4" title="Four (2 × 2)"><svg width="15" height="13" viewBox="0 0 15 13" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1" y="1" width="13" height="11" rx="1.5"/><path d="M7.5 1v11M1 6.5h13"/></svg></button></span>
     <button class="btn ghost sm" id="tnew" title="Another session on this server">+ New</button>
     <button class="btn ghost sm" id="tfull" title="Full screen">⤢</button>
     <button class="btn ghost sm" id="tmin" title="Hide — sessions keep running">Minimize</button></div>
@@ -4702,7 +4712,8 @@ const WHATSNEW=[
     '<b>Home widgets</b>: servers online, servers that need attention, containers, the busiest servers',
     '<b>Files</b>: drop files or whole folders anywhere on the Files window (or onto a folder); new <b>Folder</b> upload button',
     '<b>Files</b>: permissions & owner editor (🔒 on each row) with presets, recursive and “web server” mode',
-    '<b>Keyboard shortcuts</b>: press <kbd>?</kbd> to see them; change the single-key ones','This <b>What\'s new</b> window (also in Settings → About)']},
+    '<b>Keyboard shortcuts</b>: press <kbd>?</kbd> to see them; change the single-key ones',
+    '<b>Split terminal</b>: see 2 or 4 terminals at once (buttons at the top of the terminal panel)','This <b>What\'s new</b> window (also in Settings → About)']},
   {v:'0.4.25',items:['New background animations: <b>Aurora, Fireflies, Flow, Galaxy</b>']},
   {v:'0.4.24',items:['<b>SQL query runner</b> in Databases (read-only unless you allow changes)','<b>Restore</b> a backup into its database, or a whole dump','<b>Dangerous command guard</b> in Run command, terminal and SQL']},
   {v:'0.4.23',items:['Group <b>colour & emoji</b>','<b>Drag & drop</b> servers into groups, reorder groups','<b>Select</b> several servers and change them together','<b>Port forward</b> (tunnels) from the server menu','<b>App lock</b> with a PIN']},
@@ -5945,6 +5956,9 @@ async function openTerm(server,opts){opts=opts||{};
   const fit=new FitAddon.FitAddon();term.loadAddon(fit);term.open(el);
   const tab={id,server,container:opts.container||'',db:opts.db||'',dbn:opts.dbn||'',dbl:opts.dbl||'',el,term,fit,ws:null,state:'connecting',sg:{pending:true,y:null,x:0,suf:''}};T.tabs.push(tab);
   tab.sg.el=document.createElement('div');tab.sg.el.className='tsg';el.appendChild(tab.sg.el);
+  tab.lbl=document.createElement('div');tab.lbl.className='tplabel';el.appendChild(tab.lbl);
+  const focusPane=()=>{if(T.split>1&&T.cur!==id){T.cur=id;layoutTerms(false);renderTermTabs()}};
+  el.addEventListener('mousedown',focusPane,true);term.textarea&&term.textarea.addEventListener('focus',focusPane);
   showTermPanel();activateTerm(id);connectTerm(tab);
   term.onData(d=>{if(!tab.db)sgKey(tab,d);if(!(tab.ws&&tab.ws.readyState===1))return;
     if(d.includes('\r')&&term.buffer.active.type==='normal'){const why=dangerIn(termLine(term)+(d.length>1?'\n'+d:''),!!tab.db);
@@ -6038,16 +6052,42 @@ async function clipRead(){
   let t=null;try{if(document.execCommand('paste'))t=a.value}catch(_){}a.remove();return t}
 async function termPaste(term){const txt=await clipRead();term.focus();
   if(txt===null)return toast('Could not read the clipboard','bad');if(txt)term.paste(txt)}
-function activateTerm(id){T.cur=id;T.tabs.forEach(t=>t.el.classList.toggle('on',t.id===id));renderTermTabs();
-  const t=curTab();if(t)requestAnimationFrame(()=>{try{t.fit.fit()}catch(_){}t.term.focus()})}
+function activateTerm(id){const prev=T.cur;T.cur=id;
+  if(T.split>1&&!T.panes.includes(id)){let k=T.slotWant!=null?T.slotWant:T.panes.indexOf(null);if(k<0)k=Math.max(0,T.panes.indexOf(prev));T.panes[k]=id}
+  T.slotWant=null;layoutTerms(true);renderTermTabs();
+  const t=curTab();if(t)requestAnimationFrame(()=>t.term.focus())}
+// ---------- split view: 1, 2 side by side, 2 stacked or 4 terminals at once ----------
+const SPLITN={'1':1,'2':2,'2v':2,'4':4};
+T.layout=(()=>{try{const v=localStorage.getItem('dctl.tsplit');return SPLITN[v]?v:'1'}catch(_){return '1'}})();T.split=SPLITN[T.layout];T.panes=[];
+function setSplit(l){T.layout=l;T.split=SPLITN[l];try{localStorage.setItem('dctl.tsplit',l)}catch(_){}
+  const keep=[T.cur,...T.panes].filter((x,i,a)=>x!=null&&a.indexOf(x)===i&&T.tabs.some(t=>t.id===x));
+  for(const t of T.tabs)if(keep.length<T.split&&!keep.includes(t.id))keep.push(t.id);
+  T.panes=Array.from({length:T.split},(_,k)=>keep[k]??null);layoutTerms(true);renderTermTabs();const t=curTab();if(t)t.term.focus()}
+function layoutTerms(refit){const B=$('#tbodies');B.className=T.split>1?'split l'+T.layout:'';
+  $$('#tsplit [data-sp]').forEach(b=>b.classList.toggle('on',b.dataset.sp===T.layout));
+  $$('#tbodies .tempty').forEach(x=>x.remove());
+  if(T.split===1){T.tabs.forEach(t=>{t.el.classList.toggle('on',t.id===T.cur);t.el.classList.remove('focus');t.el.style.order=''})}
+  else{T.panes=T.panes.slice(0,T.split).map(x=>T.tabs.some(t=>t.id===x)?x:null);while(T.panes.length<T.split)T.panes.push(null);
+    if(T.cur!=null&&!T.panes.includes(T.cur)&&T.tabs.some(t=>t.id===T.cur)){const k=T.panes.indexOf(null);T.panes[k<0?0:k]=T.cur}
+    T.tabs.forEach(t=>{const k=T.panes.indexOf(t.id);t.el.classList.toggle('on',k>=0);t.el.classList.toggle('focus',t.id===T.cur);t.el.style.order=k;
+      if(t.lbl)t.lbl.textContent=t.server+(t.container?' › '+t.container:'')+(t.db?' › '+(t.dbn||t.dbl):'')});
+    T.panes.forEach((x,k)=>{if(x!=null)return;const e=document.createElement('div');e.className='tempty';e.style.order=k;
+      const others=T.tabs.filter(t=>!T.panes.includes(t.id)),cur=curTab(),names=[...new Set([...(S.known||[]).map(n=>n.name),...S.fleet.map(f=>f.name),...T.tabs.map(t=>t.server)])];
+      e.innerHTML=`<div class="dim">Empty pane</div>${others.length?`<div class="row" style="gap:6px;flex-wrap:wrap;justify-content:center">${others.map(t=>`<button class="btn sm" data-tput="${t.id}">${esc(t.server)}${t.container?' › '+esc(t.container):''}</button>`).join('')}</div><div class="dim small">or</div>`:''}
+        <div class="row" style="gap:6px"><select data-tsrv style="width:auto;max-width:220px">${names.map(n=>`<option ${cur&&cur.server===n?'selected':''}>${esc(n)}</option>`).join('')}</select><button class="btn primary sm" data-topen>${ic('term',13)} Open terminal</button></div>`;
+      e.onclick=ev=>{const pt=ev.target.closest('[data-tput]');if(pt){T.panes[k]=+pt.dataset.tput;activateTerm(+pt.dataset.tput);return}
+        if(ev.target.closest('[data-topen]')){T.slotWant=k;openTerm(e.querySelector('[data-tsrv]').value)}};
+      B.appendChild(e)})}
+  if(refit)requestAnimationFrame(()=>T.tabs.forEach(t=>{if(t.el.isConnected&&t.el.classList.contains('on')&&t.el.offsetWidth)try{t.fit.fit()}catch(_){}}))}
 function renderTermTabs(){
   $('#ttabs').innerHTML=T.tabs.map(t=>`<a class="ttab ${t.id===T.cur?'on':''}" data-tid="${t.id}"><i class="tdot ${t.state}"></i>${esc(t.server)}${t.container?` <span class="dim">›</span> ${esc(t.container)}`:''}${t.db?` <span class="dim">›</span> ${ic('disk',12)} ${esc(t.dbn||t.dbl)}`:''}<span class="tx" data-tclose="${t.id}" title="Close session">${ic('x',12)}</span></a>`).join('');
   const n=T.tabs.length;$('#termbtn').classList.toggle('hidden',!n);$('#termbtn span').textContent=n>1?`Terminal · ${n}`:'Terminal';
   const t=curTab();$('#trecon').classList.toggle('hidden',!t||t.state!=='closed');$('#tsudo').classList.toggle('hidden',!!(t&&t.db))}
-function showTermPanel(){$('#termp').classList.remove('hidden');const t=curTab();if(t)requestAnimationFrame(()=>{try{t.fit.fit()}catch(_){}t.term.focus()})}
+function showTermPanel(){$('#termp').classList.remove('hidden');layoutTerms(true);const t=curTab();if(t)requestAnimationFrame(()=>t.term.focus())}
 function hideTermPanel(){$('#termp').classList.add('hidden')}
 function closeTerm(id){const t=T.tabs.find(x=>x.id===id);if(!t)return;const ws=t.ws;t.ws=null;try{ws&&ws.close()}catch(_){}t.term.dispose();t.el.remove();
-  T.tabs=T.tabs.filter(x=>x!==t);if(T.cur===id)T.cur=T.tabs.length?T.tabs[T.tabs.length-1].id:null;
+  T.tabs=T.tabs.filter(x=>x!==t);T.panes=T.panes.map(x=>x===id?null:x);
+  if(T.cur===id)T.cur=(T.split>1?T.panes.find(x=>x!=null):undefined)??(T.tabs.length?T.tabs[T.tabs.length-1].id:null);
   if(!T.tabs.length)hideTermPanel();else activateTerm(T.cur);renderTermTabs()}
 $('#ttabs').onclick=async e=>{const c=e.target.closest('[data-tclose]');if(c){e.stopPropagation();const t=T.tabs.find(x=>x.id==c.dataset.tclose);
     if(t&&t.state==='open'&&!await confirmBox(`Close the terminal session on <b>${esc(t.server)}</b>? Anything running in it is stopped.`,'Close session',true))return;return closeTerm(+c.dataset.tclose)}
@@ -6060,8 +6100,9 @@ $('#tsugg').checked=T.sugg;$('#tsugg').onchange=e=>{T.sugg=e.target.checked;try{
   T.tabs.forEach(t=>T.sugg?sgSoon(t):sgHide(t));const t=curTab();if(t)t.term.focus()};
 $('#tauto').checked=termAuto();$('#tauto').onchange=e=>{T.auto=e.target.checked;try{localStorage.setItem('dctl.autocopy',e.target.checked?'1':'0')}catch(_){}
   toast(e.target.checked?'Selected text is copied automatically':'Copy on select is off — use Ctrl+Shift+C','info',2200);const t=curTab();if(t)t.term.focus()};
-$('#tfull').onclick=()=>{$('#termp').classList.toggle('full');const t=curTab();if(t)setTimeout(()=>{try{t.fit.fit()}catch(_){}},60)};
-window.addEventListener('resize',()=>{const t=curTab();if(t&&!$('#termp').classList.contains('hidden'))try{t.fit.fit()}catch(_){}});
+$('#tfull').onclick=()=>{$('#termp').classList.toggle('full');setTimeout(()=>layoutTerms(true),60)};
+window.addEventListener('resize',()=>{if(!$('#termp').classList.contains('hidden'))layoutTerms(true)});
+$$('#tsplit [data-sp]').forEach(b=>b.onclick=()=>setSplit(b.dataset.sp));
 window.addEventListener('beforeunload',e=>{if(T.tabs.some(t=>t.state==='open')){e.preventDefault();e.returnValue=''}});
 $('#tbtnic').innerHTML=ic('term',15);$('#toprun').innerHTML=ic('play',13)+' Run';$('#toprun').onclick=()=>openRun();
 $('#topfiles').innerHTML=ic('folder',15)+' Files';$('#topfiles').onclick=()=>S.fserver&&openFiles(S.fserver);
