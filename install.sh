@@ -1,18 +1,18 @@
 #!/bin/sh
-# dctl installer for Linux and macOS. No sudo needed.
+# Adheera (formerly dctl) installer for Linux and macOS. No sudo needed.
 #
-#   curl -fsSL https://raw.githubusercontent.com/vishal-9878/dctl/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/vishal-9878/adheera/main/install.sh | sh
 #
 # Installs with pipx if you have it, otherwise into its own virtualenv in
-# ~/.local/share/dctl and links `dctl` and `dctl-ui` into ~/.local/bin.
-# Uninstall:  pipx uninstall dctl   or   rm -rf ~/.local/share/dctl ~/.local/bin/dctl ~/.local/bin/dctl-ui
+# ~/.local/share/adheera and links `adheera` and `adheera-ui` into ~/.local/bin.
+# Uninstall:  pipx uninstall adheera   or   rm -rf ~/.local/share/adheera ~/.local/bin/adheera ~/.local/bin/adheera-ui ~/.local/bin/dctl ~/.local/bin/dctl-ui
 set -eu
 
-REPO="https://github.com/vishal-9878/dctl"
-SRC="${DCTL_SRC:-$REPO/archive/refs/heads/main.tar.gz}"   # DCTL_SRC can be a local folder or another URL
+REPO="https://github.com/vishal-9878/adheera"
+SRC="${ADHEERA_SRC:-$REPO/archive/refs/heads/main.tar.gz}"   # ADHEERA_SRC can be a local folder or another URL
 
 say()  { printf '\033[1;35m»\033[0m %s\n' "$*"; }
-fail() { printf '\033[1;31mdctl install: %s\033[0m\n' "$*" >&2; exit 1; }
+fail() { printf '\033[1;31madheera install: %s\033[0m\n' "$*" >&2; exit 1; }
 
 PY=""
 for c in python3 python; do
@@ -21,11 +21,19 @@ done
 [ -n "$PY" ] || fail "Python 3.8 or newer is needed. Ubuntu: sudo apt install python3   macOS: brew install python"
 command -v ssh >/dev/null 2>&1 || fail "the OpenSSH client (ssh) is needed"
 
+# renamed from dctl: remove an old dctl install of this script (settings in ~/.config are kept and moved over)
+OLD="${XDG_DATA_HOME:-$HOME/.local/share}/dctl"
+if [ -d "$OLD/venv" ]; then
+  say "removing the old dctl install in $OLD (your settings are kept)"
+  for n in dctl dctl-ui; do [ -L "$HOME/.local/bin/$n" ] && rm -f "$HOME/.local/bin/$n"; done
+  rm -rf "$OLD"
+fi
 if command -v pipx >/dev/null 2>&1; then
+  pipx uninstall dctl >/dev/null 2>&1 && say "removed the old dctl (pipx)"
   say "installing with pipx"
   pipx install --force --system-site-packages "$SRC"   # system GTK/WebKit for the app window on Linux
 else
-  DATA="${XDG_DATA_HOME:-$HOME/.local/share}/dctl"
+  DATA="${XDG_DATA_HOME:-$HOME/.local/share}/adheera"
   BIN="$HOME/.local/bin"
   say "installing into $DATA"
   rm -rf "$DATA/venv"
@@ -33,8 +41,9 @@ else
   "$DATA/venv/bin/python" -m pip install --quiet --upgrade pip >/dev/null 2>&1 || true
   "$DATA/venv/bin/python" -m pip install --quiet "$SRC"
   mkdir -p "$BIN"
-  ln -sf "$DATA/venv/bin/dctl" "$BIN/dctl"
-  ln -sf "$DATA/venv/bin/dctl-ui" "$BIN/dctl-ui"
+  ln -sf "$DATA/venv/bin/adheera" "$BIN/adheera"
+  ln -sf "$DATA/venv/bin/adheera-ui" "$BIN/adheera-ui"
+  ln -sf "$DATA/venv/bin/adheera" "$BIN/dctl"; ln -sf "$DATA/venv/bin/adheera-ui" "$BIN/dctl-ui"   # old names
   case ":$PATH:" in
     *":$BIN:"*) ;;
     *) say "add this line to your ~/.bashrc or ~/.zshrc, then open a new terminal:"
@@ -42,4 +51,4 @@ else
   esac
 fi
 
-say "done. Start the dashboard with:  dctl-ui"
+say "done. Start the dashboard with:  adheera-ui"

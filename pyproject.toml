@@ -3,7 +3,7 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "dctl"
+name = "adheera"
 dynamic = ["version"]
 description = "Agentless Docker, PM2 & Kubernetes dashboard for many servers - only SSH needed"
 readme = "README.md"
@@ -11,7 +11,7 @@ license = { text = "MIT" }
 authors = [{ name = "Vishal Singh" }]
 requires-python = ">=3.8"
 dependencies = ["pywebview>=5"]   # native app window; falls back to a browser window if unavailable
-keywords = ["docker", "pm2", "ssh", "devops", "dashboard", "agentless", "docker-compose", "kubernetes", "k8s", "helm"]
+keywords = ["docker", "pm2", "ssh", "devops", "dashboard", "agentless", "docker-compose", "kubernetes", "k8s", "helm", "adheera", "dctl"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "License :: OSI Approved :: MIT License",
@@ -24,8 +24,10 @@ classifiers = [
 ]
 
 [project.scripts]
-dctl = "dctl.cli:main"
-dctl-ui = "dctl.ui:main"
+adheera = "adheera.cli:main"
+adheera-ui = "adheera.ui:main"
+dctl = "adheera.cli:main"          # old names (renamed from dctl), kept so scripts and habits keep working
+dctl-ui = "adheera.ui:main"
 
 [tool.setuptools]
 package-dir = { "" = "src" }
@@ -34,7 +36,7 @@ package-dir = { "" = "src" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-dctl = ["dctl.sh", "icon.png"]
+adheera = ["adheera.sh", "icon.png"]
 
 [tool.setuptools.dynamic]
-version = { attr = "dctl.__version__" }
+version = { attr = "adheera.__version__" }

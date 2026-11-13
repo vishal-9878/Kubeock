@@ -1,28 +1,33 @@
 #!/usr/bin/env bash
-# dctl - agentless multi-server Docker helper.
+# adheera - agentless multi-server Docker helper.
 # Runs on YOUR machine. Servers need nothing new: only ssh + the docker they already have.
 #
-#   dctl                  interactive picker (all containers on all servers)
-#   dctl ls [text]        list containers on all servers (optionally filtered)
-#   dctl where <name>     show server + compose file path of a container
-#   dctl edit <name>      edit its compose file (download -> $EDITOR -> diff -> validate -> backup -> upload)
-#   dctl up <name>        docker compose up -d for its project
-#   dctl logs <name>      tail + follow logs
-#   dctl sh <name>        shell inside the container
-#   dctl cd <name>        ssh into the server, inside the compose directory
-#   dctl inspect <name>   docker inspect
-#   dctl restart|stop|start <name>
-#   dctl ps <name>        docker compose ps for its project
-#   dctl servers          show configured servers
-#   dctl web              open the browser UI (dctl-ui)
+#   adheera                  interactive picker (all containers on all servers)
+#   adheera ls [text]        list containers on all servers (optionally filtered)
+#   adheera where <name>     show server + compose file path of a container
+#   adheera edit <name>      edit its compose file (download -> $EDITOR -> diff -> validate -> backup -> upload)
+#   adheera up <name>        docker compose up -d for its project
+#   adheera logs <name>      tail + follow logs
+#   adheera sh <name>        shell inside the container
+#   adheera cd <name>        ssh into the server, inside the compose directory
+#   adheera inspect <name>   docker inspect
+#   adheera restart|stop|start <name>
+#   adheera ps <name>        docker compose ps for its project
+#   adheera servers          show configured servers
+#   adheera web              open the browser UI (adheera-ui)
 #
 # <name> can be partial ("api"), or "server:name" to be exact.
 set -o pipefail
 
 SELF=$(readlink -f "$0" 2>/dev/null || echo "$0")
-CONF_DIR="${DCTL_CONF:-$HOME/.config/dctl}"
+# renamed from dctl: old DCTL_* variables still work, ~/.config/dctl moves to ~/.config/adheera (old path stays as a link)
+for v in CONF SERVERS TAIL PY; do o="DCTL_$v" n="ADHEERA_$v"; [ -z "${!n:-}" ] && [ -n "${!o:-}" ] && export "$n=${!o}"; done
+if [ -z "${ADHEERA_CONF:-}" ] && [ -d "$HOME/.config/dctl" ] && [ ! -L "$HOME/.config/dctl" ] && [ ! -e "$HOME/.config/adheera" ]; then
+  mv "$HOME/.config/dctl" "$HOME/.config/adheera" && ln -s "$HOME/.config/adheera" "$HOME/.config/dctl" 2>/dev/null
+fi
+CONF_DIR="${ADHEERA_CONF:-$HOME/.config/adheera}"
 SERVERS_FILE="$CONF_DIR/servers"
-CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/dctl"
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/adheera"
 CACHE="$CACHE_DIR/containers.tsv"
 mkdir -p "$CACHE_DIR"
 SSH_BASE=(-o ConnectTimeout=6 -o ServerAliveInterval=15
@@ -30,7 +35,7 @@ SSH_BASE=(-o ConnectTimeout=6 -o ServerAliveInterval=15
 US=$'\x1f'
 
 if [ -t 1 ]; then R=$'\e[31m' G=$'\e[32m' Y=$'\e[33m' B=$'\e[1m' D0=$'\e[2m' N=$'\e[0m'; else R= G= Y= B= D0= N=; fi
-die()  { echo "${R}dctl: $*${N}" >&2; exit 1; }
+die()  { echo "${R}adheera: $*${N}" >&2; exit 1; }
 info() { echo "${Y}» $*${N}" >&2; }
 
 # Remote prelude (POSIX sh): pick docker / sudo docker, and compose v2 / v1.
@@ -43,7 +48,7 @@ rbatch() { ssh "${SSH_BASE[@]}" -o BatchMode=yes "$R_SERVER" "sh -c $(q "$PRELUD
 rtty()   { ssh "${SSH_BASE[@]}" -t "$R_SERVER" "sh -c $(q "$PRELUDE_TTY; $1")"; }
 
 servers() {
-  if [ -n "$DCTL_SERVERS" ]; then tr ', ' '\n\n' <<<"$DCTL_SERVERS" | grep .
+  if [ -n "$ADHEERA_SERVERS" ]; then tr ', ' '\n\n' <<<"$ADHEERA_SERVERS" | grep .
   elif [ -s "$SERVERS_FILE" ]; then grep -vE '^[[:space:]]*(#|$)' "$SERVERS_FILE" | awk '{print $1}'
   else awk 'tolower($1)=="host"{for(i=2;i<=NF;i++) if($i !~ /[*?!]/) print $i}' ~/.ssh/config 2>/dev/null
   fi
@@ -153,10 +158,10 @@ cmd_edit() {
     cmp -s "$orig" "$loc" && { info "no changes"; return 0; }
     echo; diff -u $(diff --color=always /dev/null /dev/null >/dev/null 2>&1 && echo --color=always) --label "$R_SERVER:$f (current)" --label "edited" "$orig" "$loc"; echo
 
-    # upload as <file>.dctl-new and validate it with compose on the server
-    rbatch "f=$(q "$f"); S=; [ -w \"\$(dirname \"\$f\")\" ] || S='sudo -n'; \$S tee \"\$f.dctl-new\" >/dev/null" <"$loc" \
+    # upload as <file>.adheera-new and validate it with compose on the server
+    rbatch "f=$(q "$f"); S=; [ -w \"\$(dirname \"\$f\")\" ] || S='sudo -n'; \$S tee \"\$f.adheera-new\" >/dev/null" <"$loc" \
       || die "upload failed (no write permission and no passwordless sudo?)"
-    local newset=() x; for x in "${R_ABS[@]}"; do [ "$x" = "$f" ] && newset+=("$f.dctl-new") || newset+=("$x"); done
+    local newset=() x; for x in "${R_ABS[@]}"; do [ "$x" = "$f" ] && newset+=("$f.adheera-new") || newset+=("$x"); done
     local verr
     if verr=$(rbatch "cd $(q "$R_WORKDIR") && \$C -p $(q "$R_PROJECT")$(fflags "${newset[@]}") config -q" 2>&1); then
       echo "${G}✓ compose file is valid${N}"
@@ -168,12 +173,12 @@ cmd_edit() {
     case $a in
       e|E) continue ;;
       y|Y) break ;;
-      *) rbatch "rm -f $(q "$f.dctl-new") 2>/dev/null || sudo -n rm -f $(q "$f.dctl-new")"; info "aborted, nothing changed"; return 1 ;;
+      *) rbatch "rm -f $(q "$f.adheera-new") 2>/dev/null || sudo -n rm -f $(q "$f.adheera-new")"; info "aborted, nothing changed"; return 1 ;;
     esac
   done
 
   local bak="$f.bak.$(date +%Y%m%d-%H%M%S)"
-  rbatch "f=$(q "$f"); S=; [ -w \"\$f\" ] && [ -w \"\$(dirname \"\$f\")\" ] || S='sudo -n'; \$S cp -p \"\$f\" $(q "$bak") && \$S cp \"\$f.dctl-new\" \"\$f\" && \$S rm -f \"\$f.dctl-new\"" \
+  rbatch "f=$(q "$f"); S=; [ -w \"\$f\" ] && [ -w \"\$(dirname \"\$f\")\" ] || S='sudo -n'; \$S cp -p \"\$f\" $(q "$bak") && \$S cp \"\$f.adheera-new\" \"\$f\" && \$S rm -f \"\$f.adheera-new\"" \
     || die "save failed"
   echo "${G}✓ saved${N}  ${D0}backup: $R_SERVER:$bak${N}"
   read -rp "Apply now (docker compose up -d)? [y/N] " a
@@ -182,7 +187,7 @@ cmd_edit() {
 
 cmd_up()      { need_compose; rtty "cd $(q "$R_WORKDIR") && \$C -p $(q "$R_PROJECT")$(fflags "${R_ABS[@]}") up -d"; }
 cmd_ps()      { need_compose; rtty "cd $(q "$R_WORKDIR") && \$C -p $(q "$R_PROJECT")$(fflags "${R_ABS[@]}") ps"; }
-cmd_logs()    { rtty "\$D logs --tail ${DCTL_TAIL:-200} -f $(q "$R_NAME")"; }
+cmd_logs()    { rtty "\$D logs --tail ${ADHEERA_TAIL:-200} -f $(q "$R_NAME")"; }
 cmd_sh()      { rtty "\$D exec -it $(q "$R_NAME") sh -c 'command -v bash >/dev/null && exec bash || exec sh'"; }
 cmd_inspect() { rbatch "\$D inspect $(q "$R_NAME")" | { command -v jq >/dev/null && jq -C . || cat; } | less -R; }
 cmd_cd()      { local d=${R_WORKDIR:-~}; ssh "${SSH_BASE[@]}" -t "$R_SERVER" "cd $(q "$d") 2>/dev/null; exec \${SHELL:-sh} -l"; }
@@ -232,9 +237,9 @@ usage() { sed -n '2,22p' "$SELF" | sed 's/^# \{0,1\}//'; }
 cmd=${1:-ui}; shift 2>/dev/null
 case $cmd in
   ui) ui ;;
-  web|gui) if [ -n "${DCTL_PY:-}" ]; then exec "$DCTL_PY" -m dctl.ui
-           elif command -v dctl-ui >/dev/null 2>&1; then exec dctl-ui
-           else exec python3 -m dctl.ui; fi ;;
+  web|gui) if [ -n "${ADHEERA_PY:-}" ]; then exec "$ADHEERA_PY" -m adheera.ui
+           elif command -v adheera-ui >/dev/null 2>&1; then exec adheera-ui
+           else exec python3 -m adheera.ui; fi ;;
   ls|list) cmd_ls "$1" ;;
   servers) servers ;;
   refresh) refresh ;;

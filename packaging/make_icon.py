@@ -1,8 +1,8 @@
-"""Draw the dctl app icon with pycairo (developer tool; the generated files are committed).
+"""Draw the adheera app icon with pycairo (developer tool; the generated files are committed).
 
     python3 packaging/make_icon.py
 
-Writes packaging/icon.png (1024 px), packaging/icons/<size>.png and packaging/dctl.ico.
+Writes packaging/icon.png (1024 px), packaging/icons/<size>.png and packaging/adheera.ico.
 """
 import io
 import math
@@ -151,5 +151,5 @@ if __name__ == "__main__":
     for s, d in zip(sizes, imgs):
         dirs += struct.pack("<BBBBHHII", s % 256, s % 256, 0, 0, 1, 32, len(d), off)
         off += len(d)
-    open(os.path.join(HERE, "dctl.ico"), "wb").write(head + dirs + b"".join(imgs))
-    print("wrote icon.png, icons/*.png, dctl.ico")
+    open(os.path.join(HERE, "adheera.ico"), "wb").write(head + dirs + b"".join(imgs))
+    print("wrote icon.png, icons/*.png, adheera.ico")

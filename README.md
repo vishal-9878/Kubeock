@@ -1,10 +1,12 @@
-<p align="center"><img src="packaging/icons/128.png" width="112" alt="dctl"></p>
+<p align="center"><img src="packaging/icons/128.png" width="112" alt="Adheera"></p>
 
-<h1 align="center">dctl</h1>
+<h1 align="center">Adheera</h1>
 
 <p align="center"><b>Agentless desktop app and CLI for Docker, PM2 and Kubernetes across many servers, using only SSH.</b></p>
 
-dctl runs on *your* machine. The servers need nothing new: no agent, no daemon, no open ports, no package to install. If you can `ssh` into a server and it has Docker or PM2, dctl can manage it.
+> **Formerly dctl.** The app was renamed to Adheera in v0.6.0. Updating keeps everything: servers and settings move from `~/.config/dctl` to `~/.config/adheera` on the first start, and the old `dctl` / `dctl-ui` commands and `DCTL_*` variables still work. See [Coming from dctl](#coming-from-dctl).
+
+Adheera runs on *your* machine. The servers need nothing new: no agent, no daemon, no open ports, no package to install. If you can `ssh` into a server and it has Docker or PM2, Adheera can manage it.
 
 It is a good fit when:
 
@@ -13,7 +15,7 @@ It is a good fit when:
 - PM2 processes run as different Linux users (root, app users), and you can only log in as yourself;
 - some servers have restrictive sudoers rules, for example shells are not allowed through sudo.
 
-dctl is a **desktop app** with its own window (Linux, macOS, Windows), plus a Bash CLI (`dctl`). The app is written in Python using only the standard library, and shows its interface in a native window through [pywebview](https://pywebview.flowrl.com/).
+Adheera is a **desktop app** with its own window (Linux, macOS, Windows), plus a Bash CLI (`adheera`). The app is written in Python using only the standard library, and shows its interface in a native window through [pywebview](https://pywebview.flowrl.com/).
 
 ---
 
@@ -22,7 +24,7 @@ dctl is a **desktop app** with its own window (Linux, macOS, Windows), plus a Ba
 ### Docker
 - **Containers across all servers** in one list: status, ports, uptime, live CPU and memory.
 - **Server tabs:** every server you open (click, or Ctrl+K search) gets its own tab, so you can switch between several servers; **Servers** (or Docker / PM2) goes back to the list. Middle-click opens a server in the background. Each tab keeps its own view; terminals from all tabs share one panel; open tabs come back the next time.
-- **Interactive background:** pick a style in **Settings → Background animation**: *Network* (particles that orbit the mouse), *Starfield* (the mouse steers, a click warps), *Bubbles* (pushed away by the mouse, a click blows small ones), *Aurora* (northern-light curtains that bend and glow under the mouse), *Fireflies* (blinking lights that gather around the mouse; a click scatters them), *Flow* (fine trails following a current that swirls around the mouse) or *Galaxy* (a turning spiral galaxy whose centre follows the mouse; a click spins it), *Solar system* (the sun and eight planets on their orbits; hover a planet for its name, a click sends a comet) or *Space journey* (dctl is a spaceship flying through a nebula while new planets — gas giants with rings, earth-like, rocky, icy, lava, alien — come towards it and pass by; generated textures, sharp on HiDPI screens; a click jumps to hyperspace), or *Off*. A click sends a ripple; it pauses when the window is hidden and slows down when the mouse is idle.
+- **Interactive background:** pick a style in **Settings → Background animation**: *Network* (particles that orbit the mouse), *Starfield* (the mouse steers, a click warps), *Bubbles* (pushed away by the mouse, a click blows small ones), *Aurora* (northern-light curtains that bend and glow under the mouse), *Fireflies* (blinking lights that gather around the mouse; a click scatters them), *Flow* (fine trails following a current that swirls around the mouse) or *Galaxy* (a turning spiral galaxy whose centre follows the mouse; a click spins it), *Solar system* (the sun and eight planets on their orbits; hover a planet for its name, a click sends a comet) or *Space journey* (Adheera is a spaceship flying through a nebula while new planets — gas giants with rings, earth-like, rocky, icy, lava, alien — come towards it and pass by; generated textures, sharp on HiDPI screens; a click jumps to hyperspace), or *Off*. A click sends a ripple; it pauses when the window is hidden and slows down when the mouse is idle.
 - **Start / stop / restart / remove**, for one container or many at once (checkbox selection).
 - **Docker Compose:** finds the compose file of any container, lets you edit it in the browser with validation, a diff review and an automatic backup, then runs `up -d` / `pull` / `ps`. **Rebuild…** recreates one service: `up -d --build --force-recreate <service>`, optional `--no-deps` and `build --no-cache`.
 - **Logs** (follow, filter, highlight), **exec**, **inspect**.
@@ -43,9 +45,9 @@ dctl is a **desktop app** with its own window (Linux, macOS, Windows), plus a Ba
 - **Workloads**: Pods (status, restarts, CPU / memory, node), Deployments, DaemonSets, StatefulSets, ReplicaSets, Jobs, CronJobs.
 - **Config, Network, Storage, Access control**: ConfigMaps, Secrets (values hidden until you press *Show*), Resource Quotas, Limit Ranges, HPA, PDB, Priority Classes, Services, Endpoints, Ingresses, Network Policies, PVC, PV, Storage Classes, Service Accounts, Roles and Bindings, Nodes, Namespaces, Events, and **Custom Resources** (any CRD).
 - Per resource: **describe**, **YAML view and edit** (`kubectl replace`, so a stale edit fails instead of overwriting), events, and actions: delete (also many at once), **scale**, **rollout restart**, CronJob *run now* / suspend / resume, node **cordon / uncordon / drain**.
-- **Cluster tabs**: each cluster opens in its own tab next to the server tabs, so several clusters stay open at once (Ctrl+click or middle-click opens one in the background; **+** on the tab bar lists your clusters). Open tabs come back when dctl restarts.
+- **Cluster tabs**: each cluster opens in its own tab next to the server tabs, so several clusters stay open at once (Ctrl+click or middle-click opens one in the background; **+** on the tab bar lists your clusters). Open tabs come back when Adheera restarts.
 - **Pod logs** (per container, previous container, timestamps, follow, filter, download) and a **shell into the pod** in the web terminal.
-- **Node shell**: a root shell on a node, like Lens: dctl starts a short-lived privileged pod (`busybox`, in `kube-system`, host PID / network) on that node that enters the node with `nsenter`; the pod is deleted when you exit or close the terminal. Protected clusters ask for the name first.
+- **Node shell**: a root shell on a node, like Lens: Adheera starts a short-lived privileged pod (`busybox`, in `kube-system`, host PID / network) on that node that enters the node with `nsenter`; the pod is deleted when you exit or close the terminal. Protected clusters ask for the name first.
 - **Port forwarding** for pods, services and deployments, opened on `127.0.0.1` of your computer (also for clusters reached over SSH).
 - **Helm**: releases, values, manifest, notes, history, **roll back** and uninstall.
 - **Create from YAML** with templates, namespace filter, sorting, live refresh, and **protected clusters** (type the name before any change).
@@ -62,17 +64,17 @@ dctl is a **desktop app** with its own window (Linux, macOS, Windows), plus a Ba
 - **systemd services**: running and failed services, restart / stop / start, status and journal logs.
 - **MySQL / MariaDB**: finds databases in mysql / mariadb / percona containers (logs in with the container's own root password) or installed on the server. Export a database (or all of them) to a `.sql.gz` backup on the server and download it; import a `.sql` / `.sql.gz` from your computer or from a backup, into an existing or a new database, with an automatic backup first. **SQL shell** opens the `mysql` command line in the terminal with the same login (the per-database button selects that database). Database passwords stay in memory only.
 - **SQL query runner** (Databases → **Query**): type SQL, Ctrl+Enter, and see the results as tables (NULL shown as NULL, several statements at once, copy or download each result as CSV, recent queries remembered in this browser). It is **read-only by default**: only SELECT / SHOW / DESCRIBE / EXPLAIN run, and inside a READ ONLY transaction. Turn on **Allow changes** to run anything else; INSERT / UPDATE / DELETE show how many rows they changed, protected servers ask for the server name, and risky statements ask again (below).
-- **Restore** (Databases → backup file → **Restore…**): puts a dctl backup back into the database it came from (picked for you from the file name), with a backup of the current data first. An *all databases* dump is restored as the file says (every database in it), after backing up all databases.
-- **Dangerous command guard:** before running something that can't be undone — `rm -rf /` (or home, or a system / docker / mysql data folder), `docker system|volume|image prune`, `docker compose down -v`, `mkfs`, `dd` onto a disk, `reboot` / `shutdown`, `chmod -R … /`, firewall flush, SQL `DROP DATABASE|TABLE`, `TRUNCATE`, `DELETE` / `UPDATE` without `WHERE`, `GRANT` / `REVOKE` — dctl shows what it would do and asks you to type `yes`. Works in **Run command**, container commands, the SQL query runner and the **terminal** (Enter waits for the confirmation; full-screen programs like vim are not checked).
+- **Restore** (Databases → backup file → **Restore…**): puts an Adheera backup back into the database it came from (picked for you from the file name), with a backup of the current data first. An *all databases* dump is restored as the file says (every database in it), after backing up all databases.
+- **Dangerous command guard:** before running something that can't be undone — `rm -rf /` (or home, or a system / docker / mysql data folder), `docker system|volume|image prune`, `docker compose down -v`, `mkfs`, `dd` onto a disk, `reboot` / `shutdown`, `chmod -R … /`, firewall flush, SQL `DROP DATABASE|TABLE`, `TRUNCATE`, `DELETE` / `UPDATE` without `WHERE`, `GRANT` / `REVOKE` — Adheera shows what it would do and asks you to type `yes`. Works in **Run command**, container commands, the SQL query runner and the **terminal** (Enter waits for the confirmation; full-screen programs like vim are not checked).
 - **Run a command on many servers at once**, with saved commands.
 - **Global search** (`Ctrl K`) over servers, containers, PM2 processes and ports.
 - **Pages and groups**: separate Docker and PM2 pages, with your own groups (Production, Staging, …). A group can have **subgroups** (e.g. Production › Mumbai): open the group and click **New subgroup**. The group tile and **Run on all** include the servers of its subgroups; deleting a subgroup moves its servers up to the parent group.
 - **Group colour & icon:** open a group → **Colour & icon** to give it a colour stripe and an emoji (🚀, 🐳, 🇮🇳, or any emoji you paste).
 - **Drag & drop:** drag a server tile onto a group or subgroup tile to move it there, onto *Servers not in a group* to take it out, or onto the ← back button to move it one level up. Drag a group tile onto another group to change the order.
 - **Select several servers:** **Select** on the home page, click the tiles you want (or *Select all*), then move them to a group, turn *Always connected* on/off, set a colour label or remove them from the page in one go. Dragging one selected tile moves all of them. Esc ends it.
-- Add servers from the UI (host, user, port, key or one-time password, optional **jump host / bastion**), or just use your `~/.ssh/config`. Made a typo? Open the server menu and press **Edit** to change any of it, including the name (dctl tests the new details before saving).
+- Add servers from the UI (host, user, port, key or one-time password, optional **jump host / bastion**), or just use your `~/.ssh/config`. Made a typo? Open the server menu and press **Edit** to change any of it, including the name (Adheera tests the new details before saving).
 - **Defaults for new servers:** tick *Remember this user, port and key* once, and the Add server form comes pre-filled with them next time. You can also set them any time in **Settings**.
-- **Always connected (per server):** the plug button on each server tile. On: dctl keeps one SSH connection open to that server all the time and re-opens it if it drops (fast, good for servers you use all day). Off (default): dctl connects only when it needs to and closes the connection 20 s after the last command. Kept connections are closed when dctl quits.
+- **Always connected (per server):** the plug button on each server tile. On: Adheera keeps one SSH connection open to that server all the time and re-opens it if it drops (fast, good for servers you use all day). Off (default): Adheera connects only when it needs to and closes the connection 20 s after the last command. Kept connections are closed when Adheera quits.
 - **Colour labels:** give a server a colour and a short label (e.g. red *PROD*, yellow *STAGING*) from its ⋯ menu. It shows as a stripe and a chip on the tile, on its tab and on the server page; included in export / import.
 - **Settings** (gear button, top right): theme gallery (Dark, Light, Same as system, plus full palettes: Nord, Dracula, Tokyo Night, Catppuccin, Gruvbox, Solarized Dark and Light, each with its own accent colours or any accent you pick), accent colour, home widgets, background animation, defaults for new servers, how long unused connections stay open, and which servers are always connected.
 - **Home widgets:** at the top of the home page: servers online, servers that need attention (offline / locked; click to list just those), running containers or PM2 processes, and the busiest servers by disk, CPU and RAM (click one to open it). Turn them off in Settings → Appearance.
@@ -80,10 +82,10 @@ dctl is a **desktop app** with its own window (Linux, macOS, Windows), plus a Ba
 - **Permissions & owner:** the 🔒 button on each file / folder: read / write / run checkboxes and the number (644, 755…) kept in sync, presets, owner and group, *recursive*, and a *web server* mode (folders 755, files 644). Uses sudo only when the change is refused without it; recursive changes on `/` and system folders are refused.
 - **Split terminal:** the layout buttons at the top of the terminal panel show 1, 2 side by side, 2 stacked or 4 terminals at once. Click a pane to work in it; clicking a session tab puts it into the selected pane; an empty pane offers the other open sessions or a new terminal on any server.
 - **Keyboard shortcuts:** press `?` for the list. `/` filter, `r` refresh, `n` add server, `s` settings, `l` lock, `g h` / `g d` / `g p` to go home / Docker / PM2; click a key in the list to change it.
-- **What's new:** after an update dctl shows what changed (once); also in Settings → About.
-- **Port forward (tunnels):** server ⋯ menu → **Port forward** opens a port of the server on this computer, like `ssh -L`: pick one of the ports the server listens on (or type one), and dctl gives you `localhost:<port>` (the same number if it is free). Good for a database or an admin page that is not open to the internet. It listens on 127.0.0.1 only, the header shows how many tunnels are open, and they all close when dctl quits.
-- **App lock** (Settings → App lock): set a PIN and dctl asks for it when it starts, after some idle minutes (you choose; 0 = only at start) and when you press the lock button in the header. While locked, the server refuses every request, not only the screen. 5 wrong PINs in a row = wait 30 s. Forgot it? Quit dctl and delete `~/.config/dctl/lock.json`.
-- **Home page status check** (Settings → Connections): on by default, the home page connects to every server once to show its status. Turn it off and dctl touches a server only when you open it; tiles say *Not checked*, **Check all now** checks every server once, and always-connected servers still show live status.
+- **What's new:** after an update Adheera shows what changed (once); also in Settings → About.
+- **Port forward (tunnels):** server ⋯ menu → **Port forward** opens a port of the server on this computer, like `ssh -L`: pick one of the ports the server listens on (or type one), and Adheera gives you `localhost:<port>` (the same number if it is free). Good for a database or an admin page that is not open to the internet. It listens on 127.0.0.1 only, the header shows how many tunnels are open, and they all close when Adheera quits.
+- **App lock** (Settings → App lock): set a PIN and Adheera asks for it when it starts, after some idle minutes (you choose; 0 = only at start) and when you press the lock button in the header. While locked, the server refuses every request, not only the screen. 5 wrong PINs in a row = wait 30 s. Forgot it? Quit Adheera and delete `~/.config/adheera/lock.json`.
+- **Home page status check** (Settings → Connections): on by default, the home page connects to every server once to show its status. Turn it off and Adheera touches a server only when you open it; tiles say *Not checked*, **Check all now** checks every server once, and always-connected servers still show live status.
 - **Import / Export** (Servers page): download every server (host, user, port, key path, jump host, page, group; servers from `~/.ssh/config` too, never passwords) as one `.json` file, and import it on another computer. Import also takes a pasted list, one server per line: `name host [user] [port] [key]`; a preview shows what will be added, what already exists and what has a problem (e.g. a key file missing on this computer) before anything is saved.
 
 ---
@@ -95,7 +97,7 @@ dctl is a **desktop app** with its own window (Linux, macOS, Windows), plus a Ba
 - Python **3.8+** (standard library only, no other dependencies)
 - OpenSSH client (8.4+ if you want "add server with password", which needs Linux or macOS)
 - For the Kubernetes page over SSH: `kubectl`, k3s or microk8s already working there (local kubeconfig clusters need only `kubectl` on your computer; Helm features need `helm`)
-- For the `dctl` CLI: Bash, and optionally [`fzf`](https://github.com/junegunn/fzf) for the interactive picker
+- For the `adheera` CLI: Bash, and optionally [`fzf`](https://github.com/junegunn/fzf) for the interactive picker
 - A modern browser. The web terminal loads `xterm.js` from `cdn.jsdelivr.net`.
 
 **On each server**
@@ -107,20 +109,20 @@ dctl is a **desktop app** with its own window (Linux, macOS, Windows), plus a Ba
 
 ## Install
 
-You get the **dctl** app (in your applications menu) plus two commands: `dctl-ui` (opens the app) and `dctl` (terminal CLI).
+You get the **Adheera** app (in your applications menu) plus two commands: `adheera-ui` (opens the app) and `adheera` (terminal CLI).
 
 ### Download an installer
 
-Get the latest file from the **[Releases page](https://github.com/vishal-9878/dctl/releases/latest)**:
+Get the latest file from the **[Releases page](https://github.com/vishal-9878/adheera/releases/latest)**:
 
 | OS | File | How to install |
 |---|---|---|
-| Ubuntu / Debian | `dctl_<version>_all.deb` | `sudo apt install ./dctl_<version>_all.deb` |
-| Windows 10/11 | `dctl-<version>-windows-setup.exe` | Double-click. No admin rights needed. |
-| macOS (Apple Silicon) | `dctl-<version>-macos-arm64.pkg` | Double-click. |
-| macOS (Intel) | `dctl-<version>-macos-x86_64.pkg` | Double-click. |
+| Ubuntu / Debian | `adheera_<version>_all.deb` | `sudo apt install ./adheera_<version>_all.deb` |
+| Windows 10/11 | `adheera-<version>-windows-setup.exe` | Double-click. No admin rights needed. |
+| macOS (Apple Silicon) | `adheera-<version>-macos-arm64.pkg` | Double-click. |
+| macOS (Intel) | `adheera-<version>-macos-x86_64.pkg` | Double-click. |
 
-After installing, open **dctl** from your applications menu / Start menu / Applications folder, or run `dctl-ui` in a terminal. dctl opens in its own window; closing the window stops it.
+After installing, open **Adheera** from your applications menu / Start menu / Applications folder, or run `adheera-ui` in a terminal. Adheera opens in its own window; closing the window stops it.
 
 The Windows and macOS installers include their own Python, so nothing else is needed. The `.deb` uses the system `python3` and WebKitGTK (installed automatically by apt).
 Windows uses the Edge WebView2 runtime, which Windows 10/11 already have.
@@ -132,9 +134,9 @@ Windows uses the Edge WebView2 runtime, which Windows 10/11 already have.
 ### Ubuntu / Debian: APT repository (automatic updates)
 
 ```bash
-curl -fsSL https://vishal-9878.github.io/dctl/dctl.gpg | sudo tee /usr/share/keyrings/dctl.gpg >/dev/null
-echo "deb [signed-by=/usr/share/keyrings/dctl.gpg] https://vishal-9878.github.io/dctl/apt ./" | sudo tee /etc/apt/sources.list.d/dctl.list
-sudo apt update && sudo apt install dctl
+curl -fsSL https://vishal-9878.github.io/adheera/adheera.gpg | sudo tee /usr/share/keyrings/adheera.gpg >/dev/null
+echo "deb [signed-by=/usr/share/keyrings/adheera.gpg] https://vishal-9878.github.io/adheera/apt ./" | sudo tee /etc/apt/sources.list.d/adheera.list
+sudo apt update && sudo apt install adheera
 ```
 
 New versions then arrive with `sudo apt upgrade`.
@@ -142,106 +144,115 @@ New versions then arrive with `sudo apt upgrade`.
 ### macOS: Homebrew
 
 ```bash
-brew tap vishal-9878/dctl https://github.com/vishal-9878/dctl
-brew install --cask dctl
+brew tap vishal-9878/adheera https://github.com/vishal-9878/adheera
+brew install --cask adheera
 ```
 
-Update with `brew upgrade --cask dctl`.
+Update with `brew upgrade --cask adheera`.
 
 ### Install script (no sudo / admin)
 
 #### Linux and macOS
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/vishal-9878/dctl/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/vishal-9878/adheera/main/install.sh | sh
 ```
 
 #### Windows (PowerShell)
 
 ```powershell
-irm https://raw.githubusercontent.com/vishal-9878/dctl/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/vishal-9878/adheera/main/install.ps1 | iex
 ```
 
-> On native Windows the **web terminal** and the bash **`dctl` CLI** are not available, and each action opens a new SSH connection (Windows OpenSSH has no connection sharing). Everything else in the dashboard works.
+> On native Windows the **web terminal** and the bash **`adheera` CLI** are not available, and each action opens a new SSH connection (Windows OpenSSH has no connection sharing). Everything else in the dashboard works.
 > For the full experience, install inside **WSL** with the Linux command above.
 
 #### With pipx (any OS)
 
 ```bash
-pipx install "https://github.com/vishal-9878/dctl/archive/refs/heads/main.tar.gz"
+pipx install "https://github.com/vishal-9878/adheera/archive/refs/heads/main.tar.gz"
 ```
 
-The installers use pipx when it is available. Otherwise they create a private virtualenv (`~/.local/share/dctl` or `%LOCALAPPDATA%\dctl`), so your system Python is not touched.
+The installers use pipx when it is available. Otherwise they create a private virtualenv (`~/.local/share/adheera` or `%LOCALAPPDATA%\adheera`), so your system Python is not touched.
 
-### Update / uninstall
+### Coming from dctl
 
-To update: `sudo apt upgrade` (APT repository), `brew upgrade --cask dctl` (Homebrew), or install the newer release file / run the install command again.
+Adheera was called **dctl** until v0.6.0. Update the way you installed it and everything carries over:
+
+- **APT:** the repository moved with the GitHub project. Run the two lines from [APT repository](#ubuntu--debian-apt-repository-automatic-updates) again (they point to the new address), then `sudo apt update && sudo apt upgrade`. The old `dctl` package is replaced by `adheera`. Remove the old source: `sudo rm /etc/apt/sources.list.d/dctl.list /usr/share/keyrings/dctl.gpg`.
+- **Homebrew:** `brew update && brew upgrade --cask` (the cask is renamed to `adheera` automatically).
+- **Windows setup / macOS .pkg / install script:** install the new version; it replaces the old dctl app.
+- Servers, settings, open tabs, shortcuts and history are moved from `~/.config/dctl` to `~/.config/adheera` on the first start (the old path is left as a link). Database backups on servers move from `~/dctl-db-backups` to `~/adheera-db-backups` the first time you open Databases there.
+- `dctl` and `dctl-ui` keep working as aliases of `adheera` and `adheera-ui`, and `DCTL_*` environment variables are still read.
+
+
+To update: `sudo apt upgrade` (APT repository), `brew upgrade --cask adheera` (Homebrew), or install the newer release file / run the install command again.
 
 To uninstall:
 
 | Installed with | Uninstall |
 |---|---|
-| `.deb` or APT repository | `sudo apt remove dctl` (APT repository: also `sudo rm /etc/apt/sources.list.d/dctl.list /usr/share/keyrings/dctl.gpg`) |
-| Homebrew | `brew uninstall --cask dctl` |
-| Windows setup `.exe` | Settings → Apps → **dctl** → Uninstall |
-| macOS `.pkg` | `sudo rm -rf /Applications/dctl.app /usr/local/lib/dctl /usr/local/bin/dctl /usr/local/bin/dctl-ui && sudo pkgutil --forget io.github.vishal-9878.dctl` |
-| pipx | `pipx uninstall dctl` |
-| install script (Linux/macOS) | `rm -rf ~/.local/share/dctl ~/.local/bin/dctl ~/.local/bin/dctl-ui` |
-| install script (Windows) | delete `%LOCALAPPDATA%\dctl` and remove its `bin` folder from your user PATH |
+| `.deb` or APT repository | `sudo apt remove adheera` (APT repository: also `sudo rm /etc/apt/sources.list.d/adheera.list /usr/share/keyrings/adheera.gpg`) |
+| Homebrew | `brew uninstall --cask adheera` |
+| Windows setup `.exe` | Settings → Apps → **Adheera** → Uninstall |
+| macOS `.pkg` | `sudo rm -rf /Applications/adheera.app /usr/local/lib/adheera /usr/local/bin/adheera /usr/local/bin/adheera-ui && sudo pkgutil --forget io.github.vishal-9878.adheera` |
+| pipx | `pipx uninstall adheera` |
+| install script (Linux/macOS) | `rm -rf ~/.local/share/adheera ~/.local/bin/adheera ~/.local/bin/adheera-ui` |
+| install script (Windows) | delete `%LOCALAPPDATA%\adheera` and remove its `bin` folder from your user PATH |
 
-Your settings in `~/.config/dctl` are kept; delete that folder too for a clean removal.
+Your settings in `~/.config/adheera` are kept; delete that folder too for a clean removal.
 
 ### Run from a clone (for development)
 
 ```bash
-git clone https://github.com/vishal-9878/dctl.git
-cd dctl
-./dctl-ui        # or: ./dctl ls
+git clone https://github.com/vishal-9878/adheera.git
+cd adheera
+./adheera-ui        # or: ./adheera ls
 ```
 
 ## Quick start
 
 1. Make sure you can `ssh <server>` without typing a password (SSH keys).
    Servers are read from `~/.ssh/config` (every `Host` entry without wildcards).
-2. Open **dctl** from your applications menu, or run:
+2. Open **Adheera** from your applications menu, or run:
 
    ```bash
-   dctl-ui              # own app window
-   dctl-ui --browser    # in your web browser instead
-   dctl-ui --server     # no window; open http://127.0.0.1:8765 yourself (e.g. over an SSH tunnel)
+   adheera-ui              # own app window
+   adheera-ui --browser    # in your web browser instead
+   adheera-ui --server     # no window; open http://127.0.0.1:8765 yourself (e.g. over an SSH tunnel)
    ```
 
-   If no native window is available, dctl uses a Chrome/Edge app window, and as a last resort your normal browser.
+   If no native window is available, Adheera uses a Chrome/Edge app window, and as a last resort your normal browser.
 3. Click **Add server**, or pick servers you already have in `~/.ssh/config`.
 
 ### Choosing servers
 
-dctl looks for servers in this order:
+Adheera looks for servers in this order:
 
-1. `DCTL_SERVERS` environment variable, e.g. `DCTL_SERVERS="web1 web2 db1"`
-2. `~/.config/dctl/servers`: one SSH host name per line
+1. `ADHEERA_SERVERS` environment variable, e.g. `ADHEERA_SERVERS="web1 web2 db1"`
+2. `~/.config/adheera/servers`: one SSH host name per line
 3. `~/.ssh/config`: every `Host` entry without wildcards
 
-Servers added from the UI are stored in `~/.config/dctl/servers.json` and are always included.
+Servers added from the UI are stored in `~/.config/adheera/servers.json` and are always included.
 
 ---
 
 ## CLI
 
 ```text
-dctl                  interactive picker (all containers on all servers, needs fzf)
-dctl ls [text]        list containers on all servers (optionally filtered)
-dctl where <name>     show server + compose file path of a container
-dctl edit <name>      edit its compose file (download -> $EDITOR -> diff -> validate -> backup -> upload)
-dctl up <name>        docker compose up -d for its project
-dctl logs <name>      tail + follow logs
-dctl sh <name>        shell inside the container
-dctl cd <name>        ssh into the server, inside the compose directory
-dctl inspect <name>   docker inspect
-dctl restart|stop|start <name>
-dctl ps <name>        docker compose ps for its project
-dctl servers          show configured servers
-dctl web              open the web UI
+adheera                  interactive picker (all containers on all servers, needs fzf)
+adheera ls [text]        list containers on all servers (optionally filtered)
+adheera where <name>     show server + compose file path of a container
+adheera edit <name>      edit its compose file (download -> $EDITOR -> diff -> validate -> backup -> upload)
+adheera up <name>        docker compose up -d for its project
+adheera logs <name>      tail + follow logs
+adheera sh <name>        shell inside the container
+adheera cd <name>        ssh into the server, inside the compose directory
+adheera inspect <name>   docker inspect
+adheera restart|stop|start <name>
+adheera ps <name>        docker compose ps for its project
+adheera servers          show configured servers
+adheera web              open the web UI
 ```
 
 `<name>` can be partial (`api`), or `server:name` to be exact.
@@ -252,14 +263,14 @@ dctl web              open the web UI
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DCTL_PORT` | `8765` | Port of the web UI |
-| `DCTL_NO_BROWSER` | unset | Set to `1` to start without any window (same as `--server`) |
-| `DCTL_BROWSER` | unset | Set to `1` to always use the web browser (same as `--browser`) |
-| `DCTL_SERVERS` | unset | Space- or comma-separated server list (overrides files) |
-| `DCTL_CONF` | `~/.config/dctl` | Config folder |
-| `DCTL_TAIL` | `200` | Default number of log lines in the CLI |
+| `ADHEERA_PORT` | `8765` | Port of the web UI |
+| `ADHEERA_NO_BROWSER` | unset | Set to `1` to start without any window (same as `--server`) |
+| `ADHEERA_BROWSER` | unset | Set to `1` to always use the web browser (same as `--browser`) |
+| `ADHEERA_SERVERS` | unset | Space- or comma-separated server list (overrides files) |
+| `ADHEERA_CONF` | `~/.config/adheera` | Config folder |
+| `ADHEERA_TAIL` | `200` | Default number of log lines in the CLI |
 
-Files in `~/.config/dctl/`:
+Files in `~/.config/adheera/`:
 
 | File | What it holds |
 |---|---|
@@ -276,7 +287,7 @@ Files in `~/.config/dctl/`:
 ## How it works
 
 - Every action is a short POSIX `sh` script sent over SSH. SSH connection sharing (`ControlMaster`) keeps it fast.
-- **Docker:** uses `docker` directly if your user is allowed to, otherwise `sudo docker`. If the server's sudoers forbids shells through sudo (`!/bin/sh`), dctl puts `sudo` on each single command instead.
+- **Docker:** uses `docker` directly if your user is allowed to, otherwise `sudo docker`. If the server's sudoers forbids shells through sudo (`!/bin/sh`), Adheera puts `sudo` on each single command instead.
 - **PM2:** finds each PM2 "God Daemon" with `ps`, resolves that daemon's own `node` and `pm2` binaries, and runs `pm2` as the owning user with `sudo -u`. Process environment variables are stripped on the server, so secrets never leave it.
 - **Web terminal:** a small WebSocket server in the standard library connects your browser to `ssh -tt` running in a local pseudo-terminal.
 - **Kubernetes:** runs your own `kubectl` / `helm` with `--context` for kubeconfig clusters. For servers over SSH it finds how kubectl works there (`kubectl`, `k3s kubectl`, `microk8s kubectl`, with `sudo` only if needed) and runs it the same way as Docker commands. Port forwards run `kubectl port-forward` locally, or on the server behind an `ssh -L` tunnel.
@@ -284,11 +295,11 @@ Files in `~/.config/dctl/`:
 ## Security
 
 - The web UI listens on **127.0.0.1 only** and every request needs a random token that is created at each start. Requests from other origins are rejected.
-- **sudo and SSH passwords are kept in memory only** and are never written to disk. They are forgotten when dctl-ui stops.
+- **sudo and SSH passwords are kept in memory only** and are never written to disk. They are forgotten when adheera-ui stops.
 - Nothing is installed or left running on your servers.
 - Destructive actions ask for confirmation. Deleting volumes, or many items at once, requires typing a word or the item's name.
-- On **protected** servers and clusters, every change needs the name typed first. The check is done by the dctl backend, not only by the page.
-- dctl can do anything your SSH user (and its sudo rights) can do. Treat access to your machine running dctl-ui like access to your servers.
+- On **protected** servers and clusters, every change needs the name typed first. The check is done by the Adheera backend, not only by the page.
+- Adheera can do anything your SSH user (and its sudo rights) can do. Treat access to your machine running adheera-ui like access to your servers.
 
 To use the UI from another computer, use an SSH tunnel instead of exposing the port:
 
@@ -303,11 +314,11 @@ ssh -L 8765:127.0.0.1:8765 your-workstation
 | Problem | What to do |
 |---|---|
 | Server shows "no access" | `ssh <server>` must work without a password prompt. Check your key and `~/.ssh/config`. |
-| Asked for a sudo password | Your user needs sudo for Docker there. Enter it once; it stays in memory until dctl-ui stops. |
-| "sudo here does not allow running a shell" | The server forbids shells through sudo. dctl works around it; use `sudo` inside commands you run yourself. |
-| Terminal doesn't open | dctl must be able to reach `cdn.jsdelivr.net` to load xterm.js. |
+| Asked for a sudo password | Your user needs sudo for Docker there. Enter it once; it stays in memory until adheera-ui stops. |
+| "sudo here does not allow running a shell" | The server forbids shells through sudo. Adheera works around it; use `sudo` inside commands you run yourself. |
+| Terminal doesn't open | Adheera must be able to reach `cdn.jsdelivr.net` to load xterm.js. |
 | App opens in the browser instead of its own window | Linux: install `gir1.2-webkit2-4.1` and `python3-gi` (the `.deb` does this). Windows: install the [WebView2 runtime](https://developer.microsoft.com/microsoft-edge/webview2/). |
-| Server behind a bastion / jump host | When adding it, fill in **Jump host** (a server already in dctl, a `Host` from `~/.ssh/config`, or `user@host:port`). `ssh <jump host>` must work without a password. |
+| Server behind a bastion / jump host | When adding it, fill in **Jump host** (a server already in Adheera, a `Host` from `~/.ssh/config`, or `user@host:port`). `ssh <jump host>` must work without a password. |
 | PM2 of another user is locked | Your user needs `sudo -u <that user>` rights, or the sudo password. |
 
 ---
@@ -316,7 +327,7 @@ ssh -L 8765:127.0.0.1:8765 your-workstation
 
 GitHub Actions builds all installers (`.github/workflows/release.yml`). To publish a release:
 
-1. Set the new version in `src/dctl/__init__.py`, then commit.
+1. Set the new version in `src/adheera/__init__.py`, then commit.
 2. Tag and push:
 
    ```bash
@@ -330,11 +341,11 @@ You can also start it by hand from the **Actions** tab ("Run workflow") to get t
 After the release, two more jobs run:
 
 - **APT repository:** builds a signed APT repository from the `.deb` and publishes it on the `gh-pages` branch (GitHub Pages).
-- **Homebrew:** updates `Casks/dctl.rb` on `main` with the new version and checksums. Run `git pull` afterwards.
+- **Homebrew:** updates `Casks/adheera.rb` on `main` with the new version and checksums. Run `git pull` afterwards.
 
 One-time setup for the APT repository:
 
-1. Create the signing key: `packaging/apt/make-key.sh` (writes `dctl-apt-signing-key.asc`).
+1. Create the signing key: `packaging/apt/make-key.sh` (writes `adheera-apt-signing-key.asc`).
 2. GitHub → repo **Settings → Secrets and variables → Actions → New repository secret**: name `APT_GPG_PRIVATE_KEY`, value = the whole file. Then delete the file.
 3. After the next release: **Settings → Pages → Build and deployment**: *Deploy from a branch*, branch `gh-pages`, folder `/ (root)`.
 

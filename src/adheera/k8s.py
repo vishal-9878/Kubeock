@@ -1,4 +1,4 @@
-"""Kubernetes page for dctl (Lens-like): clusters from this computer's kubeconfig and from servers
+"""Kubernetes page for Adheera (Lens-like): clusters from this computer's kubeconfig and from servers
 reached over SSH (kubectl / k3s / microk8s on the server). Nothing is installed anywhere: everything
 runs through the kubectl (and helm) that already exist locally or on the server."""
 import atexit
@@ -17,7 +17,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-U = None          # the dctl.ui module (set by init)
+U = None          # the adheera.ui module (set by init)
 
 
 def init(ui):
@@ -1112,7 +1112,7 @@ def node_shell_argv(cid, node, confirm=""):
     kind, name = parse_cid(cid)
     node = chk_name(node)
     U.guard({"confirm_server": confirm or ""}, name, f"open a root shell on node {node}")
-    pod = "dctl-node-shell-" + secrets.token_hex(3)
+    pod = "adheera-node-shell-" + secrets.token_hex(3)
     ov = json.dumps({"apiVersion": "v1", "spec": {
         "nodeName": node, "hostPID": True, "hostNetwork": True, "hostIPC": True, "restartPolicy": "Never",
         "terminationGracePeriodSeconds": 0, "tolerations": [{"operator": "Exists"}],

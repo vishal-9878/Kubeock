@@ -1,15 +1,15 @@
-# dctl installer for Windows (PowerShell). No admin rights needed.
+# Adheera (formerly dctl) installer for Windows (PowerShell). No admin rights needed.
 #
-#   irm https://raw.githubusercontent.com/vishal-9878/dctl/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/vishal-9878/adheera/main/install.ps1 | iex
 #
 # Installs with pipx if you have it, otherwise into its own virtualenv in
-# %LOCALAPPDATA%\dctl and adds a small bin folder (only dctl-ui / dctl) to your user PATH.
+# %LOCALAPPDATA%\adheera and adds a small bin folder (only adheera-ui / adheera) to your user PATH.
 # On Windows the web terminal is not available; everything else works. For the full
 # experience (web terminal, bash CLI) install inside WSL with install.sh instead.
 $ErrorActionPreference = 'Stop'
 
-$Repo = 'https://github.com/vishal-9878/dctl'
-$Src  = if ($env:DCTL_SRC) { $env:DCTL_SRC } else { "$Repo/archive/refs/heads/main.tar.gz" }
+$Repo = 'https://github.com/vishal-9878/adheera'
+$Src  = if ($env:ADHEERA_SRC) { $env:ADHEERA_SRC } else { "$Repo/archive/refs/heads/main.tar.gz" }
 
 function Say($m) { Write-Host ">> $m" -ForegroundColor Magenta }
 
@@ -26,11 +26,21 @@ if (-not (Get-Command ssh -ErrorAction SilentlyContinue)) {
     throw 'The OpenSSH client is needed: Settings > Apps > Optional features > OpenSSH Client'
 }
 
+# renamed from dctl: remove an old dctl install of this script (settings are kept and moved over)
+$Old = Join-Path $env:LOCALAPPDATA 'dctl'
+if (Test-Path (Join-Path $Old 'venv')) {
+    Say "removing the old dctl install in $Old (your settings are kept)"
+    Remove-Item -Recurse -Force $Old
+    $up = [Environment]::GetEnvironmentVariable('Path', 'User')
+    $oldBin = Join-Path $Old 'bin'
+    [Environment]::SetEnvironmentVariable('Path', ((($up -split ';') | Where-Object { $_ -and $_ -ne $oldBin }) -join ';'), 'User')
+}
 if (Get-Command pipx -ErrorAction SilentlyContinue) {
+    pipx uninstall dctl 2>$null | Out-Null
     Say 'installing with pipx'
     pipx install --force $Src
 } else {
-    $Home_ = Join-Path $env:LOCALAPPDATA 'dctl'
+    $Home_ = Join-Path $env:LOCALAPPDATA 'adheera'
     $Venv  = Join-Path $Home_ 'venv'
     $Bin   = Join-Path $Home_ 'bin'
     Say "installing into $Home_"
@@ -42,7 +52,7 @@ if (Get-Command pipx -ErrorAction SilentlyContinue) {
     & $vpy -m pip install --quiet $Src
     if ($LASTEXITCODE -ne 0) { throw 'pip install failed' }
     New-Item -ItemType Directory -Force $Bin | Out-Null
-    foreach ($n in 'dctl', 'dctl-ui') {
+    foreach ($n in 'adheera', 'adheera-ui', 'dctl', 'dctl-ui') {
         Set-Content -Encoding ASCII (Join-Path $Bin "$n.cmd") "@`"$Venv\Scripts\$n.exe`" %*"
     }
     $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
@@ -52,4 +62,4 @@ if (Get-Command pipx -ErrorAction SilentlyContinue) {
     }
 }
 
-Say 'done. Start the dashboard with:  dctl-ui'
+Say 'done. Start the dashboard with:  adheera-ui'

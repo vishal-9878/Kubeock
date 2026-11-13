@@ -1,25 +1,26 @@
-; Inno Setup script -> dist\dctl-<version>-windows-setup.exe
-; Build:  ISCC /DVersion=0.1.0 packaging\windows\dctl.iss   (after PyInstaller made dist\windows\dctl\dctl.exe)
+; Inno Setup script -> dist\adheera-<version>-windows-setup.exe
+; Build:  ISCC /DVersion=0.1.0 packaging\windows\adheera.iss   (after PyInstaller made dist\windows\adheera\adheera.exe)
 #ifndef Version
   #define Version "0.0.0"
 #endif
 
 [Setup]
 AppId={{8C2F1E8A-5B7D-4E61-9C3A-2D9F0B6A7E41}
-AppName=dctl
+AppName=Adheera
 AppVersion={#Version}
-AppVerName=dctl {#Version}
+AppVerName=Adheera {#Version}
 AppPublisher=Vishal Singh
-AppPublisherURL=https://github.com/vishal-9878/dctl
-AppSupportURL=https://github.com/vishal-9878/dctl/issues
-DefaultDirName={localappdata}\Programs\dctl
+AppPublisherURL=https://github.com/vishal-9878/adheera
+AppSupportURL=https://github.com/vishal-9878/adheera/issues
+DefaultDirName={localappdata}\Programs\adheera
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 OutputDir=..\..\dist
-OutputBaseFilename=dctl-{#Version}-windows-setup
-SetupIconFile=..\dctl.ico
-UninstallDisplayIcon={app}\dctl.exe
-UninstallDisplayName=dctl
+OutputBaseFilename=adheera-{#Version}-windows-setup
+SetupIconFile=..\adheera.ico
+UninstallDisplayIcon={app}\adheera.exe
+UninstallDisplayName=Adheera
+UsePreviousAppDir=no
 LicenseFile=..\..\LICENSE
 Compression=lzma2
 SolidCompression=yes
@@ -29,23 +30,30 @@ CloseApplications=yes
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a &desktop shortcut"
-Name: "addtopath"; Description: "Add dctl to my PATH (start it from any terminal)"; Flags: unchecked
+Name: "addtopath"; Description: "Add Adheera to my PATH (start it from any terminal)"; Flags: unchecked
 
 [Files]
-Source: "..\..\dist\windows\dctl\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\..\dist\windows\adheera\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
+; same AppId as dctl (the old name), so installing this upgrades an existing dctl install:
+; remove the old program folder and shortcuts
+[InstallDelete]
+Type: filesandordirs; Name: "{localappdata}\Programs\dctl"
+Type: files; Name: "{autoprograms}\dctl.lnk"
+Type: files; Name: "{autodesktop}\dctl.lnk"
+
 [Icons]
-Name: "{autoprograms}\dctl"; Filename: "{app}\dctl.exe"; Comment: "Docker & PM2 dashboard for many servers"
-Name: "{autodesktop}\dctl"; Filename: "{app}\dctl.exe"; Tasks: desktopicon
+Name: "{autoprograms}\Adheera"; Filename: "{app}\adheera.exe"; Comment: "Docker, PM2 & Kubernetes dashboard for many servers"
+Name: "{autodesktop}\Adheera"; Filename: "{app}\adheera.exe"; Tasks: desktopicon
 
 [Registry]
 Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{olddata};{app}"; \
   Tasks: addtopath; Check: NeedsAddPath(ExpandConstant('{app}'))
 
 [Run]
-Filename: "{app}\dctl.exe"; Description: "Start dctl now"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\adheera.exe"; Description: "Start Adheera now"; Flags: nowait postinstall skipifsilent
 
 [Code]
 function NeedsAddPath(Dir: string): Boolean;

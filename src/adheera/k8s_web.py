@@ -1,4 +1,4 @@
-"""Frontend (CSS + JS) of the Kubernetes page. Injected into dctl.ui.HTML."""
+"""Frontend (CSS + JS) of the Kubernetes page. Injected into adheera.ui.HTML."""
 
 K8S_CSS = r"""
 #k8v{display:flex;flex-direction:column;min-height:0}
@@ -173,7 +173,7 @@ function k8CMenu(c){
     await api('/api/k8s_cfg',{op:'remove_ssh',server:c.name}).catch(e=>toast(esc(e.message),'bad'));k8Home()})}
 function k8AddSsh(){
   modal(`<div class="form"><h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('k8s',18)}</span> Add cluster from a server</h3>
-   <p>Pick a server that runs <b>kubectl</b>, <b>k3s</b> or <b>microk8s</b>. dctl runs kubectl there over SSH — nothing is installed. Clusters in your local kubeconfig show up automatically.</p>
+   <p>Pick a server that runs <b>kubectl</b>, <b>k3s</b> or <b>microk8s</b>. Adheera runs kubectl there over SSH — nothing is installed. Clusters in your local kubeconfig show up automatically.</p>
    ${K.known.length?`<div class="pick" id="k8pick">${K.known.map(k=>`<label class="pk"><input type="radio" name="k8s" value="${esc(k.name)}" style="width:16px!important;accent-color:#7c5cff"><div><b>${esc(k.name)}</b><span class="mono">${esc(k.host)}</span></div></label>`).join('')}</div>`
      :'<div class="note">No servers yet. Add one on the Docker or PM2 page first.</div>'}
    <div id="k8aerr" class="err" style="margin-top:10px"></div>
@@ -296,7 +296,7 @@ function renderK8Over(o){if(!$('#k8body'))return;$('#k8cnt').textContent=K.ns||'
 
 // ---- port forwards ----
 function renderK8Pf(list){if(!$('#k8body'))return;$('#k8cnt').textContent=list.length;
-  $('#k8body').innerHTML=`<p class="mut small" style="margin-top:0">Open a forward from a Pod, Service or Deployment (detail panel → <b>Port forward</b>). Forwards run on this computer while dctl is open.</p>`+
+  $('#k8body').innerHTML=`<p class="mut small" style="margin-top:0">Open a forward from a Pod, Service or Deployment (detail panel → <b>Port forward</b>). Forwards run on this computer while Adheera is open.</p>`+
    (list.length?list.map(f=>{const c=K.clusters.find(x=>x.id===f.cid);return `<div class="kpf"><span class="pulse ${f.dead?'st-error':'st-ok'}" style="margin:0"></span>
      <div class="grow" style="min-width:0"><b>${esc(f.kind.replace(/s$/,''))}/${esc(f.name)}</b> <span class="dim">· ${esc(f.ns)} · ${esc(c?kShort(c.name):f.cid)}</span><div class="mono small">127.0.0.1:${f.local} → ${f.port}${f.dead?' <span class="kc-bad">stopped</span>':''}</div></div>
      ${f.dead?'':`<a class="btn sm" href="http://127.0.0.1:${f.local}/" target="_blank" rel="noopener">${ic('globe',13)} Open</a><button class="btn sm ghost" data-cp="127.0.0.1:${f.local}">${ic('copy',13)}</button>`}
@@ -331,7 +331,7 @@ function kPrompt(title,label,val,type){return new Promise(res=>{
   const ok=()=>{const v=$('#d2v').value.trim();closeDlg2();res(v===''?null:v)};
   $('#d2yes').onclick=ok;$('#d2v').onkeydown=e=>{if(e.key==='Enter')ok()};$('#d2no').onclick=()=>{closeDlg2();res(null)};setTimeout(()=>{$('#d2v').focus();$('#d2v').select()},30)})}
 async function kNodeShell(o){const cl=kCl();
-  if(!await confirmBox(`Open a <b>root shell on node ${esc(o.name)}</b>?<br><br><span class="small dim">dctl starts a privileged pod (<code>busybox</code>, in <code>kube-system</code>) on that node which enters the node's namespaces, like Lens does. You get root on the node itself. The pod is deleted when you exit or close the shell.</span>`,'Open node shell'))return;
+  if(!await confirmBox(`Open a <b>root shell on node ${esc(o.name)}</b>?<br><br><span class="small dim">Adheera starts a privileged pod (<code>busybox</code>, in <code>kube-system</code>) on that node which enters the node's namespaces, like Lens does. You get root on the node itself. The pod is deleted when you exit or close the shell.</span>`,'Open node shell'))return;
   let confirm='';if(cl.protected){if(!await protectConfirm(cl.name,'open a root shell on node '+o.name))return;confirm=cl.name}
   openTerm(kShort(cl.name),{container:'node › '+o.name,k8s:{cid:K.cid,node:o.name,confirm}})}
 async function kShell(o){const cs=(o.row.x&&o.row.x.containers)||[];let c=cs[0]||'';
@@ -398,7 +398,7 @@ async function kTab(t){const s=K.sel;if(!s)return;
   if(t==='overview'){body.innerHTML=load;try{const j=await api('/api/k8s_describe',base);if(K.sel!==s||s.tab!==t)return;
       body.innerHTML=`<pre class="kpre">${esc(j.text).replace(/^([A-Z][\w ()/-]*:)/gm,'<span class="k">$1</span>')}</pre>`}catch(e){fail(e)}return}
   if(t==='yaml'){body.innerHTML=load;try{const j=await api('/api/k8s_yaml',base);if(K.sel!==s||s.tab!==t)return;K.yorig=j.yaml;
-      body.innerHTML=`<div class="row" style="margin-bottom:10px"><span class="dim small grow">Edit and save — dctl runs <code>kubectl replace</code>. If someone changed it meanwhile, saving fails instead of overwriting.</span>
+      body.innerHTML=`<div class="row" style="margin-bottom:10px"><span class="dim small grow">Edit and save — Adheera runs <code>kubectl replace</code>. If someone changed it meanwhile, saving fails instead of overwriting.</span>
         <button class="btn sm ghost" id="kyrel">${ic('restart',13)} Reload</button><button class="btn sm primary" id="kysave">${ic('check',13)} Save</button></div><div class="kyaml" id="kyed"></div>`;
       if(window.CodeMirror)K.cm=CodeMirror($('#kyed'),{value:j.yaml,mode:'yaml',theme:'material-darker',lineNumbers:true,indentUnit:2,tabSize:2,
         extraKeys:{'Ctrl-S':()=>$('#kysave').click(),'Cmd-S':()=>$('#kysave').click(),Tab:cm=>cm.replaceSelection('  ')}});

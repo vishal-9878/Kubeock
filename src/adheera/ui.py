@@ -1,14 +1,14 @@
-"""dctl-ui - local web UI to manage Docker and PM2 on many servers over SSH.
+"""adheera-ui - local web UI to manage Docker and PM2 on many servers over SSH.
 
 Runs on YOUR machine only. Servers need nothing new (just ssh + docker).
 Handles servers where docker / compose files need sudo (with or without password).
 sudo passwords are kept only in this process's memory, never written to disk.
 
-    dctl-ui              -> opens dctl in its own window
-    dctl-ui --browser    -> use your web browser instead
-    dctl-ui --server     -> no window; open http://127.0.0.1:8765 yourself (or set DCTL_NO_BROWSER=1)
-    DCTL_PORT=9000 dctl-ui
-Servers: ~/.config/dctl/servers (one ssh host per line), else all Host entries of ~/.ssh/config.
+    adheera-ui              -> opens Adheera in its own window
+    adheera-ui --browser    -> use your web browser instead
+    adheera-ui --server     -> no window; open http://127.0.0.1:8765 yourself (or set ADHEERA_NO_BROWSER=1)
+    ADHEERA_PORT=9000 adheera-ui
+Servers: ~/.config/adheera/servers (one ssh host per line), else all Host entries of ~/.ssh/config.
 """
 import base64, time, difflib, hashlib, hmac, json, os, re, secrets, select, shlex, signal, struct, subprocess, threading, webbrowser
 IS_WIN = os.name == "nt"
@@ -20,10 +20,10 @@ from urllib.parse import urlparse, parse_qs
 from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
-PORT = int(os.environ.get("DCTL_PORT", 8765))
+PORT = int(os.environ.get("ADHEERA_PORT", 8765))
 HOME = os.path.expanduser("~")
-CONF = os.environ.get("DCTL_CONF", f"{HOME}/.config/dctl")
-CACHE_DIR = os.path.join(os.environ.get("XDG_CACHE_HOME", f"{HOME}/.cache"), "dctl")
+CONF = os.environ.get("ADHEERA_CONF", f"{HOME}/.config/adheera")
+CACHE_DIR = os.path.join(os.environ.get("XDG_CACHE_HOME", f"{HOME}/.cache"), "adheera")
 os.makedirs(CACHE_DIR, exist_ok=True)
 SSH = ["ssh", "-o", "ConnectTimeout=6", "-o", "ServerAliveInterval=15", "-o", "BatchMode=yes"]
 if not IS_WIN:                     # Windows OpenSSH has no connection sharing
@@ -168,7 +168,7 @@ def r_settings(d):
         IDLE_CLOSE = SETTINGS["idle"]
         _write_json(SETTINGS_JSON, SETTINGS)
     return {"settings": SETTINGS, "keep": sorted(KEEP), "conf": CONF,
-            "version": getattr(__import__("dctl"), "__version__", "")}
+            "version": getattr(__import__("adheera"), "__version__", "")}
 
 
 TAGS_JSON = os.path.join(CONF, "tags.json")       # server -> {"c": colour, "l": short label}
@@ -309,7 +309,7 @@ def guard(d, server, what):
 
 
 def servers():
-    env = os.environ.get("DCTL_SERVERS")
+    env = os.environ.get("ADHEERA_SERVERS")
     if env:
         return [s for s in re.split(r"[,\s]+", env) if s]
     out = []
@@ -334,7 +334,7 @@ JUMP_RE = re.compile(r"(?:([A-Za-z0-9._@\\-]+)@)?([A-Za-z0-9._-]+)(?::(\d{1,5}))
 
 
 def _jump_opts(jump, depth=0):
-    """ssh options to reach a server through a jump host (bastion). `jump` is a server added in dctl,
+    """ssh options to reach a server through a jump host (bastion). `jump` is a server added in Adheera,
     a Host from ~/.ssh/config, or [user@]host[:port]. Always non-interactive (BatchMode), so a password
     typed for the target is never offered to the jump host."""
     if not jump:
@@ -893,7 +893,7 @@ def ensure_pubkey(key=None):
         if os.path.exists(p) and os.path.exists(p[:-4]):
             return open(p).read().strip()
     kp = f"{HOME}/.ssh/id_ed25519"
-    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "dctl", "-f", kp], check=True)
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "adheera", "-f", kp], check=True)
     return open(kp + ".pub").read().strip()
 
 
@@ -905,10 +905,10 @@ def install_key(tgt, pw, pub):
     askpass = os.path.join(CACHE_DIR, "askpass.sh")
     if not os.path.exists(askpass):
         with open(askpass, "w") as f:
-            f.write('#!/bin/sh\nprintf "%s\\n" "$DCTL_SSHPASS"\n')
+            f.write('#!/bin/sh\nprintf "%s\\n" "$ADHEERA_SSHPASS"\n')
         os.chmod(askpass, 0o700)
     env = dict(os.environ, SSH_ASKPASS=askpass, SSH_ASKPASS_REQUIRE="force",
-               DISPLAY=os.environ.get("DISPLAY", ":0"), DCTL_SSHPASS=pw)
+               DISPLAY=os.environ.get("DISPLAY", ":0"), ADHEERA_SSHPASS=pw)
     cmd = ('umask 077; mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys && '
            f'{{ grep -qxF {q(pub)} ~/.ssh/authorized_keys || printf "%s\\n" {q(pub)} >> ~/.ssh/authorized_keys; }}')
     opts = ["-o", "ConnectTimeout=8", "-o", "ControlMaster=no", "-o", "ControlPath=none",
@@ -946,7 +946,7 @@ def _server_entry(d, old=None):
         raise RemoteError(f"key file not found on this computer: {key}")
     jump = d.get("jump", "").strip()
     if jump and not (any(a["name"] == jump for a in added_servers()) or JUMP_RE.fullmatch(jump)):
-        raise RemoteError("Jump host: use a server name from dctl or ~/.ssh/config, or user@host:port")
+        raise RemoteError("Jump host: use a server name from adheera or ~/.ssh/config, or user@host:port")
     if jump in (name, old):
         raise RemoteError("a server can't be its own jump host")
     if old and jump:                       # no loops: the jump host must not go through this server
@@ -975,7 +975,7 @@ def _test_connect(entry, pw):
         last = lines[-1]
         if jump and len(lines) > 1 and re.search(r"UNKNOWN port|kex_exchange_identification|closed by remote host", last):
             last = f"jump host {jump}: {lines[-2]}"          # the error came from the jump connection
-        hint = "" if pw else " — if this server uses a password, choose 'Password' so dctl can install your SSH key"
+        hint = "" if pw else " — if this server uses a password, choose 'Password' so Adheera can install your SSH key"
         if jump:
             hint += f" (check that `ssh {jump}` works without a password)"
         raise RemoteError(f"could not connect: {last}{hint}")
@@ -1076,7 +1076,7 @@ def export_servers():
         if n in TAGS:
             e["tag"] = TAGS[n]
         out.append(e)
-    return {"dctl": "servers", "version": 1, "exported": time.strftime("%Y-%m-%d %H:%M:%S"), "servers": out}
+    return {"adheera": "servers", "version": 1, "exported": time.strftime("%Y-%m-%d %H:%M:%S"), "servers": out}
 
 
 def _imp_key(key):
@@ -1158,7 +1158,7 @@ def r_servers_import(d):
 def r_server_get(d):
     a = next((x for x in added_servers() if x["name"] == d.get("name")), None)
     if not a:
-        raise RemoteError("only servers added from dctl can be edited here - for others edit ~/.ssh/config")
+        raise RemoteError("only servers added from adheera can be edited here - for others edit ~/.ssh/config")
     return {k: a.get(k, "") for k in ("name", "host", "user", "port", "key", "jump")}
 
 
@@ -1167,7 +1167,7 @@ def r_server_edit(d):
     lst = added_servers()
     i = next((n for n, a in enumerate(lst) if a["name"] == old), None)
     if i is None:
-        raise RemoteError("only servers added from dctl can be edited here - for others edit ~/.ssh/config")
+        raise RemoteError("only servers added from adheera can be edited here - for others edit ~/.ssh/config")
     guard(d, old, "edit the connection details")
     entry = _server_entry(d, old)
     name, prev = entry["name"], lst[i]
@@ -1274,7 +1274,7 @@ def r_validate(d):
                                         f"{c['server']}:{path} (current)", "edited"))
     if not diff:
         return {"diff": "", "valid": True, "output": "", "tmp": None}
-    rc, out, err = ssh(c["server"], 'sh -c ' + q('t=$(mktemp /tmp/dctl.XXXXXXXX) && cat > "$t" && echo "$t"'),
+    rc, out, err = ssh(c["server"], 'sh -c ' + q('t=$(mktemp /tmp/adheera.XXXXXXXX) && cat > "$t" && echo "$t"'),
                        content.encode())
     if rc != 0:
         raise RemoteError("upload to /tmp failed: " + err)
@@ -1287,7 +1287,7 @@ def r_validate(d):
 def r_save(d):
     c = get_c(d); path = d["path"]; check_file(c, path)
     tmp = d["tmp"]
-    if not re.fullmatch(r"/tmp/dctl\.[A-Za-z0-9]+", tmp or ""):
+    if not re.fullmatch(r"/tmp/adheera\.[A-Za-z0-9]+", tmp or ""):
         raise RemoteError("bad temp file")
     guard(d, c["server"], f"save {path}")
     script = (f'f={q(path)}; t={q(tmp)}; '
@@ -1309,7 +1309,7 @@ def r_save(d):
 
 def r_discard(d):
     tmp = d.get("tmp") or ""
-    if re.fullmatch(r"/tmp/dctl\.[A-Za-z0-9]+", tmp):
+    if re.fullmatch(r"/tmp/adheera\.[A-Za-z0-9]+", tmp):
         ssh(d["server"], "rm -f " + q(tmp), timeout=15)
     return {}
 
@@ -2233,7 +2233,7 @@ def r_fwrite(d):
         raise RemoteError("missing file version - reopen the file")
     guard(d, s, f"save {p}")
     script = ('P=' + _rpath(p) + '; B=' + ("1" if d.get("backup", True) else "0") + '; '
-              'T=$(mktemp "${TMPDIR:-/tmp}/dctl.XXXXXX") || exit 70; cat > "$T"; '
+              'T=$(mktemp "${TMPDIR:-/tmp}/adheera.XXXXXX") || exit 70; cat > "$T"; '
               'D=$(dirname "$P"); '
               'if [ -w "$P" ] && { [ "$B" = 0 ] || [ -w "$D" ]; }; then F=; elif [ -n "$S" ]; then F=$S; else rm -f "$T"; exit 77; fi; '
               'cur=$($F sha256sum "$P" | cut -d" " -f1); [ "$cur" = ' + q(sha) + ' ] || { rm -f "$T"; exit 75; }; '
@@ -2325,7 +2325,7 @@ def r_keep(d):
     return {"on": on}
 
 
-# ---- port forwarding: a remote port of a server on localhost (ssh -L), while dctl runs ----
+# ---- port forwarding: a remote port of a server on localhost (ssh -L), while Adheera runs ----
 TUNNELS = {}      # id -> {"server", "lport", "rhost", "rport", "proc", "err", "started"}
 TUN_LOCK = threading.Lock()
 
@@ -2441,7 +2441,7 @@ def r_tunnel(d):
         return {"tunnel": _tun_pub(i, t)}
 
 
-# ---- app lock: a PIN asked when dctl starts and after some idle minutes ----
+# ---- app lock: a PIN asked when Adheera starts and after some idle minutes ----
 LOCK_JSON = os.path.join(CONF, "lock.json")
 
 
@@ -2641,11 +2641,11 @@ def r_chmod(d):
 
 
 def upload(handler, tk, name, overwrite, length):
-    """Stream the request body into DIR/.NAME.dctl-up.PID on the server (sudo only if the folder needs it),
+    """Stream the request body into DIR/.NAME.adheera-up.PID on the server (sudo only if the folder needs it),
     check size + sha256, then move it into place keeping the owner and mode of a replaced file."""
     s, D = tk["server"], tk["dir"]
     pre, stdin = _sudo_pre(s, lazy=True)
-    script = (f'D={q(D)}; N={q(name)}; L={int(length)}; O={1 if overwrite else 0}; P="$D/$N"; T="$D/.$N.dctl-up.$$"; '
+    script = (f'D={q(D)}; N={q(name)}; L={int(length)}; O={1 if overwrite else 0}; P="$D/$N"; T="$D/.$N.adheera-up.$$"; '
               'if [ -w "$D" ] && [ -x "$D" ]; then F=; elif [ -n "$S" ]; then F=$S; else exit 77; fi; '
               'if [ -e "$P" ] || $F test -e "$P" 2>/dev/null; then [ "$O" = 1 ] || exit 76; '
               '{ [ -d "$P" ] || $F test -d "$P"; } && exit 78; fi; '
@@ -3082,7 +3082,9 @@ ROUTES.update({"/api/cls": r_cls, "/api/svc": r_svc, "/api/svc_action": r_svc_ac
 # Database passwords stay in memory only and reach mysql through stdin + MYSQL_PWD, never on a command line.
 DB_CREDS = {}     # (server, inst) -> {"user", "pw", "host", "port", "sudo"}
 DB_JOBS = {}      # export job id -> (server, partial file path) for progress
-DB_DIR = "dctl-db-backups"            # in the ssh user's home on the server
+DB_DIR = "adheera-db-backups"            # in the ssh user's home on the server
+# backups made before the rename (~/dctl-db-backups) move to the new folder the first time a server is opened
+DB_MIG = (f'[ -d "$HOME/dctl-db-backups" ] && [ ! -e "$HOME/{DB_DIR}" ] && mv "$HOME/dctl-db-backups" "$HOME/{DB_DIR}" 2>/dev/null; ')
 DB_IMG_RE = re.compile(r"(mysql|mariadb|percona)(-server)?(:|@|$)")
 DB_CNAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 DB_NAME_RE = re.compile(r"[^`\x00-\x1f/\\-][^`\x00-\x1f/\\]{0,63}")
@@ -3132,7 +3134,7 @@ def _db_run(s, inst, op, feed="", outer="", timeout=120, extra=b""):
     else:
         run = f"$DK exec -i {q(inst[2:])} env X= sh -c {q(inner)}"
         lazy = not need_docker_root(s)
-    script = f'IFS= read -r DBPW; B="$HOME"/{DB_DIR}; ' + (outer or "@@PIPE").replace("@@PIPE", f"{src} | {run}")
+    script = f'IFS= read -r DBPW; {DB_MIG}B="$HOME"/{DB_DIR}; ' + (outer or "@@PIPE").replace("@@PIPE", f"{src} | {run}")
     return srun(s, script, timeout=timeout, lazy=lazy, data=(((c or {}).get("pw") or "") + "\n").encode() + extra)
 
 
@@ -3169,7 +3171,7 @@ def r_db_list(d):
     s = d.get("server")
     if s not in servers():
         raise RemoteError("unknown server")
-    rc, out, err = srun(s, 'C=$(command -v mysql || command -v mariadb); echo "@@CLI $C"; '
+    rc, out, err = srun(s, DB_MIG + 'C=$(command -v mysql || command -v mariadb); echo "@@CLI $C"; '
                            'if [ -S /var/run/mysqld/mysqld.sock ] || [ -S /run/mysqld/mysqld.sock ] || [ -S /var/lib/mysql/mysql.sock ] '
                            '|| systemctl is-active --quiet mysql mysqld mariadb 2>/dev/null; then echo @@SRV; fi; '
                            f'echo "@@DIR $HOME/{DB_DIR}"; '
@@ -3569,14 +3571,14 @@ class H(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "max-age=86400"); self.send_header("Content-Length", str(len(data)))
             self.end_headers(); self.wfile.write(data); return
         if LOCKED and u.path in ("/export_servers", "/dl", "/ws/term"):
-            return self._send(423, "dctl is locked - unlock it first", "text/plain")
+            return self._send(423, "Adheera is locked - unlock it first", "text/plain")
         if u.path == "/export_servers":
             if parse_qs(u.query).get("t", [""])[0] != TOKEN:
                 return self._send(403, "forbidden", "text/plain")
             body = json.dumps(export_servers(), indent=2).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Disposition", f'attachment; filename="dctl-servers-{time.strftime("%Y%m%d")}.json"')
+            self.send_header("Content-Disposition", f'attachment; filename="adheera-servers-{time.strftime("%Y%m%d")}.json"')
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -3628,7 +3630,7 @@ class H(BaseHTTPRequestHandler):
         self._send(404, "not found", "text/plain")
 
     def do_POST(self):
-        if not self._host_ok() or self.headers.get("X-Dctl") != TOKEN:
+        if not self._host_ok() or self.headers.get("X-Adheera") != TOKEN:
             return self._send(403, "forbidden", "text/plain")
         u = urlparse(self.path)
         if LOCKED and u.path != "/api/lock":
@@ -3669,7 +3671,7 @@ class H(BaseHTTPRequestHandler):
 
 HTML = r"""<!doctype html>
 <html lang="en" data-theme="__THEME__" data-accent="__ACCENT__" data-hc="__HC__"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>dctl</title>
+<title>Adheera</title>
 <link rel="icon" type="image/png" href="/icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -4225,12 +4227,12 @@ body.dnd .gtile,body.dnd .stile{transition:none}body.dnd .stile:hover,body.dnd .
 </style></head><body>
 <div class="bg"><i></i><i></i><i></i><canvas id="fx"></canvas><em></em></div>
 <header class="top">
-  <div class="brand" id="logo"><img src="/icon.png" alt="" class="logo-img"><span>dctl</span></div>
+  <div class="brand" id="logo"><img src="/icon.png" alt="" class="logo-img"><span>Adheera</span></div>
   <nav class="ptabs" id="ptabs"><a data-pg="docker"><span class="mi" data-i="box"></span>Docker</a><a data-pg="pm2"><span class="mi" data-i="bolt"></span>PM2</a><a data-pg="k8s"><span class="mi" data-i="k8s"></span>Kubernetes</a></nav>
   <nav id="crumb"></nav>
   <span class="grow"></span>
   <button class="btn ghost sm hidden" id="toptun" title="Open port forwards (tunnels)"></button>
-  <button class="icon-btn hidden" id="toplock" title="Lock dctl now (asks the PIN to open again)"></button>
+  <button class="icon-btn hidden" id="toplock" title="Lock Adheera now (asks the PIN to open again)"></button>
   <button class="icon-btn" id="topset" title="Settings"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   <button class="btn ghost" id="toprun" title="Run a command on one or many servers"></button>
   <button class="btn ghost hidden" id="termbtn" title="Show open terminals"><i id="tbtnic"></i><span>Terminal</span></button>
@@ -4295,8 +4297,10 @@ body.dnd .gtile,body.dnd .stile{transition:none}body.dnd .stile:hover,body.dnd .
 
 <script>
 const TOKEN="__TOKEN__",NOPTY=__NOPTY__;
+try{if(!localStorage.getItem('adheera.migrated')){const ks=[];for(let i=0;i<localStorage.length;i++)ks.push(localStorage.key(i));   // renamed from dctl: keep tabs, shortcuts, history…
+  ks.filter(k=>k&&k.startsWith('dctl.')).forEach(k=>{const n='adheera.'+k.slice(5);if(localStorage.getItem(n)===null)localStorage.setItem(n,localStorage.getItem(k))});localStorage.setItem('adheera.migrated','1')}}catch(_){}
 const S={picked:new Set(),rpicked:new Set(),dtab:'containers',res:{},view:'home',fleet:[],containers:[],stats:{},sel:null,tab:'overview',file:null,orig:'',sha:'',tmp:null,cm:null,ta:null,
-  logTimer:null,liveTimer:null,mode:'docker',pm2:{},page:(()=>{try{const p=localStorage.getItem('dctl.page');return p==='pm2'||p==='k8s'?p:'docker'}catch(_){return'docker'}})(),layout:null,layoutPage:null,known:[],gcol:{},fserver:'',filter:'all',collapsed:{},lastCheck:null,palI:0,palItems:[]};
+  logTimer:null,liveTimer:null,mode:'docker',pm2:{},page:(()=>{try{const p=localStorage.getItem('adheera.page');return p==='pm2'||p==='k8s'?p:'docker'}catch(_){return'docker'}})(),layout:null,layoutPage:null,known:[],gcol:{},fserver:'',filter:'all',collapsed:{},lastCheck:null,palI:0,palItems:[]};
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const OFF=['unreachable','no_access','error'];
@@ -4333,10 +4337,10 @@ $('#backhome').innerHTML=ic('back',18);$('#srvopt').innerHTML=ic('more',16);$('#
 const DANGER=__DANGER__;
 let LOCKUI=false,LOCKHIT=false,LOCKCFG={enabled:false,idle:10},lastAct=Date.now();
 async function raw(path,data){
-  const r=await fetch(path,{method:'POST',headers:{'X-Dctl':TOKEN,'Content-Type':'application/json'},body:JSON.stringify(data||{})});
-  if(!r.ok) throw new Error('HTTP '+r.status+' — restart dctl-ui and reload this page');
+  const r=await fetch(path,{method:'POST',headers:{'X-Adheera':TOKEN,'Content-Type':'application/json'},body:JSON.stringify(data||{})});
+  if(!r.ok) throw new Error('HTTP '+r.status+' — restart adheera-ui and reload this page');
   const j=await r.json();
-  if(j.ok===false&&j.locked){showLock();throw new Error('dctl is locked')}
+  if(j.ok===false&&j.locked){showLock();throw new Error('Adheera is locked')}
   return j;
 }
 async function api(path,data){
@@ -4395,7 +4399,7 @@ function choose2(title,html,btns){return new Promise(res=>{   // btns: [[key,lab
   $('#d2no').onclick=()=>{closeDlg2();res(null)};$$('#mbox2 [data-d2]').forEach(b=>b.onclick=()=>{closeDlg2();res(b.dataset.d2)})})}
 function askSudo(server){return new Promise(res=>{
   dlg2(`<h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('lock',18)}</span> Unlock ${esc(server)}</h3>
-  <p>Your user needs <b>sudo</b> on this server for Docker / compose files. The password stays only in dctl's memory — never written to disk.</p>
+  <p>Your user needs <b>sudo</b> on this server for Docker / compose files. The password stays only in Adheera's memory — never written to disk.</p>
   <div class="form"><input type="password" id="d2pw" placeholder="sudo password"></div><div id="d2err" class="err" style="margin-top:8px"></div>
   <div class="row end" style="margin-top:6px"><button class="btn ghost" id="d2no">Cancel</button><button class="btn primary" id="d2yes">${ic('lock',14)} Unlock</button></div>`);
   const go=async()=>{$('#d2yes').disabled=true;$('#d2err').innerHTML='<span class="spin"></span>';
@@ -4438,10 +4442,10 @@ const FX=EMBED?null:(()=>{
     const a=g('--a1rgb'),m=g('--amid'),b=g('--a2rgb');if(a&&m&&b){COLS=[a,m,b,b,'255,61,154'];for(const arr of [P,ST,BB,FF,FL,GX])for(const p of arr)p.c=rc();SPR={};if(mode==='flow')cx.clearRect(0,0,W,H)}}
   const rc=()=>COLS[Math.random()*COLS.length|0];
   const MODES=['network','stars','bubbles','aurora','fireflies','flow','galaxy','solar','planet'];
-  let mode=(()=>{try{const v=localStorage.getItem('dctl.fxs');return MODES.includes(v)?v:'network'}catch(_){return 'network'}})();
+  let mode=(()=>{try{const v=localStorage.getItem('adheera.fxs');return MODES.includes(v)?v:'network'}catch(_){return 'network'}})();
   let FDT=1,ST=[],BB=[],FF=[],FL=[],GX=[],SS=[],CM=[],PA={},SPR={},warp=0,spin=0,ox=0,oy=0,wt=0,tick=0;
   const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let on=(()=>{try{return localStorage.getItem('dctl.fx')!=='0'}catch(_){return true}})();
+  let on=(()=>{try{return localStorage.getItem('adheera.fx')!=='0'}catch(_){return true}})();
   let W=0,H=0,dpr=1,P=[],R=[],raf=0,last=0,idle=0,odd=false;
   const m={x:-999,y:-999,tx:-999,ty:-999,in:false,t:0};
   function size(){dpr=Math.min(devicePixelRatio||1,mode==='planet'?2:1.5);W=innerWidth;H=innerHeight;cv.width=W*dpr;cv.height=H*dpr;cx.setTransform(dpr,0,0,dpr,0,0);
@@ -4697,8 +4701,8 @@ const FX=EMBED?null:(()=>{
     if(mode==='flow')for(const p of FL.slice(0,60)){Object.assign(p,flp(x+(Math.random()-.5)*30,y+(Math.random()-.5)*30));p.px=p.x;p.py=p.y}
     if(mode==='bubbles')for(let i=0;i<6&&BB.length<120;i++){const b=bub(false,x,y),a=Math.random()*6.283;b.r=3+Math.random()*7;b.vx=Math.cos(a)*3;b.vy=Math.sin(a)*3;b.pop=1;BB.push(b)}
     kick()}
-  function setMode(v){if(!MODES.includes(v))return;const hd=(v==='planet')!==(mode==='planet');mode=v;cx.clearRect(0,0,W,H);try{localStorage.setItem('dctl.fxs',v)}catch(_){}if(on){if(hd)size();else init();if(!raf)draw(performance.now(),true)}}
-  function set(v){on=v;document.body.classList.toggle('nofx',!on);try{localStorage.setItem('dctl.fx',on?'1':'0')}catch(_){}
+  function setMode(v){if(!MODES.includes(v))return;const hd=(v==='planet')!==(mode==='planet');mode=v;cx.clearRect(0,0,W,H);try{localStorage.setItem('adheera.fxs',v)}catch(_){}if(on){if(hd)size();else init();if(!raf)draw(performance.now(),true)}}
+  function set(v){on=v;document.body.classList.toggle('nofx',!on);try{localStorage.setItem('adheera.fx',on?'1':'0')}catch(_){}
     if(on){size();kick()}else{cancelAnimationFrame(raf);raf=0}}
   if(!cx)return {move(){},leave(){},click(){},recolor(){},set(){},setMode(){},modes:MODES};
   addEventListener('resize',()=>on&&size());
@@ -4720,10 +4724,10 @@ function showLock(){
   if(EMBED){LOCKHIT=true;try{parent.showLock()}catch(_){}return}
   if(LOCKUI)return;LOCKUI=true;document.body.classList.add('locked');
   let el=$('#lockscr');if(!el){el=document.createElement('div');el.id='lockscr';document.body.appendChild(el)}
-  el.innerHTML=`<div class="lkbox"><div class="lkic">${ic('lock',26)}</div><h2>dctl is locked</h2><p class="mut small" style="margin:2px 0 16px">Enter your PIN to continue</p>
+  el.innerHTML=`<div class="lkbox"><div class="lkic">${ic('lock',26)}</div><h2>Adheera is locked</h2><p class="mut small" style="margin:2px 0 16px">Enter your PIN to continue</p>
     <input id="lkpin" type="password" autocomplete="off" placeholder="PIN" style="width:100%;box-sizing:border-box;text-align:center;letter-spacing:4px;font-size:16px"><div id="lkerr" class="err" style="min-height:18px;margin:8px 0"></div>
     <button class="btn primary" id="lkgo" style="width:100%;justify-content:center">${ic('lock',14)} Unlock</button>
-    <p class="dim small" style="margin-top:16px">Forgot the PIN? Quit dctl, delete <code>lock.json</code> in <code>~/.config/dctl</code> and start it again.</p></div>`;
+    <p class="dim small" style="margin-top:16px">Forgot the PIN? Quit Adheera, delete <code>lock.json</code> in <code>~/.config/adheera</code> and start it again.</p></div>`;
   el.classList.remove('hidden');
   const pin=$('#lkpin'),go=async()=>{if(!pin.value)return;$('#lkgo').disabled=true;$('#lkerr').textContent='';
     try{const j=await api('/api/lock',{op:'unlock',pin:pin.value});LOCKCFG=j;unlocked()}
@@ -4733,13 +4737,13 @@ function showLock(){
   if(document.activeElement&&document.activeElement.tagName==='IFRAME')document.activeElement.blur();
   setTimeout(keep,50)}
 function unlocked(){LOCKUI=false;lastAct=Date.now();lockBtn();document.body.classList.remove('locked');const el=$('#lockscr');if(el){el.classList.add('hidden');el.innerHTML=''}
-  document.querySelectorAll('iframe').forEach(f=>{try{f.contentWindow.__dctlUnlocked&&f.contentWindow.__dctlUnlocked()}catch(_){}});
+  document.querySelectorAll('iframe').forEach(f=>{try{f.contentWindow.__adheeraUnlocked&&f.contentWindow.__adheeraUnlocked()}catch(_){}});
   if(S.view==='home')loadHome();else if($('#rescan'))$('#rescan').click();tunRefresh()}
 async function lockNow(){try{await api('/api/lock',{op:'lock'})}catch(_){}showLock()}
 function lockBtn(){const b=$('#toplock');if(b){b.innerHTML=ic('lock',16);b.classList.toggle('hidden',!LOCKCFG.enabled);b.onclick=lockNow}}
-if(EMBED){window.__dctlUnlocked=()=>{if(LOCKHIT)location.reload()};
-  let t=0;['mousemove','keydown','pointerdown','wheel'].forEach(ev=>addEventListener(ev,()=>{const n=Date.now();if(n-t>2000){t=n;try{parent.__dctlAct&&parent.__dctlAct()}catch(_){}}},{passive:true,capture:true}))}
-else{window.__dctlAct=()=>{lastAct=Date.now()};
+if(EMBED){window.__adheeraUnlocked=()=>{if(LOCKHIT)location.reload()};
+  let t=0;['mousemove','keydown','pointerdown','wheel'].forEach(ev=>addEventListener(ev,()=>{const n=Date.now();if(n-t>2000){t=n;try{parent.__adheeraAct&&parent.__adheeraAct()}catch(_){}}},{passive:true,capture:true}))}
+else{window.__adheeraAct=()=>{lastAct=Date.now()};
   ['mousemove','keydown','pointerdown','wheel','touchstart'].forEach(ev=>addEventListener(ev,()=>{if(!LOCKUI)lastAct=Date.now()},{passive:true,capture:true}));
   setInterval(()=>{if(LOCKCFG.enabled&&LOCKCFG.idle>0&&!LOCKUI&&Date.now()-lastAct>LOCKCFG.idle*60000)lockNow()},10000);
   raw('/api/lock',{}).then(j=>{if(j.ok){LOCKCFG=j;lockBtn();if(j.locked)showLock()}}).catch(()=>{})}
@@ -4759,7 +4763,7 @@ function tunRows(server){const ls=TUN.filter(t=>!server||t.server===server);
     ${t.alive?`<button class="btn ghost sm" data-tstop="${t.id}">${ic('stop',12)} Stop</button>`:`<button class="btn ghost sm" data-tre="${t.id}">${ic('restart',12)} Start again</button><button class="btn ghost sm" data-tdel="${t.id}" title="Remove from the list">${ic('x',12)}</button>`}</div>`).join('')}
 async function openTunnel(server){await tunRefresh();
   modal(`<div class="form"><h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('link',18)}</span> Port forward${server?` · ${esc(server)}`:'s'}</h3>
-    <p class="small mut" style="margin:-4px 0 10px">Opens a port of the server on <b>this computer</b> (like <code>ssh -L</code>), e.g. a database or an admin page that is not open to the internet. Only this computer can use it; it closes when dctl quits.</p>
+    <p class="small mut" style="margin:-4px 0 10px">Opens a port of the server on <b>this computer</b> (like <code>ssh -L</code>), e.g. a database or an admin page that is not open to the internet. Only this computer can use it; it closes when Adheera quits.</p>
     ${server?`<label>Listening on ${esc(server)}</label><div id="tports" class="tports"><span class="dim small">loading…</span></div>
     <div class="two" style="grid-template-columns:110px 1fr 130px;margin-top:6px"><div><label>Remote port</label><input id="t_rport" placeholder="5432"></div>
       <div><label>Remote host <span class="dim">(as seen from the server)</span></label><input id="t_rhost" value="127.0.0.1"></div>
@@ -4795,9 +4799,9 @@ const KACT={filter:['Filter servers / containers / resources on this page',()=>{
   refresh:['Refresh (check the servers / cluster again)',()=>{const b=S.view==='home'?$('#hrefresh'):S.view==='k8s'?$('#k8ref'):$('#rescan');b&&b.click()}],
   add:['Add a server (Kubernetes: create from YAML)',()=>{if(S.view==='home')addServer(S.hgroup||'');else if(S.view==='k8s'){const b=$('#k8new')||$('#k8add');b&&b.click()}}],
   settings:['Open Settings',()=>openSettings()],
-  lock:['Lock dctl (when app lock is on)',()=>{if(LOCKCFG.enabled)lockNow();else toast('App lock is off — turn it on in Settings','info')}],
+  lock:['Lock Adheera (when app lock is on)',()=>{if(LOCKCFG.enabled)lockNow();else toast('App lock is off — turn it on in Settings','info')}],
   help:['Show this list',()=>openKeys()]};
-function keymap(){try{return {...KDEF,...JSON.parse(localStorage.getItem('dctl.keys')||'{}')}}catch(_){return {...KDEF}}}
+function keymap(){try{return {...KDEF,...JSON.parse(localStorage.getItem('adheera.keys')||'{}')}}catch(_){return {...KDEF}}}
 let gPend=0;
 function appKey(key){   // true = handled
   if(gPend&&Date.now()-gPend<1200){gPend=0;const k=key.toLowerCase(),tab=pg=>{const t=document.querySelector(`#ptabs [data-pg="${pg}"]`);t&&t.click()};
@@ -4810,14 +4814,14 @@ function keyFree(e){const a=document.activeElement;
   if(a&&(a.closest?.('#termp')||/INPUT|TEXTAREA|SELECT/.test(a.tagName)||a.isContentEditable||a.closest?.('.CodeMirror')||a.closest?.('.xterm')))return false;
   return $('#modal').classList.contains('hidden')&&$('#modal2').classList.contains('hidden')&&(!$('#pal')||$('#pal').classList.contains('hidden'))}
 document.addEventListener('keydown',e=>{if(!keyFree(e))return;
-  if(EMBED){if(e.key.length===1){try{if(parent.__dctlKey&&parent.__dctlKey(e.key))e.preventDefault()}catch(_){}}return}
+  if(EMBED){if(e.key.length===1){try{if(parent.__adheeraKey&&parent.__adheeraKey(e.key))e.preventDefault()}catch(_){}}return}
   if(e.key.length===1&&appKey(e.key))e.preventDefault()});
-if(!EMBED)window.__dctlKey=k=>{if(!$('#modal').classList.contains('hidden')||!$('#modal2').classList.contains('hidden')||LOCKUI)return false;return appKey(k)};
+if(!EMBED)window.__adheeraKey=k=>{if(!$('#modal').classList.contains('hidden')||!$('#modal2').classList.contains('hidden')||LOCKUI)return false;return appKey(k)};
 function openKeys(){const km=keymap(),K=k=>`<kbd>${esc(k)}</kbd>`;
   const sec=(t,rows)=>`<div class="ksec"><div class="ksh">${t}</div>${rows.map(([k,d])=>`<div class="krow"><span>${d}</span><span class="kk">${k}</span></div>`).join('')}</div>`;
   modal(`<h3><span class="bigic" style="width:36px;height:36px;border-radius:11px"><b style="font-size:17px">?</b></span> Keyboard shortcuts</h3>
    <div class="kgrid">
-    <div class="ksec"><div class="ksh">dctl <span class="dim small" style="font-weight:400">· click a key to change it</span></div>
+    <div class="ksec"><div class="ksh">Adheera <span class="dim small" style="font-weight:400">· click a key to change it</span></div>
       ${Object.entries(KACT).map(([a,[d]])=>`<div class="krow"><span>${d}</span><button class="kbtn2" data-kch="${a}" title="Change this key">${esc(km[a])}</button></div>`).join('')}
       <div class="row end" style="margin-top:6px"><button class="btn ghost sm" id="kreset">Reset to defaults</button></div></div>
     ${sec('Go to',[[`${K('g')} ${K('h')}`,'Home page'],[`${K('g')} ${K('d')}`,'Docker servers'],[`${K('g')} ${K('p')}`,'PM2 servers'],[`${K('g')} ${K('k')}`,'Kubernetes clusters'],[`${K('Ctrl')} ${K('K')}`,'Search servers, containers, PM2, ports'],[K('Esc'),'Close the window / search']])}
@@ -4827,19 +4831,20 @@ function openKeys(){const km=keymap(),K=k=>`<kbd>${esc(k)}</kbd>`;
    </div>
    <div class="row end" style="margin-top:12px"><button class="btn primary" id="mno">Close</button></div>`,'xl');
   $('#mno').onclick=closeModal;
-  $('#kreset').onclick=()=>{try{localStorage.removeItem('dctl.keys')}catch(_){}openKeys();toast('Shortcuts reset','ok')};
+  $('#kreset').onclick=()=>{try{localStorage.removeItem('adheera.keys')}catch(_){}openKeys();toast('Shortcuts reset','ok')};
   $$('[data-kch]').forEach(b=>b.onclick=()=>{const act=b.dataset.kch;b.textContent='press a key…';b.classList.add('wait');
     const h=ev=>{ev.preventDefault();ev.stopPropagation();removeEventListener('keydown',h,true);
       if(ev.key==='Escape'||ev.key.length!==1||ev.key===' '||ev.key==='g'){if(ev.key==='g')toast('g is used for “go to” shortcuts','info');openKeys();return}
       const cur=keymap(),clash=Object.keys(cur).find(x=>x!==act&&cur[x]===ev.key);if(clash)cur[clash]=cur[act];cur[act]=ev.key;
-      const diff={};for(const k in cur)if(cur[k]!==KDEF[k])diff[k]=cur[k];try{localStorage.setItem('dctl.keys',JSON.stringify(diff))}catch(_){}
+      const diff={};for(const k in cur)if(cur[k]!==KDEF[k])diff[k]=cur[k];try{localStorage.setItem('adheera.keys',JSON.stringify(diff))}catch(_){}
       openKeys();toast(`${esc(KACT[act][0])}: <kbd>${esc(ev.key)}</kbd>${clash?` (swapped with “${esc(KACT[clash][0])}”)`:''}`,'ok')};
     addEventListener('keydown',h,true)})}
 
 // ---------- what's new ----------
 const WHATSNEW=[
+  {v:'0.6.0',items:['<b>dctl is now Adheera</b> — new name, same app. Your servers, settings, tabs, shortcuts and database backups carry over automatically','The <code>adheera</code> and <code>adheera-ui</code> commands replace <code>dctl</code> / <code>dctl-ui</code>; the old commands and <code>DCTL_*</code> variables still work','Installers upgrade an existing dctl install (apt, Homebrew, Windows setup, install script)']},
   {v:'0.5.3',items:['<b>Cluster tabs</b>: open several Kubernetes clusters at once, each in its own tab like servers (click a cluster; Ctrl+click or middle-click opens it in the background; <b>+</b> on the tab bar lists clusters)']},
-  {v:'0.5.2',items:['New background: <b>Space journey</b> — dctl is a spaceship flying through the galaxy while new planets (ringed gas giants, earth-like, icy, rocky, lava, alien) come by; it replaces the Planet style',
+  {v:'0.5.2',items:['New background: <b>Space journey</b> — Adheera is a spaceship flying through the galaxy while new planets (ringed gas giants, earth-like, icy, rocky, lava, alien) come by; it replaces the Planet style',
     'The bright grid that followed the mouse is gone']},
   {v:'0.5.1',items:['Kubernetes <b>node shell</b>: a root shell on any node (a short-lived privileged pod, deleted when you exit), like Lens',
     'New background animations: <b>Solar system</b> and <b>Planet</b> (Settings → Appearance)']},
@@ -4859,16 +4864,16 @@ const WHATSNEW=[
   {v:'0.4.21',items:['<b>Subgroups</b> inside groups']},
 ];
 function openWhatsNew(list,manual){if(!list.length)return;
-  modal(`<h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('bolt',18)}</span> What's new in dctl</h3>
+  modal(`<h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('bolt',18)}</span> What's new in Adheera</h3>
    <div class="wnlist">${list.map((r,i)=>`<div class="wnv"><div class="wnh"><b>v${esc(r.v)}</b>${i===0&&!manual?' <span class="tag">new</span>':''}</div><ul>${r.items.map(x=>`<li>${x}</li>`).join('')}</ul></div>`).join('')}</div>
    <div class="row end" style="margin-top:12px"><button class="btn primary" id="mno">Got it</button></div>`,'wide');
-  $('#mno').onclick=closeModal;try{localStorage.setItem('dctl.seen',WHATSNEW[0].v)}catch(_){}}
-if(!EMBED)setTimeout(function wn(){let seen;try{seen=localStorage.getItem('dctl.seen')}catch(_){return}
+  $('#mno').onclick=closeModal;try{localStorage.setItem('adheera.seen',WHATSNEW[0].v)}catch(_){}}
+if(!EMBED)setTimeout(function wn(){let seen;try{seen=localStorage.getItem('adheera.seen')}catch(_){return}
   if(seen===WHATSNEW[0].v)return;
   if(LOCKUI||!$('#modal').classList.contains('hidden')){setTimeout(wn,3000);return}
   const i=WHATSNEW.findIndex(r=>r.v===seen);openWhatsNew(WHATSNEW.slice(0,i<0?1:Math.min(i,4)))},2500);
 const WT={tabs:[],cur:null,n:0};
-function wtSave(){try{localStorage.setItem('dctl.tabs',JSON.stringify({tabs:WT.tabs.map(t=>({server:t.server,page:t.page})),cur:WT.tabs.findIndex(t=>t.id===WT.cur)}))}catch(_){}}
+function wtSave(){try{localStorage.setItem('adheera.tabs',JSON.stringify({tabs:WT.tabs.map(t=>({server:t.server,page:t.page})),cur:WT.tabs.findIndex(t=>t.id===WT.cur)}))}catch(_){}}
 function wtOpen(server,page,activate=true,go){if(EMBED)return parent.wtOpen(server,page||S.page,activate,go);page=page||S.page;
   let t=WT.tabs.find(x=>x.server===server&&x.page===page);
   if(!t){t={id:++WT.n,server,page,frame:null,go};WT.tabs.push(t);wtSave()}
@@ -4911,7 +4916,7 @@ async function wtPickK8s(){let cl;try{cl=(await api('/api/k8s_clusters')).cluste
     `<div class="dbrow" data-pick="${esc(c.id)}" style="cursor:pointer;grid-template-columns:18px minmax(140px,1fr) auto">${ic('k8s',14)}<span><b>${esc(kn(c.name))}</b> <span class="dim small">${esc(c.sub)}</span></span><span class="dim small">${WT.tabs.some(t=>t.page==='k8s'&&t.server===c.id)?'open':''}</span></div>`).join('')||'<div class="dim" style="padding:14px">No clusters</div>'};
   draw();$('#wtq').oninput=draw;$('#wtq').focus();$('#mno').onclick=closeModal;
   $('#wtl').onclick=e=>{const r=e.target.closest('[data-pick]');if(r){closeModal();wtOpen(r.dataset.pick,'k8s')}}}
-function wtRestore(){let v;try{v=JSON.parse(localStorage.getItem('dctl.tabs'))}catch(_){}if(!v||!Array.isArray(v.tabs))return;
+function wtRestore(){let v;try{v=JSON.parse(localStorage.getItem('adheera.tabs'))}catch(_){}if(!v||!Array.isArray(v.tabs))return;
   v.tabs.forEach(t=>{if(t&&t.server)WT.tabs.push({id:++WT.n,server:String(t.server),page:['pm2','k8s'].includes(t.page)?t.page:'docker',frame:null})});
   wtRender();const c=WT.tabs[v.cur];if(c)wtShow(c.id)}
 
@@ -4937,7 +4942,7 @@ function mergeFleet(list){const by=Object.fromEntries((list||[]).map(x=>[x.name,
 function renderPTabs(){$$('#ptabs a').forEach(a=>a.classList.toggle('on',a.dataset.pg===S.page))}
 $('#ptabs').onclick=async e=>{const a=e.target.closest('[data-pg]');if(!a)return;if(!EMBED&&WT.cur)wtShow(null);
   if(a.dataset.pg===S.page&&(S.view==='home'||S.view==='k8s'&&!K.cid))return;if(!await closeDetail())return;if(S.view==='k8s'&&!await k8CloseD())return;
-  S.page=a.dataset.pg;S.hgroup=null;S.hq='';S.sel=null;S.hstate=null;try{localStorage.setItem('dctl.page',S.page)}catch(_){}S.fleet=[];S.layout=null;loadHome()};
+  S.page=a.dataset.pg;S.hgroup=null;S.hq='';S.sel=null;S.hstate=null;try{localStorage.setItem('adheera.page',S.page)}catch(_){}S.fleet=[];S.layout=null;loadHome()};
 let scanning=false;
 async function bgScan(check){const pg=S.page,may=s=>HC||check||s.keep;   // status check off: leave the other servers alone
   const names=S.fleet.filter(s=>s.state!=='unreachable'&&s.state!=='unknown'&&may(s)).map(s=>s.name);if(!names.length)return;
@@ -4993,7 +4998,7 @@ function renderHome(quiet){
 const subsOf=(L,n)=>L.groups.filter(g=>g.parent===n),gAll=(L,g)=>[...g.servers,...subsOf(L,g.name).flatMap(x=>x.servers)];
 
 // ---------- widgets at the top of the home page ----------
-function widgetsOn(){try{return localStorage.getItem('dctl.widgets')!=='0'}catch(_){return true}}
+function widgetsOn(){try{return localStorage.getItem('adheera.widgets')!=='0'}catch(_){return true}}
 function homeWidgets(L,by){if(!widgetsOn())return'';
   const all=[...new Set([...L.ungrouped,...L.groups.flatMap(g=>g.servers)])].map(n=>by[n]).filter(Boolean);if(!all.length)return'';
   const pm=S.page==='pm2',nc=all.filter(notChecked),ck=all.filter(s=>!notChecked(s)),off=ck.filter(s=>OFF.includes(s.state)),lock=ck.filter(s=>s.state==='need_password'),up=ck.filter(s=>!OFF.includes(s.state));
@@ -5217,7 +5222,7 @@ function serverMenu(name){
     if(S.view==='list'){goHome();return}const j=await api('/api/servers',{page:S.page});applyPage(j);renderHome(true)}catch(e){toast(esc(e.message),'bad')}};
   $('#medit')&&($('#medit').onclick=()=>{closeModal();editServer(name)});
   $('#mforget')&&($('#mforget').onclick=async()=>{closeModal();
-    if(await confirmBox(`Forget <b>${esc(name)}</b>? It is removed from all pages and from dctl. Nothing changes on the server itself.`,'Forget',true)){
+    if(await confirmBox(`Forget <b>${esc(name)}</b>? It is removed from all pages and from adheera. Nothing changes on the server itself.`,'Forget',true)){
       try{await api('/api/server_remove',{name});toast(`${esc(name)} removed`,'ok')}catch(err){toast(esc(err.message),'bad')}loadHome()}});
 }
 async function editServer(name){
@@ -5234,7 +5239,7 @@ async function editServer(name){
     <label>Jump host <span class="dim">(optional)</span></label>
     <input id="es_jump" list="es_jumps" value="${esc(a.jump)}" placeholder="bastion   or   user@bastion.example.com:22" autocomplete="off">
     <datalist id="es_jumps">${(S.known||[]).filter(k=>k.name!==name).map(k=>`<option value="${esc(k.name)}">${esc(k.host||'')}</option>`).join('')}</datalist>
-    <div class="note" style="margin-top:12px;font-size:12.5px">If you change the connection, dctl tests it before saving. Nothing changes on the server.</div>
+    <div class="note" style="margin-top:12px;font-size:12.5px">If you change the connection, Adheera tests it before saving. Nothing changes on the server.</div>
     <div id="es_err" class="err" style="margin-top:10px"></div>
     <div class="row end" style="margin-top:8px"><button class="btn ghost" id="mno">Cancel</button><button class="btn primary" id="myes">${ic('check',15)} Save</button></div></div>`,true);
   $$('#mbox [data-auth]').forEach(b=>b.onclick=()=>{auth=b.dataset.auth;$$('#mbox [data-auth]').forEach(x=>x.classList.toggle('on',x===b));
@@ -5268,7 +5273,7 @@ function openServerIO(){let items=null,checked=null;
   modal(`<div class="form"><h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('upload',18)}</span> Import / Export servers</h3>
     <div class="dbsec"><b>Export</b><p class="small mut" style="margin:4px 0 10px">Every server with its host, user, port, key file path, jump host, page and group, as one <code>.json</code> file. Servers from <code>~/.ssh/config</code> are included too. Passwords are never in it; key files are referenced by path only, so copy them to <code>~/.ssh/</code> on the other computer yourself.</p>
       <a class="btn primary" id="io_exp" style="text-decoration:none" href="/export_servers?t=${encodeURIComponent(TOKEN)}" download>${ic('download',15)} Download servers file</a></div>
-    <div class="dbsec" style="margin-top:12px"><b>Import</b><p class="small mut" style="margin:4px 0 10px">A file exported from dctl, or paste one server per line: <code>name host [user] [port] [key]</code> (spaces or commas; <code>user@host:port</code> works too). Empty user / port / key use your defaults. Servers whose name already exists are skipped.</p>
+    <div class="dbsec" style="margin-top:12px"><b>Import</b><p class="small mut" style="margin:4px 0 10px">A file exported from adheera, or paste one server per line: <code>name host [user] [port] [key]</code> (spaces or commas; <code>user@host:port</code> works too). Empty user / port / key use your defaults. Servers whose name already exists are skipped.</p>
       <div class="row" style="gap:8px;flex-wrap:wrap"><label class="btn" style="cursor:pointer">${ic('folder',15)} Choose file…<input type="file" id="io_file" accept=".json,.txt,.csv,application/json,text/plain" class="hidden"></label><span class="dim small" id="io_fname"></span></div>
       <textarea id="io_paste" spellcheck="false" placeholder="prod-api   10.0.0.12   ubuntu   22   ~/.ssh/prod.pem&#10;staging    deploy@10.0.0.20:2222&#10;web-1, 10.0.1.5" style="width:100%;min-height:96px;margin-top:10px;font:12.5px var(--mono);background:rgba(8,10,18,.7);border:1px solid var(--line2);border-radius:10px;padding:8px 12px;color:var(--fg);resize:vertical"></textarea>
       <div id="io_prev" style="margin-top:10px"></div></div>
@@ -5278,7 +5283,7 @@ function openServerIO(){let items=null,checked=null;
   const err=t=>{$('#io_err').textContent=t||''};
   const read=async()=>{
     const txt=$('#io_paste').value.trim();if(!txt)throw new Error('Choose a file or paste some servers first');
-    if(/^[\[{]/.test(txt)){let j;try{j=JSON.parse(txt)}catch(_){throw new Error('This is not a valid dctl servers file (bad JSON)')}
+    if(/^[\[{]/.test(txt)){let j;try{j=JSON.parse(txt)}catch(_){throw new Error('This is not a valid Adheera servers file (bad JSON)')}
       const a=Array.isArray(j)?j:j.servers;if(!Array.isArray(a))throw new Error('No "servers" list in this file');return a}
     return ioParse(txt,(await api('/api/defaults',{})).defaults)};
   const count=()=>{const k=$$('#io_prev input:checked').length;$('#myes').innerHTML=ic('check',15)+` Import ${k} server${k===1?'':'s'}`;$('#myes').disabled=!k};
@@ -5836,7 +5841,7 @@ function dbLoginForm(inst){const i=dbInst(inst)||{inst:'host',label:'MySQL serve
      <div><label>Password</label><input id="dbp" type="password" autocomplete="off"></div></div>
      ${host?`<div class="two"><div><label>Database host <span class="dim">(empty = this server)</span></label><input id="dbh" value="${esc(l.host||'')}" placeholder="e.g. mydb.xxxx.rds.amazonaws.com" spellcheck="false"></div><div><label>Port</label><input id="dbpt" value="${esc(l.port||'')}" placeholder="3306"></div></div>
      <label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="dbsu" ${l.sudo?'checked':''}> Run mysql with sudo <span class="dim">(Ubuntu/Debian: root logs in through the socket, no password)</span></label>`:''}</div>
-   <p class="small dim" style="margin:8px 0 0">${ic('lock',11)} The password stays in dctl's memory only (forgotten when dctl closes) and is passed to mysql without appearing in any command line.</p>
+   <p class="small dim" style="margin:8px 0 0">${ic('lock',11)} The password stays in Adheera's memory only (forgotten when Adheera closes) and is passed to mysql without appearing in any command line.</p>
    <div class="row end" style="gap:8px;margin-top:8px">${i.login?'<button class="btn ghost" id="dbfg">Forget login</button>':''}<button class="btn ghost" id="dbcx">Cancel</button><button class="btn primary" id="dbgo">${ic('check',14)} Log in</button></div>`);
   $('#dbcx').onclick=()=>dbPane('');
   if($('#dbfg'))$('#dbfg').onclick=async()=>{await api('/api/db_login',{server:DB.server,inst,forget:true}).catch(()=>{});dbPane('');dbLoad()};
@@ -5913,7 +5918,7 @@ async function dbImport(local){if(DB.busy){toast('Wait for the running export or
   catch(e){DB.busy=false;if(btn)btn.disabled=false;if(!e.message){st('');return}
     st(`<div class="note bad"><b>Import failed</b><pre class="term" style="max-height:30vh;overflow:auto;margin:6px 0 0;white-space:pre-wrap">${esc(e.message)}</pre></div>`);dbLoad()}}
 
-// ---------- restore a dctl backup / a whole dump ----------
+// ---------- restore an Adheera backup / a whole dump ----------
 function dbRestoreFile(file){const ins=(DB.data?DB.data.instances:[]).filter(i=>i.ok);
   if(!ins.length){toast('No database you are logged in to on this server','info');return}
   const safe=x=>x.replace(/[^A-Za-z0-9_.-]+/g,'_').replace(/^[._]+|[._]+$/g,'')||'db';
@@ -5943,7 +5948,7 @@ async function dbWhole(local,srcv,inst,backup){const i=dbInst(inst),st=h=>{if($(
     st(`<div class="note bad"><b>Restore failed</b><pre class="term" style="max-height:30vh;overflow:auto;margin:6px 0 0;white-space:pre-wrap">${esc(e.message)}</pre></div>`);dbLoad()}}
 
 // ---------- SQL query runner ----------
-function sqlHist(){try{return JSON.parse(localStorage.getItem('dctl.sqlhist')||'[]')}catch(_){return[]}}
+function sqlHist(){try{return JSON.parse(localStorage.getItem('adheera.sqlhist')||'[]')}catch(_){return[]}}
 function dbQuery(inst,db){const i=dbInst(inst);if(!i||!i.ok){toast('Log in to this database first','info');return}
   const H=sqlHist();
   dbPane(`<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><b>${ic('code',14)} SQL query · ${esc(i.label)}</b><span class="grow"></span>
@@ -5963,7 +5968,7 @@ function dbQuery(inst,db){const i=dbInst(inst);if(!i||!i.ok){toast('Log in to th
   $('#dqgo').onclick=async()=>{const sql=ta.value.trim();if(!sql){ta.focus();return}const b=$('#dqgo'),res=$('#dqres');b.disabled=true;
     res.innerHTML='<div class="small dim" style="margin-top:8px"><span class="spin"></span> running…</div>';
     try{const r=await api('/api/db_query',{server:DB.server,inst,db:$('#dqdb').value,sql,write:w.checked,limit:+$('#dqlim').value});
-      const h=sqlHist().filter(x=>x.sql!==sql);h.unshift({sql,db:$('#dqdb').value});try{localStorage.setItem('dctl.sqlhist',JSON.stringify(h.slice(0,30)))}catch(_){}
+      const h=sqlHist().filter(x=>x.sql!==sql);h.unshift({sql,db:$('#dqdb').value});try{localStorage.setItem('adheera.sqlhist',JSON.stringify(h.slice(0,30)))}catch(_){}
       DB.qres=r.results;
       res.innerHTML=`<div class="small dim" style="margin-top:8px">${r.statements} statement${r.statements==1?'':'s'} · ${r.ms} ms${r.write?' · <span style="color:var(--warn)">changes allowed</span>':' · read-only'}${r.truncated?' · <span style="color:var(--warn)">output was cut off</span>':''}</div>`
         +(r.error?`<div class="note bad" style="margin-top:8px"><b>Error</b>${r.results.length?' (the statements before it ran)':''}<pre class="term" style="margin:6px 0 0;white-space:pre-wrap">${esc(r.error)}</pre></div>`:'')
@@ -6140,12 +6145,12 @@ function curTab(){return T.tabs.find(t=>t.id===T.cur)}
 // The typed command is read from the screen (from where the prompt ended to the end of the line), so tab completion,
 // history recall and line editing by the remote shell are all taken into account, and text that is not echoed
 // (passwords) is never seen or stored.
-T.sugg=(()=>{try{return localStorage.getItem('dctl.suggest')!=='0'}catch(_){return true}})();
-T.hist=(()=>{try{return JSON.parse(localStorage.getItem('dctl.hist')||'{}')||{}}catch(_){return{}}})();   // {"server" or "server›container": [old … new]}
+T.sugg=(()=>{try{return localStorage.getItem('adheera.suggest')!=='0'}catch(_){return true}})();
+T.hist=(()=>{try{return JSON.parse(localStorage.getItem('adheera.hist')||'{}')||{}}catch(_){return{}}})();   // {"server" or "server›container": [old … new]}
 T.rhist={};     // server -> its own shell history (newest first), memory only
 function histKey(tab){return tab.server+(tab.container?'›'+tab.container:'')}
 function histAdd(tab,cmd){if(!cmd||cmd.length>400||/^\s/.test(cmd))return;const k=histKey(tab),a=(T.hist[k]||[]).filter(x=>x!==cmd);a.push(cmd);T.hist[k]=a.slice(-500);
-  clearTimeout(T.histSave);T.histSave=setTimeout(()=>{try{localStorage.setItem('dctl.hist',JSON.stringify(T.hist))}catch(_){}},400)}
+  clearTimeout(T.histSave);T.histSave=setTimeout(()=>{try{localStorage.setItem('adheera.hist',JSON.stringify(T.hist))}catch(_){}},400)}
 async function histRemote(server){if(T.rhist[server])return;T.rhist[server]=[];
   try{const j=await raw('/api/hist',{server});if(j.ok&&j.hist)T.rhist[server]=j.hist}catch(_){}}
 function sgFind(tab,cur){
@@ -6186,7 +6191,7 @@ function sgShow(tab){const a=tab.sg,t=tab.term,b=t.buffer.active;
     maxWidth:(room*cw)+'px',fontFamily:t.options.fontFamily,fontSize:t.options.fontSize+'px'})}
 function sgAccept(tab,word){const a=tab.sg;if(!a.suf||!tab.ws||tab.ws.readyState!==1)return false;
   const part=word?(a.suf.match(/^\s*\S+/)||[a.suf])[0]:a.suf;tab.ws.send('\x00'+part);sgHide(tab);return true}
-T.auto=(()=>{try{return localStorage.getItem('dctl.autocopy')!=='0'}catch(_){return true}})();
+T.auto=(()=>{try{return localStorage.getItem('adheera.autocopy')!=='0'}catch(_){return true}})();
 function termAuto(){return T.auto}
 async function clipWrite(txt){
   try{await navigator.clipboard.writeText(txt);return true}catch(_){}
@@ -6207,8 +6212,8 @@ function activateTerm(id){const prev=T.cur;T.cur=id;
   const t=curTab();if(t)requestAnimationFrame(()=>t.term.focus())}
 // ---------- split view: 1, 2 side by side, 2 stacked or 4 terminals at once ----------
 const SPLITN={'1':1,'2':2,'2v':2,'4':4};
-T.layout=(()=>{try{const v=localStorage.getItem('dctl.tsplit');return SPLITN[v]?v:'1'}catch(_){return '1'}})();T.split=SPLITN[T.layout];T.panes=[];
-function setSplit(l){T.layout=l;T.split=SPLITN[l];try{localStorage.setItem('dctl.tsplit',l)}catch(_){}
+T.layout=(()=>{try{const v=localStorage.getItem('adheera.tsplit');return SPLITN[v]?v:'1'}catch(_){return '1'}})();T.split=SPLITN[T.layout];T.panes=[];
+function setSplit(l){T.layout=l;T.split=SPLITN[l];try{localStorage.setItem('adheera.tsplit',l)}catch(_){}
   const keep=[T.cur,...T.panes].filter((x,i,a)=>x!=null&&a.indexOf(x)===i&&T.tabs.some(t=>t.id===x));
   for(const t of T.tabs)if(keep.length<T.split&&!keep.includes(t.id))keep.push(t.id);
   T.panes=Array.from({length:T.split},(_,k)=>keep[k]??null);layoutTerms(true);renderTermTabs();const t=curTab();if(t)t.term.focus()}
@@ -6245,9 +6250,9 @@ $('#tmin').onclick=hideTermPanel;$('#tfiles').onclick=()=>{const t=curTab();if(t
 $('#tnew').onclick=()=>{const t=curTab();if(t)openTerm(t.server,{container:t.container,db:t.db,dbn:t.dbn,dbl:t.dbl,k8s:t.k8s})};
 $('#trecon').onclick=()=>{const t=curTab();if(t){t.term.reset();connectTerm(t)}};
 $('#tsudo').onclick=()=>{const t=curTab();if(t&&t.ws&&t.ws.readyState===1){t.ws.send('\x00sudo -i\r');t.term.focus()}};
-$('#tsugg').checked=T.sugg;$('#tsugg').onchange=e=>{T.sugg=e.target.checked;try{localStorage.setItem('dctl.suggest',T.sugg?'1':'0')}catch(_){}
+$('#tsugg').checked=T.sugg;$('#tsugg').onchange=e=>{T.sugg=e.target.checked;try{localStorage.setItem('adheera.suggest',T.sugg?'1':'0')}catch(_){}
   T.tabs.forEach(t=>T.sugg?sgSoon(t):sgHide(t));const t=curTab();if(t)t.term.focus()};
-$('#tauto').checked=termAuto();$('#tauto').onchange=e=>{T.auto=e.target.checked;try{localStorage.setItem('dctl.autocopy',e.target.checked?'1':'0')}catch(_){}
+$('#tauto').checked=termAuto();$('#tauto').onchange=e=>{T.auto=e.target.checked;try{localStorage.setItem('adheera.autocopy',e.target.checked?'1':'0')}catch(_){}
   toast(e.target.checked?'Selected text is copied automatically':'Copy on select is off — use Ctrl+Shift+C','info',2200);const t=curTab();if(t)t.term.focus()};
 $('#tfull').onclick=()=>{$('#termp').classList.toggle('full');setTimeout(()=>layoutTerms(true),60)};
 window.addEventListener('resize',()=>{if(!$('#termp').classList.contains('hidden'))layoutTerms(true)});
@@ -6379,7 +6384,7 @@ async function ensureIndex(force){
   return S.idxP}
 // ---------- file browser ----------
 const FB={server:'',path:'',data:null,q:''};
-function pathKey(){return FB.c?'dctl.cpath.'+FB.server+'/'+FB.c:'dctl.path.'+FB.server}
+function pathKey(){return FB.c?'adheera.cpath.'+FB.server+'/'+FB.c:'adheera.path.'+FB.server}
 function lastPath(){try{return localStorage.getItem(pathKey())||(FB.c?'/':'~')}catch(_){return FB.c?'/':'~'}}
 function dlUrl(server,path,inline,c,k){return `/dl?server=${encodeURIComponent(server)}&path=${encodeURIComponent(path)}&t=${encodeURIComponent(TOKEN)}${inline?'&inline=1':''}${c?`&c=${encodeURIComponent(c)}&k=${k||'file'}`:''}`}
 function openFiles(server,path,o={}){FB.server=server;FB.q='';FB.c=o.container||null;FB.data=null;
@@ -6457,10 +6462,10 @@ async function dropEntries(dt){   // files and whole folders (with sub-folders) 
 // ---------- upload files into the open folder ----------
 function upOne(ticket,f,overwrite,onp,name){return new Promise((res,rej)=>{const x=new XMLHttpRequest();
   x.open('POST',`/upload?ticket=${encodeURIComponent(ticket)}&name=${encodeURIComponent(name||f.name)}&overwrite=${overwrite?1:0}`);
-  x.setRequestHeader('X-Dctl',TOKEN);x.setRequestHeader('Content-Type','application/octet-stream');
+  x.setRequestHeader('X-Adheera',TOKEN);x.setRequestHeader('Content-Type','application/octet-stream');
   x.upload.onprogress=e=>{if(e.lengthComputable)onp(e.loaded/e.total)};
   x.onload=()=>{try{const j=JSON.parse(x.responseText);j.ok?res(j):rej(new Error(j.need_sudo?'sudo password needed':j.error))}catch(_){rej(new Error('HTTP '+x.status))}};
-  x.onerror=()=>rej(new Error('connection to dctl lost'));x.send(f)})}
+  x.onerror=()=>rej(new Error('connection to Adheera lost'));x.send(f)})}
 async function fbUpload(items,dirArg){
   items=(items||[]).map(x=>x instanceof File?{file:x,rel:x.webkitRelativePath||x.name}:x).filter(x=>x&&x.rel);
   if(!items.length)return;const dir=dirArg||(FB.data&&FB.data.kind==='dir'&&FB.data.path);if(!dir){toast('Open a folder first','info');return}
@@ -6557,8 +6562,8 @@ function applyLook(theme,accent){const R=document.documentElement;if(theme)R.dat
 
 async function lockSettings(){const el=$('#st_lock');if(!el)return;
   try{LOCKCFG=await api('/api/lock',{})}catch(_){}lockBtn();const L=LOCKCFG;
-  const idleIn=`<input id="lk_idle" type="number" min="0" max="1440" value="${L.idle}" style="width:80px"> <span class="dim small">minutes without using dctl (0 = only when dctl starts)</span>`;
-  if(!L.enabled){el.innerHTML=`<div class="dim small">Off. With a PIN, dctl asks for it when it starts, after some idle minutes, and when you press the ${ic('lock',11)} button in the header.</div>
+  const idleIn=`<input id="lk_idle" type="number" min="0" max="1440" value="${L.idle}" style="width:80px"> <span class="dim small">minutes without using Adheera (0 = only when Adheera starts)</span>`;
+  if(!L.enabled){el.innerHTML=`<div class="dim small">Off. With a PIN, Adheera asks for it when it starts, after some idle minutes, and when you press the ${ic('lock',11)} button in the header.</div>
     <div class="two" style="grid-template-columns:1fr 1fr;margin-top:6px"><div><label>New PIN</label><input id="lk_p1" type="password" autocomplete="new-password" placeholder="4 or more characters"></div><div><label>Repeat PIN</label><input id="lk_p2" type="password" autocomplete="new-password"></div></div>
     <div class="srow"><span>Lock after</span>${idleIn}</div>
     <div class="row end" style="margin-top:8px"><span id="lk_err" class="err grow"></span><button class="btn sm primary" id="lk_set">${ic('lock',13)} Turn on app lock</button></div>`;
@@ -6607,7 +6612,7 @@ async function openSettings(){
         <a class="small" id="st_kall" style="cursor:pointer;color:var(--at)">All</a><a class="small" id="st_knone" style="cursor:pointer;color:var(--at)">None</a></div>
       <div class="kplist" id="st_keep">${names.map(n=>`<label><input type="checkbox" data-kp="${esc(n)}" ${keep.has(n)?'checked':''}> <b>${esc(n)}</b>${tagChip(fleetTag(n))}</label>`).join('')||'<div class="dim small" style="padding:10px">No servers yet</div>'}</div></div>
     <div class="sset"><h4>${ic('lock',15)} App lock</h4><div id="st_lock"></div></div>
-    <div class="sset"><h4>${ic('info',15)} About</h4><div class="small">dctl <b>${esc(j.version||'')}</b> · settings in <code>${esc(j.conf)}</code></div>
+    <div class="sset"><h4>${ic('info',15)} About</h4><div class="small">Adheera <b>${esc(j.version||'')}</b> · settings in <code>${esc(j.conf)}</code></div>
       <div class="row" style="gap:8px;margin-top:8px"><button class="btn sm" id="st_new">${ic('bolt',13)} What's new</button><button class="btn sm" id="st_keys"><kbd style="font-size:11px">?</kbd> Keyboard shortcuts</button></div></div>
     <div class="row end" style="margin-top:14px"><button class="btn primary" id="mno">Done</button></div></div>`,'stall');
   const save=async(set)=>{try{await api('/api/settings',{set})}catch(e){toast(esc(e.message),'bad')}};
@@ -6620,7 +6625,7 @@ async function openSettings(){
     if(b.dataset.v==='off')FX.set(false);else{FX.setMode(b.dataset.v);if(!FX.on)FX.set(true)}});
   lockSettings();
   $('#st_new').onclick=()=>{closeModal();openWhatsNew(WHATSNEW.slice(0,6),true)};$('#st_keys').onclick=()=>{closeModal();openKeys()};
-  $('#st_wg').onchange=e=>{try{localStorage.setItem('dctl.widgets',e.target.checked?'1':'0')}catch(_){}if(S.view==='home')renderHome(true)};
+  $('#st_wg').onchange=e=>{try{localStorage.setItem('adheera.widgets',e.target.checked?'1':'0')}catch(_){}if(S.view==='home')renderHome(true)};
   $('#st_hc').onchange=async e=>{HC=e.target.checked;await save({homecheck:HC});document.documentElement.dataset.hc=HC?'1':'0';
     toast(HC?'Home page checks all servers again':'Home page no longer connects to servers by itself','ok');if(S.view==='home'){S.layout=null;loadHome()}};
   let it;$('#st_idle').oninput=e=>{clearTimeout(it);it=setTimeout(()=>{const v=+e.target.value;if(v>=5&&v<=3600)save({idle:v})},600)};
@@ -6638,9 +6643,9 @@ const XF={job:null,timer:null};
 function xferOpen(src,full,it,ctr){
   if(XF.job){toast('A copy is already running — wait for it or cancel it','info');return}
   const names=[...new Set([...(S.known||[]).map(k=>k.name),...S.fleet.map(s=>s.name)])];
-  let last;try{last=JSON.parse(localStorage.getItem('dctl.xfer')||'{}')}catch(_){last={}}
+  let last;try{last=JSON.parse(localStorage.getItem('adheera.xfer')||'{}')}catch(_){last={}}
   const dst0=ctr?(last.dst&&names.includes(last.dst)?last.dst:src):last.dst&&names.includes(last.dst)&&last.dst!==src?last.dst:(names.find(n=>n!==src)||src);
-  const dirFor=n=>{try{return (last.dirs||{})[n]||localStorage.getItem('dctl.path.'+n)||'~'}catch(_){return '~'}};
+  const dirFor=n=>{try{return (last.dirs||{})[n]||localStorage.getItem('adheera.path.'+n)||'~'}catch(_){return '~'}};
   dlg2(`<h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('send',18)}</span> ${ctr?'Copy out of the container':'Copy to another server'}</h3>
     <div class="form"><div class="note small" style="margin:0 0 4px"><b>${ic(it.type==='dir'?'folder':'file',13)} ${esc(it.name)}</b>${it.type==='dir'?' (whole folder)':it.size!=null?` · ${fmtB(it.size)}`:''}<br><span class="mono dim">${esc(src)}${ctr?` › ${ic('box',11)} ${esc(ctr)}`:''}:${esc(full)}</span></div>
     <label>To server</label><select id="xf_dst" style="width:100%">${names.map(n=>`<option ${n===dst0?'selected':''}>${esc(n)}</option>`).join('')}</select>
@@ -6666,7 +6671,7 @@ function xferOpen(src,full,it,ctr){
   $('#xf_dir').onkeydown=e=>{if(e.key==='Enter'){clearTimeout(t);check()}};
   $('#xf_chk').onclick=check;$('#d2no').onclick=closeDlg2;
   $('#xf_go').onclick=async()=>{if(!chk)return;const dst=$('#xf_dst').value,dir=chk.dst.path;
-    try{last.dst=dst;last.dirs=Object.assign(last.dirs||{},{[dst]:dir});localStorage.setItem('dctl.xfer',JSON.stringify(last))}catch(_){}
+    try{last.dst=dst;last.dirs=Object.assign(last.dirs||{},{[dst]:dir});localStorage.setItem('adheera.xfer',JSON.stringify(last))}catch(_){}
     $('#xf_go').disabled=true;
     try{const j=await api('/api/xfer',{server:src,path:full,dst,dir,c:ctr||'',kind:it.type,size:it.type==='file'?it.size:null,overwrite:!!chk.dst.exists});closeDlg2();xferWatch(j.job,ctr?src+' › '+ctr:src,dst)}
     catch(e){if($('#xf_info'))$('#xf_info').innerHTML=`<span style="color:var(--bad)">${esc(e.message)}</span>`;if($('#xf_go'))$('#xf_go').disabled=false}};
@@ -6806,8 +6811,8 @@ async function liveTick(){if(S.mode==='pm2')return pm2Scan(true);S.liveN=(S.live
   await Promise.all([fetchStats(liveServers()),S.fserver&&S.liveN%2===0?scanQuiet(S.fserver):null]);if(S.view==='list'&&S.liveTimer){renderRows(true);updGauges()}}
 function startLive(){stopLive();S.liveTimer=setInterval(liveTick,5000);renderRows();liveTick()}
 function stopLive(){clearInterval(S.liveTimer);S.liveTimer=null}
-$('#flive').checked=(()=>{try{return localStorage.getItem('dctl.live')!=='0'}catch(_){return true}})();
-$('#flive').onchange=e=>{try{localStorage.setItem('dctl.live',e.target.checked?'1':'0')}catch(_){}if(e.target.checked){startLive();toast('Live stats on — refreshing every 5s','info',2500)}else{stopLive();renderRows()}};
+$('#flive').checked=(()=>{try{return localStorage.getItem('adheera.live')!=='0'}catch(_){return true}})();
+$('#flive').onchange=e=>{try{localStorage.setItem('adheera.live',e.target.checked?'1':'0')}catch(_){}if(e.target.checked){startLive();toast('Live stats on — refreshing every 5s','info',2500)}else{stopLive();renderRows()}};
 
 // ---------- detail drawer ----------
 function dirty(){return S.file&&edVal()!==null&&edVal()!==S.orig}
@@ -6908,7 +6913,7 @@ async function doCompose(btn,cmd){const c=S.sel;
     catch(e){out(head+`<span class="e">${esc(e.message)}</span>`);toast(esc(e.message),'bad')}});
   if(cmd!=='ps')scan(c.server)}
 // up -d with options (fresh container for one service, rebuild its image, …)
-const RB=(()=>{try{return JSON.parse(localStorage.getItem('dctl.rebuild'))||{}}catch(_){return{}}})();
+const RB=(()=>{try{return JSON.parse(localStorage.getItem('adheera.rebuild'))||{}}catch(_){return{}}})();
 function rebuildDlg(c,btn){const o={service:true,build:true,recreate:true,nodeps:false,nocache:false,...RB},svc=c.service||'';
   const cmdOf=()=>{const s=o.service&&svc?' '+svc:'';return (o.nocache?`docker compose build --no-cache${s} && `:'')+`docker compose up -d${o.build?' --build':''}${o.recreate?' --force-recreate':''}${s&&o.nodeps?' --no-deps':''}${s}`};
   const opt=(k,l,d)=>`<label class="pk" style="margin-top:8px!important"><input type="checkbox" data-o="${k}" ${o[k]?'checked':''}><div><b>${l}</b><div class="small dim">${d}</div></div></label>`;
@@ -6926,7 +6931,7 @@ function rebuildDlg(c,btn){const o={service:true,build:true,recreate:true,nodeps
   $('#rbs').onclick=e=>{const b=e.target.closest('[data-s]');if(!b||b.disabled)return;o.service=b.dataset.s==='1';upd()};
   $$('#mbox [data-o]').forEach(i=>i.onchange=()=>{o[i.dataset.o]=i.checked;upd()});
   $('#mno').onclick=closeModal;
-  $('#rbgo').onclick=async()=>{closeModal();Object.assign(RB,o);try{localStorage.setItem('dctl.rebuild',JSON.stringify(RB))}catch(_){}
+  $('#rbgo').onclick=async()=>{closeModal();Object.assign(RB,o);try{localStorage.setItem('adheera.rebuild',JSON.stringify(RB))}catch(_){}
     const label=cmdOf(),head=`<span class="p">$ ${esc(label)}</span>  <span class="ts">${esc(c.server)}:${esc(c.workdir)}</span>\n`;
     out(head+'<span class="spin"></span> running… (a build can take a few minutes)');
     await busy(btn,async()=>{try{const j=await api('/api/compose',{server:c.server,name:c.name,cmd:'rebuild',opts:o});
@@ -7028,7 +7033,7 @@ function logs(b,c){
 }
 // --- exec ---
 function exec(b,c){
-  b.innerHTML=`<div class="dim small">Runs a one-off command inside the container (non-interactive). For a full shell use <code>dctl sh ${esc(c.name)}</code> in a terminal.</div>
+  b.innerHTML=`<div class="dim small">Runs a one-off command inside the container (non-interactive). For a full shell use <code>adheera sh ${esc(c.name)}</code> in a terminal.</div>
    <div class="search"><span class="p mono" style="color:#9d8bff">$</span><input id="xcmd" placeholder="env | sort      ls -la /app      cat /etc/hosts"><button class="btn primary" id="xrun" style="margin:4px -8px 4px 0;padding:6px 12px">${ic('play',12)} Run</button></div>
    <pre id="xout" class="term chrome" style="flex:1;min-height:260px"><span class="ts">output appears here</span></pre>`;
   const hist=[];
@@ -7066,7 +7071,7 @@ function palRender(){
     ||(S.palLoading?'':`<div class="empty" style="padding:30px">No matches</div>`);
   $('#palres .pi.on')?.scrollIntoView({block:'nearest'});
 }
-function setPage(pg){if(S.page!==pg){S.page=pg;try{localStorage.setItem('dctl.page',pg)}catch(_){}S.layout=null}renderPTabs();if(S.idx)S.fleet=S.idx.servers}
+function setPage(pg){if(S.page!==pg){S.page=pg;try{localStorage.setItem('adheera.page',pg)}catch(_){}S.layout=null}renderPTabs();if(S.idx)S.fleet=S.idx.servers}
 async function palGo(i){const it=S.palItems[i];if(!it)return;closePal();if(!await closeDetail())return;
   if(it.k==='s'){const I=S.idx;setPage(I&&I.pages.pm2.includes(it.s.name)?'pm2':'docker');
     if(S.page==='docker'&&it.s.state==='need_password'&&!it.s.unlocked&&!await askSudo(it.s.name))return;wtOpen(it.s.name,S.page)}
@@ -7097,7 +7102,7 @@ if(EMBED&&new URLSearchParams(location.search).get('page')==='k8s'){document.bod
   openTerm=(...a)=>parent.openTerm(...a);goHome=async()=>{if(await k8CloseD())parent.wtCloseFrame(window)};
   window.wtActive=on=>{if(!on)kStop();else if(K.cid){kStart();k8Load(true)}};
   (async()=>{setView('k8s');try{const j=await api('/api/k8s_clusters');Object.assign(K,{clusters:j.clusters,kubectl:j.kubectl,helm:j.helm,known:j.known})}catch(e){toast(esc(e.message),'bad')}
-    if(!K.clusters.some(c=>c.id===cid)){$('#k8v').innerHTML=`<div class="k8home"><div class="note warn">This cluster is not in your kubeconfig / dctl any more.</div></div>`;return}
+    if(!K.clusters.some(c=>c.id===cid)){$('#k8v').innerHTML=`<div class="k8home"><div class="note warn">This cluster is not in your kubeconfig / Adheera any more.</div></div>`;return}
     k8Open(cid)})()}
 else if(EMBED){document.body.classList.add('embed');const P=new URLSearchParams(location.search),srv=P.get('server');
   S.page=P.get('page')==='pm2'?'pm2':'docker';
@@ -7115,7 +7120,7 @@ else if(EMBED){document.body.classList.add('embed');const P=new URLSearchParams(
 </script></body></html>"""
 
 import sys as _sys
-from dctl import k8s as K8S, k8s_web as _k8w          # Kubernetes page (Lens-like)
+from adheera import k8s as K8S, k8s_web as _k8w          # Kubernetes page (Lens-like)
 K8S.init(_sys.modules[__name__])
 ROUTES.update(K8S.ROUTES)
 HTML = HTML.replace("/*K8S_CSS*/", _k8w.K8S_CSS).replace("//K8S_JS", _k8w.K8S_JS)
@@ -7158,10 +7163,10 @@ def open_window(url):
     if webview is not None:
         try:
             if sys.platform.startswith("linux"):
-                try:                         # so the taskbar matches dctl.desktop (StartupWMClass=dctl)
+                try:                         # so the taskbar matches adheera.desktop (StartupWMClass=adheera)
                     import gi
                     from gi.repository import GLib
-                    GLib.set_prgname("dctl"); GLib.set_application_name("dctl")
+                    GLib.set_prgname("adheera"); GLib.set_application_name("Adheera")
                 except Exception:
                     pass
             for k, v in (("ALLOW_DOWNLOADS", True), ("OPEN_EXTERNAL_LINKS_IN_BROWSER", True)):
@@ -7169,7 +7174,7 @@ def open_window(url):
                     webview.settings[k] = v
                 except Exception:
                     pass
-            webview.create_window("dctl", url, width=1440, height=920, min_size=(960, 620), text_select=True,
+            webview.create_window("Adheera", url, width=1440, height=920, min_size=(960, 620), text_select=True,
                                   background_color="#0b0d18")
             kw = {"private_mode": False, "storage_path": os.path.join(CONF, "webview")}
             if _icon_path():
@@ -7182,19 +7187,19 @@ def open_window(url):
                 webview.start()
             return True
         except Exception as e:
-            print(f"dctl-ui: native window not available ({e}); trying a browser app window", flush=True)
+            print(f"adheera-ui: native window not available ({e}); trying a browser app window", flush=True)
     exe = _find_chromium()
     if exe:
         prof = os.path.join(CONF, "appwindow")   # own profile, so the process lives exactly as long as the window
         t0 = time.time()
         try:
-            subprocess.run([exe, f"--app={url}", f"--user-data-dir={prof}", "--class=dctl", "--window-size=1440,920",
+            subprocess.run([exe, f"--app={url}", f"--user-data-dir={prof}", "--class=adheera", "--window-size=1440,920",
                             "--no-first-run", "--no-default-browser-check"],
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError:
             return False
         if time.time() - t0 < 3:                 # browser handed the window to another process: keep serving
-            print("dctl-ui: the app window runs in your browser; press Ctrl+C here to stop dctl", flush=True)
+            print("adheera-ui: the app window runs in your browser; press Ctrl+C here to stop Adheera", flush=True)
             try:
                 threading.Event().wait()
             except KeyboardInterrupt:
@@ -7207,13 +7212,13 @@ def main():
     import sys
     args = sys.argv[1:]
     if args[:1] in (["-V"], ["--version"]):
-        print("dctl-ui", __import__("dctl").__version__); return
+        print("adheera-ui", __import__("adheera").__version__); return
     if args[:1] in (["-h"], ["--help"]):
         print(__doc__.strip()); return
     mode = "window"
-    if "--browser" in args or os.environ.get("DCTL_BROWSER"):
+    if "--browser" in args or os.environ.get("ADHEERA_BROWSER"):
         mode = "browser"
-    if "--server" in args or os.environ.get("DCTL_NO_BROWSER"):
+    if "--server" in args or os.environ.get("ADHEERA_NO_BROWSER"):
         mode = "server"
     url = f"http://127.0.0.1:{PORT}/"
     try:
@@ -7221,8 +7226,8 @@ def main():
     except OSError as e:
         try:                       # already running (e.g. opened again from the app menu)? just show it
             import urllib.request
-            if b"dctl" in urllib.request.urlopen(url, timeout=3).read(4096):
-                print(f"dctl is already running at {url}", flush=True)
+            if re.search(rb"adheera|dctl", urllib.request.urlopen(url, timeout=3).read(4096), re.I):
+                print(f"Adheera is already running at {url}", flush=True)
                 if mode == "window" and not open_window(url):
                     webbrowser.open(url)
                 elif mode == "browser":
@@ -7230,8 +7235,8 @@ def main():
                 return
         except Exception:
             pass
-        raise SystemExit(f"dctl-ui: cannot listen on 127.0.0.1:{PORT} ({e.strerror}). "
-                         f"Another program uses this port. Start on another one with DCTL_PORT=9000 dctl-ui")
+        raise SystemExit(f"adheera-ui: cannot listen on 127.0.0.1:{PORT} ({e.strerror}). "
+                         f"Another program uses this port. Start on another one with ADHEERA_PORT=9000 adheera-ui")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     if not IS_WIN:
         threading.Thread(target=_keeper, daemon=True).start()
@@ -7239,12 +7244,12 @@ def main():
         def _term(*_):             # `kill` / logout: clean up like Ctrl+C (close tunnels and kept connections)
             raise KeyboardInterrupt
         signal.signal(signal.SIGTERM, _term)
-    print(f"dctl running at {url}", flush=True)
+    print(f"Adheera running at {url}", flush=True)
     try:
         if mode == "window":
             if open_window(url):
                 return             # window closed -> quit
-            print("dctl-ui: no app window available, opening your browser", flush=True)
+            print("adheera-ui: no app window available, opening your browser", flush=True)
             mode = "browser"
         if mode == "browser":
             threading.Timer(0.4, lambda: webbrowser.open(url)).start()
@@ -7254,7 +7259,7 @@ def main():
         pass
     finally:
         srv.shutdown()
-        for k in list(KEEP):         # kept connections live only while dctl runs
+        for k in list(KEEP):         # kept connections live only while Adheera runs
             ssh_close(k)
         tunnels_close()
 

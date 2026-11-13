@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Run dctl-ui straight from a git clone (no install needed)."""
+"""Run adheera-ui straight from a git clone (no install needed)."""
 import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "src"))
-from dctl.ui import main
+from adheera.ui import main
 main()
