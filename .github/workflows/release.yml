@@ -98,7 +98,9 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { path: dist, merge-multiple: true }
-      - run: ls -la dist
+      # the transitional dctl package is only for the APT repository (old dctl installs move to adheera);
+      # on the Releases page it only confuses (it cannot be installed alone)
+      - run: rm -f dist/dctl_*_all.deb && ls -la dist
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*
