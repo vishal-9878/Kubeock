@@ -179,8 +179,8 @@ The installers use pipx when it is available. Otherwise they create a private vi
 
 Adheera was called **dctl** until v0.6.0. Update the way you installed it and everything carries over:
 
-- **APT:** the repository moved with the GitHub project. Run the two lines from [APT repository](#ubuntu--debian-apt-repository-automatic-updates) again (they point to the new address), then `sudo apt update && sudo apt upgrade`. The old `dctl` package is replaced by `adheera`. Remove the old source: `sudo rm /etc/apt/sources.list.d/dctl.list /usr/share/keyrings/dctl.gpg`.
-- **Homebrew:** `brew update && brew upgrade --cask` (the cask is renamed to `adheera` automatically).
+- **APT:** the project moved to a new GitHub repository (`vishal-9878/adheera`), and the APT repository with it. Run the two lines from [APT repository](#ubuntu--debian-apt-repository-automatic-updates) again (they point to the new address), then `sudo apt update && sudo apt upgrade`. The old `dctl` package is replaced by `adheera`. Remove the old source: `sudo rm /etc/apt/sources.list.d/dctl.list /usr/share/keyrings/dctl.gpg`.
+- **Homebrew:** `brew uninstall --cask dctl && brew untap vishal-9878/dctl`, then `brew tap vishal-9878/adheera https://github.com/vishal-9878/adheera && brew install --cask adheera`.
 - **Windows setup / macOS .pkg / install script:** install the new version; it replaces the old dctl app.
 - Servers, settings, open tabs, shortcuts and history are moved from `~/.config/dctl` to `~/.config/adheera` on the first start (the old path is left as a link). Database backups on servers move from `~/dctl-db-backups` to `~/adheera-db-backups` the first time you open Databases there.
 - `dctl` and `dctl-ui` keep working as aliases of `adheera` and `adheera-ui`, and `DCTL_*` environment variables are still read.
