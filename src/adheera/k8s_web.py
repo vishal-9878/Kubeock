@@ -52,6 +52,19 @@ table.kt{width:100%;border-collapse:separate;border-spacing:0;font-size:12.8px;b
 #k8d .kdbody{flex:1;overflow:auto;padding:12px 22px 30px;min-height:0;display:flex;flex-direction:column}
 #k8d pre.kpre{margin:0;font:12px/1.55 var(--mono);white-space:pre-wrap;word-break:break-word;color:#cfd3e4;background:rgba(5,6,10,.6);border:1px solid var(--line);border-radius:12px;padding:14px;flex:1;overflow:auto}
 #k8d pre.kpre .k{color:var(--at)}
+.kfbar{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}.kfbar select{width:auto;max-width:200px}
+#kfpath{flex:1;min-width:140px;font-size:12.5px}
+.kflist{flex:1;min-height:220px;overflow:auto;border:1px solid var(--line);border-radius:12px;outline:none}
+.kflist:focus-visible{border-color:var(--line2)}
+.kfrow{display:grid;grid-template-columns:20px minmax(120px,1fr) 66px 74px auto;gap:10px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--line);font-size:13px;user-select:none;cursor:default}
+.kfrow:last-child{border-bottom:0}.kfrow:hover{background:rgba(var(--a1rgb),.06)}.kfrow.on{background:rgba(var(--a1rgb),.17)}
+.kfrow.cut{opacity:.45}.kfrow.dropin{outline:2px solid var(--a1);outline-offset:-2px;background:rgba(var(--a1rgb),.14)}
+.kfrow.dir .fbic{color:var(--at)}.kfrow.file .fbic{color:var(--mut)}.kfrow .fbic{display:inline-flex}.kfrow.dir .fbname{font-weight:600}
+.kfrow .fbacts{opacity:.35}.kfrow:hover .fbacts,.kfrow.on .fbacts{opacity:1}
+.kfsel{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;padding:7px 10px;border-radius:10px;background:rgba(var(--a1rgb),.1);border:1px solid rgba(var(--a1rgb),.3);font-size:13px}
+.kfdrop{display:none;position:sticky;bottom:8px;margin:8px auto 0;width:max-content;max-width:90%;padding:8px 14px;border-radius:10px;background:var(--a1);color:#fff;font-weight:600;font-size:12.5px;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#kdb.kfdz .kflist{outline:2px dashed var(--a1);outline-offset:-4px}#kdb.kfdz .kfdrop{display:block}
+@media (max-width:700px){.kfrow{grid-template-columns:20px 1fr auto}.kfrow>span:nth-child(3),.kfrow>span:nth-child(4){display:none}}
 #k8d .kyaml{flex:1;min-height:300px;border:1px solid var(--line);border-radius:12px;overflow:hidden}
 #k8d .kyaml .CodeMirror{height:100%;font:12.5px/1.5 var(--mono)}
 .klogbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
@@ -352,7 +365,7 @@ function kPf(o,r){const ports=((r.x&&r.x.ports)||[]).filter(Boolean);
 // ---- detail drawer ----
 function kDirty(){return K.cm&&K.sel&&K.sel.tab==='yaml'&&(K.cm.getValue?K.cm.getValue():K.cm.value)!==K.yorig}
 async function k8CloseD(force){if(!K.sel)return true;if(!force&&kDirty()&&!await confirmBox('Discard your YAML changes?','Discard',true))return false;
-  clearInterval(K.logT);K.logT=null;K.sel=null;K.cm=null;$('#k8d').classList.add('hidden');$$('#k8body tr.on').forEach(t=>t.classList.remove('on'));return true}
+  clearInterval(K.logT);K.logT=null;kFsStop();K.sel=null;K.cm=null;$('#k8d').classList.add('hidden');$$('#k8body tr.on').forEach(t=>t.classList.remove('on'));return true}
 async function k8Detail(r,kind){if(K.sel&&!await k8CloseD())return;
   K.sel={...kSel(r,kind),tab:'overview'};
   if(kind&&kind!==K.kind)K.sel.namespaced=undefined;
@@ -360,7 +373,7 @@ async function k8Detail(r,kind){if(K.sel&&!await k8CloseD())return;
   K.sel.tab=K.kind==='helm'&&!kind?'values':'overview';kDHead();kTab(K.sel.tab);
   $$('#k8body tbody tr').forEach(t=>{const x=K.view[+t.dataset.i];t.classList.toggle('on',!!x&&x.name===r.name&&x.ns===r.ns)})}
 function kTabs(){const k=K.sel.kind;if(K.kind==='helm'&&k==='helm')return[['values','Values'],['history','History'],['manifest','Manifest'],['notes','Notes']];
-  const t=[['overview','Overview'],['yaml','YAML'],['events','Events']];if(k==='pods')t.splice(1,0,['logs','Logs']);if(k==='secrets'||k==='configmaps')t.splice(1,0,['data','Data']);return t}
+  const t=[['overview','Overview'],['yaml','YAML'],['events','Events']];if(k==='pods')t.splice(1,0,['logs','Logs'],['files','Files']);if(k==='nodes')t.splice(1,0,['files','Files']);if(k==='secrets'||k==='configmaps')t.splice(1,0,['data','Data']);return t}
 function kDHead(){const s=K.sel;if(!s)return;const r=s.row||{},k=s.kind,x=r.x||{};
   const b=(op,label,icon,cls)=>`<button class="btn sm ${cls||''}" data-da="${op}">${ic(icon,13)} ${label}</button>`;
   let acts='';
@@ -391,7 +404,9 @@ function kDHead(){const s=K.sel;if(!s)return;const r=s.row||{},k=s.kind,x=r.x||{
     kAct(op,s.row||{name:s.name,ns:s.ns,x:{}},s.kind)})}
 async function kTab(t){const s=K.sel;if(!s)return;
   clearInterval(K.logT);K.logT=null;
+  if(t!=='files')kFsStop();
   s.tab=t;K.cm=null;$$('#kdtabs a').forEach(a=>a.classList.toggle('on',a.dataset.kt===t));const body=$('#kdb');if(!body)return;body.dataset.tab=t;
+  body.ondragenter=body.ondragover=body.ondragleave=body.ondrop=null;body.classList.remove('kfdz');
   const base={cid:K.cid,kind:s.kind,namespaced:s.namespaced,ns:s.ns,name:s.name};
   const load=`<div class="mut" style="padding:30px;text-align:center"><span class="spin"></span></div>`;
   const fail=e=>{if(K.sel===s&&s.tab===t)body.innerHTML=`<div class="note bad" style="white-space:pre-wrap">${esc(e.message)}</div>`};
@@ -419,6 +434,7 @@ async function kTab(t){const s=K.sel;if(!s)return;
       else{const j=await api('/api/k8s_yaml',base);if(K.sel!==s)return;body.innerHTML=`<pre class="kpre">${esc(j.yaml.replace(/^[\s\S]*?\ndata:\n/,'data:\n').replace(/\nkind:[\s\S]*$/,''))}</pre>`}
     }catch(e){fail(e)}return}
   if(t==='logs')return kLogs(s,body);
+  if(t==='files')return kFiles(s,body);
   if(['values','history','manifest','notes'].includes(t)){const r=s.row||{};body.innerHTML=load;
     try{if(t==='history'){const j=await api('/api/k8s_helm',{cid:K.cid,op:'history',ns:s.ns,name:s.name});if(K.sel!==s)return;
         body.innerHTML=`<table class="kt"><thead><tr><th>Revision</th><th>Updated</th><th>Status</th><th>Chart</th><th>App version</th><th>Description</th><th></th></tr></thead><tbody>${j.history.slice().reverse().map(h=>`<tr><td><b>${h.revision}</b></td><td>${esc(String(h.updated||'').slice(0,19).replace('T',' '))}</td><td class="${h.status==='deployed'?'kc-ok':/fail/.test(h.status)?'kc-bad':''}">${esc(h.status)}</td><td>${esc(h.chart)}</td><td>${esc(h.app_version)}</td><td class="msg">${esc(h.description)}</td><td>${h.status!=='deployed'?`<button class="btn sm" data-rb="${h.revision}">Roll back</button>`:''}</td></tr>`).join('')}</tbody></table>`;
@@ -455,6 +471,168 @@ function kLogs(s,body){const cs=((s.row||{}).x||{}).containers||[],ini=((s.row||
   $('#klcp').onclick=()=>{navigator.clipboard?.writeText($('#klout').textContent);toast('Copied','ok',1500)};
   $('#kldl').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));a.download=`${s.name}${st.c&&st.c!=='*'?'-'+st.c:''}.log`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
   load();follow()}
+
+// ---- files in a pod / on a node ----
+function kFsTgt(s){return s.kind==='nodes'?{cid:K.cid,node:s.name}:{cid:K.cid,ns:s.ns,pod:s.name,c:(s.fs&&s.fs.c)||''}}
+function kFsKey(t){return t.cid+'|'+(t.node?'node:'+t.node:t.ns+'/'+t.pod+'/'+t.c)}
+function kFsStop(){K.fsPaste=null;const n=K.fsNode;K.fsNode=null;if(n)raw('/api/k8s_fs',{op:'close',...n}).catch(()=>{})}
+function kFsUrl(t,path,k,inline){const p=new URLSearchParams({...t,path,t:TOKEN,k:k||'file'});if(inline)p.set('inline','1');return '/k8s_dl?'+p}
+document.addEventListener('paste',e=>{if(!K.fsPaste)return;const tg=e.target;if(tg&&tg.closest&&tg.closest('input,textarea,select,.CodeMirror,.xterm,#modal:not(.hidden),#modal2'))return;K.fsPaste(e)});
+async function kFiles(s,body){const cs=((s.row||{}).x||{}).containers||[],node=s.kind==='nodes';
+  const f=s.fs||(s.fs={c:cs[0]||'',path:null,data:null,q:'',sel:new Set(),last:-1,confirm:''});
+  if(node&&!f.ok){body.innerHTML=`<div class="note" style="line-height:1.6"><b>${ic('folder',15)} Files on node ${esc(s.name)}</b><br><span class="small dim">Like the node shell, Adheera starts a small privileged pod (<code>busybox</code>, in <code>kube-system</code>) on this node and works in the node's own filesystem as <b>root</b>. The pod is deleted when you leave this tab, and stops by itself after 3 hours.</span>
+      <div class="row" style="margin-top:12px"><button class="btn primary sm" id="kfok">${ic('folder',13)} Open node files</button></div></div>`;
+    $('#kfok').onclick=()=>{f.ok=true;kFiles(s,body)};return}
+  const tgt=()=>kFsTgt(s),alive=()=>K.sel===s&&s.tab==='files'&&$('#kflist'),join=(d,n)=>d.replace(/\/$/,'')+'/'+n;
+  body.innerHTML=`<div class="kfbar">${cs.length>1?`<select id="kfc" title="Container">${cs.map(c=>`<option value="${esc(c)}" ${c===f.c?'selected':''}>${esc(c)}</option>`).join('')}</select>`:''}
+     <button class="btn sm" id="kfup" title="Parent folder (Backspace)">${ic('up',13)}</button><button class="btn sm" id="kfroot" title="Root folder">/</button>
+     <input id="kfpath" class="mono" spellcheck="false" placeholder="/path/to/folder or file"><button class="btn sm primary" id="kfgo">Go</button><button class="btn sm ghost" id="kfre" title="Reload">${ic('restart',13)}</button></div>
+   <div class="kfbar"><div class="search" style="flex:1;min-width:120px"><span>${ic('search',14)}</span><input id="kfq" placeholder="Filter in this folder…" value="${esc(f.q)}"></div>
+     <button class="btn sm" id="kfmk" title="New folder">${ic('plus',13)} Folder</button>
+     <button class="btn sm" id="kfupl" title="Upload files from this computer (or drop files / folders on this list)">${ic('upload',13)} Upload</button><button class="btn sm" id="kfupd" title="Upload a whole folder">${ic('folder',13)}</button>
+     <input type="file" id="kffile" multiple class="hidden"><input type="file" id="kfdir" webkitdirectory multiple class="hidden">
+     <button class="btn sm" id="kfpaste" title="Paste here (Ctrl V)">${ic('copy',13)} Paste</button></div>
+   <div id="kfsel" class="kfsel hidden"></div><div id="kfprog" class="hidden"></div>
+   <div id="kflist" class="kflist" tabindex="0"><div class="mut" style="padding:24px;text-align:center"><span class="spin"></span></div></div>
+   <div class="kfdrop" id="kfdrop"></div>
+   <div class="dim small" style="margin-top:6px">Click selects (Ctrl / Shift for more) · double-click opens · <kbd>Ctrl C</kbd> <kbd>Ctrl X</kbd> <kbd>Ctrl V</kbd> copy, cut, paste · <kbd>Del</kbd> delete · <kbd>F2</kbd> rename · drag rows onto a folder to move (hold Ctrl to copy) · drop files from your computer to upload</div>`;
+  const conf=async what=>{const cl=kCl();if(!cl||!cl.protected)return {};if(!f.confirm){if(!await protectConfirm(cl.name,what))throw new Error('Cancelled');f.confirm=cl.name}return {confirm_server:f.confirm}};
+  const fs=async(op,o,what)=>api('/api/k8s_fs',{op,...tgt(),...o,...(what?await conf(what):{})});
+  const cur=()=>f.data&&f.data.kind==='dir'?f.data.path:null;
+  const label=node?'node '+s.name:s.name;
+  const load=async(p,keepSel)=>{f.path=p;$('#kfpath').value=p;if(!keepSel)f.sel.clear();
+    try{const j=await api('/api/k8s_fs',{op:'ls',...tgt(),path:p});if(!alive())return;f.data=j;if(node)K.fsNode={cid:K.cid,node:s.name};
+      if(j.kind==='dir')lss('adheera.kfpath.'+kFsKey(tgt()),j.path);$('#kfpath').value=j.path;render()}
+    catch(e){if(!alive())return;f.data=null;$('#kflist').innerHTML=`<div class="note warn" style="margin:10px;white-space:pre-wrap">${esc(e.message)}</div>`}};
+  const view=()=>{const d=f.data;if(!d)return[];const q=f.q.toLowerCase();return d.items.map((it,i)=>[it,i]).filter(([it])=>!q||it.name.toLowerCase().includes(q))};
+  const clipHere=()=>K.fclip&&K.fclip.key===kFsKey(tgt());
+  const render=()=>{const d=f.data;if(!d||!alive())return;const when=t=>{if(!t)return'';const x=Date.now()/1000-t;return x<3600?Math.max(1,Math.round(x/60))+'m ago':x<86400?Math.round(x/3600)+'h ago':x<86400*60?Math.round(x/86400)+'d ago':new Date(t*1000).toLocaleDateString()};
+    const cut=clipHere()&&K.fclip.move?new Set(K.fclip.paths):new Set();
+    $('#kflist').innerHTML=view().map(([it,i])=>{const full=d.kind==='file'?d.path:join(d.path,it.name);
+      return `<div class="kfrow ${it.type} ${f.sel.has(it.name)?'on':''} ${cut.has(full)?'cut':''}" data-i="${i}" draggable="${d.kind==='dir'}">
+       <span class="fbic">${ic(it.type==='dir'?'folder':it.type==='link'?'chev':'file',15)}</span><span class="fbname" title="${esc(it.name)}">${esc(it.name)}</span>
+       <span class="dim small mono">${it.type==='dir'?'':fmtB(it.size)}</span><span class="dim small">${when(it.mtime)}</span>
+       <span class="fbacts">${it.type==='file'&&it.size<=5e6?`<button class="btn sm ghost" data-ka="copytxt" title="Copy the file's text to the clipboard">${ic('copy',13)}</button><button class="btn sm ghost" data-ka="view" title="Open in a new browser tab">${ic('file',13)}</button>`:''}
+         ${it.type==='dir'?`<button class="btn sm ghost" data-ka="tar" title="Download this folder as .tar">${ic('download',13)} .tar</button>`:`<button class="btn sm ghost" data-ka="dl" title="Download">${ic('download',13)}</button>`}
+         ${d.kind==='dir'?`<button class="btn sm ghost" data-ka="ren" title="Rename (F2)">${ic('edit',13)}</button><button class="btn sm ghost" data-ka="rm" title="Delete (Del)">${ic('trash',13)}</button>`:''}</span></div>`}).join('')
+      ||`<div class="dim" style="padding:20px;text-align:center">${f.q?'Nothing matches':'Empty folder'}</div>`;
+    selBar()};
+  const selBar=()=>{const n=f.sel.size,el=$('#kfsel'),pb=$('#kfpaste');if(!el)return;
+    const c=clipHere();pb.disabled=!c;pb.innerHTML=`${ic('copy',13)} Paste${c?` (${K.fclip.paths.length})`:''}`;pb.title=c?`${K.fclip.move?'Move':'Copy'} ${K.fclip.paths.length} item(s) here (Ctrl V)`:K.fclip?'The copied items are in another pod / node: paste works inside the same one':'Copy (Ctrl C) or cut (Ctrl X) files first';
+    el.classList.toggle('hidden',!n);if(!n)return;
+    el.innerHTML=`<b>${n} selected</b><span class="grow"></span><button class="btn sm" data-sa="copy">${ic('copy',13)} Copy</button><button class="btn sm" data-sa="cut">Cut</button><button class="btn sm" data-sa="dl">${ic('download',13)} Download</button><button class="btn sm danger" data-sa="rm">${ic('trash',13)} Delete</button><button class="btn sm ghost" data-sa="none">${ic('x',13)}</button>`};
+  const selItems=()=>f.data?f.data.items.filter(it=>f.sel.has(it.name)):[];
+  const fullOf=it=>f.data.kind==='file'?f.data.path:join(f.data.path,it.name);
+  const toClip=move=>{const its=selItems();if(!its.length||!cur())return;K.fclip={key:kFsKey(tgt()),paths:its.map(fullOf),move,label};
+    navigator.clipboard?.writeText(K.fclip.paths.join('\n')).catch(()=>{});
+    toast(`${move?'Cut':'Copied'} ${its.length} item${its.length>1?'s':''} — open a folder and press <kbd>Ctrl V</kbd>`,'ok',2500);render()};
+  const paste=async(dst,clip,move)=>{clip=clip||K.fclip;dst=dst||cur();if(!clip||!dst)return;
+    if(clip.key!==kFsKey(tgt())){toast('Those files were copied in another pod / node. Paste works inside the same one (use Download + Upload between pods).','info',6000);return}
+    move=move==null?clip.move:move;
+    try{const j=await fs('paste',{paths:clip.paths,dst,move},`${move?'move':'copy'} files in ${label}`);
+      if(move&&clip===K.fclip)K.fclip=null;
+      toast(`${move?'Moved':'Copied'} ${clip.paths.length-j.skipped.length-j.failed.length} item(s)`+(j.skipped.length?` · skipped (already there): ${j.skipped.map(esc).join(', ')}`:'')+(j.failed.length?` · failed: ${j.failed.map(esc).join(', ')}`:''),j.failed.length||j.skipped.length?'info':'ok',j.skipped.length?7000:3000)}
+    catch(e){if(e.message!=='Cancelled')toast(esc(e.message),'bad')}
+    if(alive()&&f.data)load(f.data.path,true)};
+  const rm=async its=>{if(!its.length)return;
+    if(!await confirmBox(`Delete ${its.length>1?`<b>${its.length} items</b>`:`<b>${esc(its[0].name)}</b>`} from <b>${esc(label)}</b>?<pre class="term" style="max-height:28vh;overflow:auto;margin-top:8px">${its.map(it=>esc(fullOf(it))+(it.type==='dir'?'/   (folder and everything in it)':'')).join('\n')}</pre><span class="small dim">This can't be undone.</span>`,'Delete',true))return;
+    try{await fs('rm',{paths:its.map(fullOf)},`delete files in ${label}`);toast(`Deleted ${its.length} item${its.length>1?'s':''}`,'ok')}catch(e){if(e.message!=='Cancelled')toast(esc(e.message),'bad')}
+    load(f.data.path)};
+  const ren=async it=>{const n=await kPrompt('Rename','New name',it.name);if(!n||n===it.name)return;
+    try{await fs('rename',{path:fullOf(it),to:n},`rename files in ${label}`);f.sel=new Set([n])}catch(e){if(e.message!=='Cancelled')toast(esc(e.message),'bad')}load(f.data.path,true)};
+  const dl=it=>{const a=document.createElement('a');a.href=kFsUrl(tgt(),fullOf(it),it.type==='dir'?'dir':'file');a.download=it.name+(it.type==='dir'?'.tar':'');document.body.appendChild(a);a.click();a.remove()};
+  const open=it=>{if(it.type==='dir'||it.type==='link')load(fullOf(it));else dl(it)};
+  const act=async(a,it)=>{if(a==='dl'||a==='tar'){dl(it);toast(`Downloading <b>${esc(it.name)}${a==='tar'?'.tar':''}</b>`,'ok');return}
+    if(a==='view')return window.open(kFsUrl(tgt(),fullOf(it),'file',true),'_blank');
+    if(a==='ren')return ren(it);if(a==='rm')return rm([it]);
+    if(a==='copytxt'){try{const r=await fetch(kFsUrl(tgt(),fullOf(it),'file',true));if(!r.ok)throw new Error(await r.text());const t=await r.text();await navigator.clipboard.writeText(t);toast(`Copied the text of <b>${esc(it.name)}</b>`,'ok')}catch(e){toast('Copy failed: '+esc(e.message),'bad')}}};
+  // ---- upload (button, drop, Ctrl V with files) ----
+  const upload=async(items,dir)=>{items=(items||[]).map(x=>x instanceof File?{file:x,rel:x.webkitRelativePath||x.name}:x).filter(x=>x&&x.rel);
+    dir=dir||cur();if(!items.length)return;if(!dir){toast('Open a folder first','info');return}
+    if(f.up){toast('An upload is already running','info');return}
+    let extra;try{extra=await conf(`upload files to ${label}`)}catch(_){return}
+    const files=items.filter(x=>!x.dir),dirs=items.filter(x=>x.dir);
+    let over=false;if(dir===cur()){const have=new Set(f.data.items.filter(i=>i.type!=='dir').map(i=>i.name)),ex=files.filter(x=>!x.rel.includes('/')&&have.has(x.rel)).map(x=>x.rel);
+      if(ex.length){const a=await choose2(`${ic('alert',20)} Already there`,`<p>In <code>${esc(dir)}</code>:</p><pre class="term" style="max-height:30vh;overflow:auto">${ex.map(esc).join('\n')}</pre>`,[['skip','Keep existing files'],['over','Replace','danger']]);if(!a)return;over=a==='over'}}
+    if(dirs.length){try{for(const x of dirs)await fs('mkdir',{path:join(dir,x.rel),...extra})}catch(e){toast(esc(e.message),'bad')}}
+    if(!files.length){load(f.data.path,true);return}
+    f.up=true;const P=$('#kfprog');P.classList.remove('hidden');const total=files.reduce((a,x)=>a+x.file.size,0);let doneB=0,ok=0,kept=0;const bad=[];
+    P.innerHTML=`<div class="note" style="margin-bottom:8px"><div class="row" style="gap:8px;margin-bottom:6px"><b>${ic('upload',14)} Uploading to <code>${esc(dir)}</code></b><span class="grow"></span><span class="dim small mono" id="kfcnt"></span></div><div class="mbar"><i id="kfbar" style="width:0%"></i></div><div class="dim small mono" id="kfcur" style="margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div><div id="kfbad"></div></div>`;
+    const ui=c=>{const b=$('#kfbar');if(b)b.style.width=(total?doneB/total*100:100).toFixed(1)+'%';const n=$('#kfcnt');if(n)n.textContent=`${ok+kept+bad.length} / ${files.length} · ${fmtB(doneB)} / ${fmtB(total)}`;const u=$('#kfcur');if(u&&c!=null)u.textContent=c};
+    const one=(x,cs)=>new Promise((res,rej)=>{const q=new URLSearchParams({...tgt(),path:join(dir,x.rel),overwrite:over?'1':'0',...extra,...(cs?{confirm_server:cs}:{})});
+      const r=new XMLHttpRequest();r.open('POST','/k8s_up?'+q);r.setRequestHeader('X-Adheera',TOKEN);r.setRequestHeader('Content-Type','application/octet-stream');
+      const b0=doneB;r.upload.onprogress=e=>{if(e.lengthComputable){doneB=b0+x.file.size*e.loaded/e.total;ui(x.rel)}};
+      r.onload=()=>{doneB=b0;try{res(JSON.parse(r.responseText))}catch(_){rej(new Error('HTTP '+r.status))}};r.onerror=()=>{doneB=b0;rej(new Error('connection to Adheera lost'))};r.send(x.file)});
+    for(const x of files){const b0=doneB;
+      try{let j=await one(x);
+        if(j.protected&&await protectConfirm(j.protected,j.what)){f.confirm=j.protected;extra={confirm_server:j.protected};j=await one(x)}
+        if(j.need_sudo&&await askSudo(j.need_sudo))j=await one(x);
+        if(j.ok)ok++;else if(j.exists)kept++;else bad.push(x.rel+': '+(j.error||(j.protected?'cancelled':j.need_sudo?'sudo password needed':'failed')))}
+      catch(e){bad.push(x.rel+': '+e.message)}
+      doneB=b0+x.file.size;ui(x.rel)}
+    f.up=false;const bar=$('#kfbar');if(bar)bar.style.background=bad.length?'var(--warn)':'var(--ok)';ui(bad.length?'':'done'+(kept?` · ${kept} kept as they were`:''));
+    if(bad.length){const el=$('#kfbad');if(el)el.innerHTML=`<pre class="term" style="max-height:20vh;overflow:auto;margin-top:8px;color:var(--bad)">${bad.slice(0,200).map(esc).join('\n')}</pre>`;toast(`${ok} uploaded, ${bad.length} failed`,'bad',8000)}
+    else{toast(`${ok} file${ok==1?'':'s'} uploaded to <b>${esc(dir)}</b>${kept?` (${kept} kept)`:''}`,'ok');setTimeout(()=>{const p=$('#kfprog');if(p&&!f.up)p.classList.add('hidden')},3000)}
+    if(alive()&&f.data)load(f.data.path,true)};
+  // ---- wiring ----
+  $('#kfc')&&($('#kfc').onchange=e=>{f.c=e.target.value;load(lsg('adheera.kfpath.'+kFsKey(tgt()))||'/')});
+  $('#kfgo').onclick=()=>load($('#kfpath').value.trim()||'/');$('#kfpath').onkeydown=e=>{if(e.key==='Enter')load($('#kfpath').value.trim()||'/')};
+  $('#kfre').onclick=()=>load(f.path||'/',true);$('#kfroot').onclick=()=>load('/');
+  const up=()=>{const p=(f.data&&f.data.path)||f.path||'/';if(p!=='/')load(p.replace(/\/[^\/]+\/?$/,'')||'/')};$('#kfup').onclick=up;
+  $('#kfq').oninput=e=>{f.q=e.target.value;render()};
+  $('#kfmk').onclick=async()=>{const d=cur();if(!d)return;const n=await kPrompt('New folder','Name in '+esc(d),'');if(!n)return;
+    if(n.includes('/')&&n.startsWith('/')){toast('Type a name, not a full path','info');return}
+    try{await fs('mkdir',{path:join(d,n)},`create a folder in ${label}`);f.sel=new Set([n.split('/')[0]])}catch(e){if(e.message!=='Cancelled')toast(esc(e.message),'bad')}load(d,true)};
+  $('#kfupl').onclick=()=>$('#kffile').click();$('#kfupd').onclick=()=>$('#kfdir').click();
+  $('#kffile').onchange=e=>{const x=[...e.target.files];e.target.value='';upload(x)};$('#kfdir').onchange=e=>{const x=[...e.target.files];e.target.value='';upload(x)};
+  $('#kfpaste').onclick=()=>paste();
+  $('#kfsel').onclick=e=>{const b=e.target.closest('[data-sa]');if(!b)return;const a=b.dataset.sa;
+    if(a==='copy'||a==='cut')toClip(a==='cut');else if(a==='rm')rm(selItems());else if(a==='dl')selItems().forEach((it,i)=>setTimeout(()=>dl(it),i*400));else{f.sel.clear();render()}};
+  const L=$('#kflist');
+  L.onclick=e=>{const r=e.target.closest('.kfrow');if(!r)return;const it=f.data.items[+r.dataset.i];
+    const a=e.target.closest('[data-ka]');if(a){e.stopPropagation();return act(a.dataset.ka,it)}
+    const vis=view().map(([x])=>x.name),idx=vis.indexOf(it.name);
+    if(e.shiftKey&&f.last>=0){const [a1,b1]=[Math.min(f.last,idx),Math.max(f.last,idx)];if(!(e.ctrlKey||e.metaKey))f.sel.clear();vis.slice(a1,b1+1).forEach(n=>f.sel.add(n))}
+    else if(e.ctrlKey||e.metaKey){f.sel.has(it.name)?f.sel.delete(it.name):f.sel.add(it.name);f.last=idx}
+    else{f.sel=new Set([it.name]);f.last=idx}
+    L.focus({preventScroll:true});render()};
+  L.ondblclick=e=>{const r=e.target.closest('.kfrow');if(!r||e.target.closest('[data-ka]'))return;open(f.data.items[+r.dataset.i])};
+  L.onkeydown=e=>{const c=e.ctrlKey||e.metaKey,k=e.key.toLowerCase();if(!f.data)return;
+    if(c&&k==='c'&&f.sel.size){e.preventDefault();toClip(false)}
+    else if(c&&k==='x'&&f.sel.size){e.preventDefault();toClip(true)}
+    else if(c&&k==='a'){e.preventDefault();view().forEach(([x])=>f.sel.add(x.name));render()}
+    else if(e.key==='Delete'&&f.sel.size){e.preventDefault();rm(selItems())}
+    else if(e.key==='F2'&&f.sel.size===1){e.preventDefault();ren(selItems()[0])}
+    else if(e.key==='Enter'&&f.sel.size===1){e.preventDefault();open(selItems()[0])}
+    else if(e.key==='Backspace'){e.preventDefault();up()}
+    else if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const vis=view().map(([x])=>x.name);if(!vis.length)return;
+      let i=f.last<0?-1:f.last;i=Math.max(0,Math.min(vis.length-1,i+(e.key==='ArrowDown'?1:-1)));f.sel=new Set([vis[i]]);f.last=i;render();
+      const r=L.querySelectorAll('.kfrow')[i];r&&r.scrollIntoView({block:'nearest'})}
+    else if(e.key==='Escape'&&f.sel.size){e.preventDefault();f.sel.clear();render()}};
+  // Ctrl V: files / screenshots from the system clipboard are uploaded; otherwise the files copied here are pasted
+  K.fsPaste=e=>{if(!alive())return;const fl=[...((e.clipboardData&&e.clipboardData.files)||[])];
+    if(fl.length){e.preventDefault();const stamp=new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
+      upload(fl.map((x,i)=>({file:x,rel:/^image\.\w+$/.test(x.name)?`pasted-${stamp}${fl.length>1?'-'+(i+1):''}.${x.name.split('.').pop()}`:x.name})));return}
+    if(K.fclip){e.preventDefault();paste()}};
+  // drag & drop: files from this computer upload; rows dragged onto a folder move (Ctrl = copy)
+  let cnt=0,rowEl=null,drag=null;
+  const isF=e=>e.dataTransfer&&[...e.dataTransfer.types].includes('Files');
+  const dirRow=e=>{const r=e.target.closest&&e.target.closest('.kfrow.dir');return r&&f.data&&f.data.kind==='dir'?r:null};
+  const setRow=r=>{if(rowEl&&rowEl!==r)rowEl.classList.remove('dropin');rowEl=r;if(r)r.classList.add('dropin')};
+  const end=()=>{cnt=0;body.classList.remove('kfdz');setRow(null)};
+  L.ondragstart=e=>{const r=e.target.closest('.kfrow');if(!r||!cur())return;const it=f.data.items[+r.dataset.i];if(!f.sel.has(it.name)){f.sel=new Set([it.name]);render()}
+    drag={key:kFsKey(tgt()),paths:selItems().map(fullOf)};e.dataTransfer.effectAllowed='copyMove';try{e.dataTransfer.setData('text/plain',drag.paths.join('\n'))}catch(_){}};
+  L.ondragend=()=>{drag=null;setRow(null)};
+  body.ondragenter=e=>{if(!isF(e)||!alive())return;e.preventDefault();cnt++;body.classList.add('kfdz')};
+  body.ondragleave=e=>{if(!isF(e))return;if(--cnt<=0)end()};
+  body.ondragover=e=>{if(!alive())return;const r=dirRow(e);
+    if(drag){if(!r||drag.paths.includes(join(f.data.path,f.data.items[+r.dataset.i].name))){setRow(null);return}e.preventDefault();e.dataTransfer.dropEffect=e.ctrlKey||e.altKey?'copy':'move';setRow(r);return}
+    if(!isF(e))return;e.preventDefault();e.dataTransfer.dropEffect='copy';setRow(r);
+    const t=$('#kfdrop');if(t)t.textContent='Drop to upload into '+(r?join(f.data.path,f.data.items[+r.dataset.i].name):cur()||'')};
+  body.ondrop=async e=>{if(!alive())return;const r=rowEl&&f.data.items[+rowEl.dataset.i],dst=r?join(f.data.path,r.name):null;
+    if(drag){e.preventDefault();const d=drag,copy=e.ctrlKey||e.altKey;drag=null;setRow(null);if(dst)paste(dst,{...d,move:!copy},!copy);return}
+    if(!isF(e))return;e.preventDefault();end();const items=await dropEntries(e.dataTransfer);upload(items,dst)};
+  load(f.path||lsg('adheera.kfpath.'+kFsKey(tgt()))||'/',true)}
 
 // ---- create from YAML ----
 const KTPL={Deployment:`apiVersion: apps/v1

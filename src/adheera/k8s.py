@@ -1140,7 +1140,267 @@ def node_shell_argv(cid, node, confirm=""):
     return cmd + ["-tt"] + U.target(name) + ["sh -c " + q(sh)]
 
 
+# ---------------- files inside a pod, or on a node (kubectl exec) ----------------
+# Pods: kubectl exec into the chosen container. Nodes: a small privileged helper pod on that node (busybox,
+# host PID) that runs every command in the node's own filesystem with nsenter; it is deleted when the Files
+# tab is closed and ends on its own after NODE_FILES_TTL seconds anyway.
+NODE_FILES = {}                     # (cid, node) -> helper pod name
+NODE_FILES_TTL = 3 * 3600
+FS_PASTE = r"""D="$1"; M="$2"; shift 2
+for s in "$@"; do b=${s%/}; b=${b##*/}; t="${D%/}/$b"
+  [ "$s" = "$t" ] && [ "$M" = 1 ] && continue
+  if [ -e "$t" ] || [ -L "$t" ]; then
+    if [ "$M" = 1 ]; then echo "@@SKIP $b"; continue; fi
+    n=1; t="${D%/}/$b (copy)"; while [ -e "$t" ]; do n=$((n+1)); t="${D%/}/$b (copy $n)"; done
+  fi
+  case "$t/" in "${s%/}/"*) echo "@@ERR cannot put $b inside itself"; continue;; esac
+  if [ "$M" = 1 ]; then mv -- "$s" "$t" || echo "@@ERR $b"
+  else cp -a -- "$s" "$t" 2>/dev/null || cp -R -- "$s" "$t" || echo "@@ERR $b"; fi
+done"""
+
+
+def _fs_target(d, opening=False):
+    """-> (cid, kubectl exec args up to and including the command prefix, label)."""
+    cid = d.get("cid")
+    if d.get("node"):
+        node = chk_name(d.get("node", ""))
+        pod = NODE_FILES.get((cid, node))
+        if not pod:
+            if not opening:
+                raise KErr("the node files helper has stopped - open the Files tab again")
+            pod = _node_helper(cid, node, d)
+        return cid, ["-n", "kube-system", pod, "--", "nsenter", "-t", "1", "-m", "--"], "node " + node
+    ns, pod = chk_ns(d.get("ns", ""), allow_empty=False), chk_name(d.get("pod") or d.get("name", ""))
+    c = d.get("c") or ""
+    return cid, ["-n", ns, pod] + (["-c", chk_name(c)] if c else []) + ["--"], pod
+
+
+def _node_helper(cid, node, d):
+    U.guard(d, gkey(cid), f"open the files of node {node} (as root)")
+    pod = "adheera-node-files-" + secrets.token_hex(3)
+    man = {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": pod, "namespace": "kube-system",
+           "labels": {"app.kubernetes.io/managed-by": "adheera"}},
+           "spec": {"nodeName": node, "hostPID": True, "restartPolicy": "Never", "terminationGracePeriodSeconds": 0,
+                    "activeDeadlineSeconds": NODE_FILES_TTL, "tolerations": [{"operator": "Exists"}],
+                    "containers": [{"name": "files", "image": NODE_IMG, "command": ["sleep", str(NODE_FILES_TTL)],
+                                    "securityContext": {"privileged": True}}]}}
+    kcall(cid, ["create", "-f", "-"], stdin=json.dumps(man).encode(), timeout=60)
+    rc, out, err = kexec(cid, ["wait", "--for=condition=Ready", f"pod/{pod}", "-n", "kube-system", "--timeout=120s"], timeout=135)
+    if rc != 0:
+        kexec(cid, ["delete", "pod", pod, "-n", "kube-system", "--wait=false", "--ignore-not-found"], timeout=30)
+        raise KErr(f"the helper pod on {node} did not start: " + _clean_err(err or out.decode("utf-8", "replace")))
+    NODE_FILES[(cid, node)] = pod
+    return pod
+
+
+def _node_helper_stop(cid, node):
+    pod = NODE_FILES.pop((cid, node), None)
+    if pod:
+        try:
+            kexec(cid, ["delete", "pod", pod, "-n", "kube-system", "--wait=false", "--ignore-not-found"], timeout=30)
+        except Exception:
+            pass
+
+
+@atexit.register
+def _stop_node_helpers():
+    for (cid, node) in list(NODE_FILES):
+        _node_helper_stop(cid, node)
+
+
+def _fs_sh(cid, tgt, script, *args, stdin=None, timeout=60):
+    rc, out, err = kexec(cid, ["exec"] + (["-i"] if stdin is not None else []) + tgt + ["sh", "-c", script, "sh"] + list(args),
+                         stdin=stdin, timeout=timeout)
+    o = U.text(out)
+    if rc != 0 and "@@" not in o:
+        e = _clean_err(err or o)
+        if "executable file not found" in e or "no such file or directory" in e.lower() and '"sh"' in e:
+            e = "this container has no shell (sh), so its files can't be browsed"
+        raise KErr(e)
+    return o
+
+
+def _fspath(p):
+    p = U._clean_path(p or "/")
+    if not p.startswith("/"):
+        p = "/" + p.lstrip("~/")
+    return p
+
+
+def r_fs(d):
+    op = d.get("op", "ls")
+    if op == "close":
+        if d.get("node"):
+            _node_helper_stop(d.get("cid"), chk_name(d.get("node", "")))
+        return {}
+    cid, tgt, label = _fs_target(d, opening=op == "ls")
+    if op == "ls":
+        p = _fspath(d.get("path"))
+        o = _fs_sh(cid, tgt, U.CLS_SH, p, timeout=40)
+        if "@@KIND" not in o and "@@ERR" not in o:
+            raise KErr(o.strip()[-400:] or "could not list " + p)
+        try:
+            return U.parse_cls(o, {"path": p, "kind": "dir", "items": []})
+        except U.RemoteError as e:
+            raise KErr(str(e))
+    paths = [_fspath(x) for x in (d.get("paths") or [])][:1000]
+    if op == "mkdir":
+        p = _fspath(d.get("path"))
+        U.guard(d, gkey(cid), f"create a folder in {label}")
+        _fs_sh(cid, tgt, 'mkdir -p -- "$1" 2>&1 || echo "@@ERR"', p)
+        return {}
+    if op == "rename":
+        p, to = _fspath(d.get("path")), str(d.get("to") or "")
+        if not to or "/" in to or to in (".", ".."):
+            raise KErr("bad name")
+        U.guard(d, gkey(cid), f"rename {p} in {label}")
+        o = _fs_sh(cid, tgt, 't="${1%/*}/$2"; [ -e "$t" ] && { echo "@@ERR $2 is already there"; exit 0; }; mv -- "$1" "$t" 2>&1 || echo "@@ERR"', p, to)
+        if "@@ERR" in o:
+            raise KErr(o.replace("@@ERR", "").strip() or "rename failed")
+        return {}
+    if op == "rm":
+        if not paths or any(x in ("/", "") for x in paths):
+            raise KErr("nothing to delete")
+        U.guard(d, gkey(cid), f"delete {len(paths)} item{'s' if len(paths) > 1 else ''} in {label}")
+        o = _fs_sh(cid, tgt, 'for f in "$@"; do rm -rf -- "$f" 2>&1 || echo "@@ERR $f"; done', *paths, timeout=120)
+        if "@@ERR" in o:
+            raise KErr(o.strip()[-400:])
+        return {}
+    if op == "paste":
+        dst, move = _fspath(d.get("dst")), bool(d.get("move"))
+        if not paths:
+            raise KErr("nothing to paste")
+        U.guard(d, gkey(cid), f"{'move' if move else 'copy'} {len(paths)} item{'s' if len(paths) > 1 else ''} in {label}")
+        o = _fs_sh(cid, tgt, FS_PASTE, dst, "1" if move else "0", *paths, timeout=600)
+        skipped = [l[7:] for l in o.splitlines() if l.startswith("@@SKIP ")]
+        errs = [l[6:] for l in o.splitlines() if l.startswith("@@ERR ")]
+        if errs and len(errs) >= len(paths):
+            raise KErr("failed: " + ", ".join(errs[:10]))
+        return {"skipped": skipped, "failed": errs}
+    raise KErr("bad op")
+
+
+def _fs_qs(qs):
+    return {k: qs.get(k, [""])[0] for k in ("cid", "ns", "pod", "c", "node", "path", "confirm_server")}
+
+
+def _kpopen(cid, args):
+    kind, name = parse_cid(cid)
+    if kind == "ctx":
+        kb = kubectl_bin()
+        if not kb:
+            raise KErr("kubectl is not installed on this computer")
+        argv, sin = [kb, "--context", name] + args, None
+    else:
+        m = kmode(name)
+        pre, sin = U._sudo_pre(name, lazy=not m.startswith("sudo"))
+        argv = U.ssh_argv(name) + ["sh -c " + q(RPATH + pre + PFX[m] + " " + " ".join(q(a) for a in args))]
+    p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if sin:
+        p.stdin.write(sin)
+        p.stdin.flush()
+    return p
+
+
+def fs_download(handler, qs):
+    """GET /k8s_dl: stream a file (or a folder as .tar) out of a pod / node."""
+    d = _fs_qs(qs)
+    try:
+        cid, tgt, label = _fs_target(d)
+        path = _fspath(d["path"])
+    except Exception as e:
+        return handler._send(400, str(e), "text/plain; charset=utf-8")
+    folder, inline = qs.get("k", ["file"])[0] == "dir", qs.get("inline", ["0"])[0] == "1"
+    script = ('cd "$(dirname -- "$1")" && exec tar cf - -- "$(basename -- "$1")"' if folder
+              else '[ -f "$1" ] || { echo "not a file: $1" >&2; exit 2; }; exec cat -- "$1"')
+    try:
+        proc = _kpopen(cid, ["exec"] + tgt + ["sh", "-c", script, "sh", path])
+    except Exception as e:
+        return handler._send(400, str(e), "text/plain; charset=utf-8")
+    proc.stdin.close()
+    first = proc.stdout.read(65536)
+    if first.startswith(b"@@SUDOFAIL\n"):
+        first = first[11:] or proc.stdout.read(65536)
+    if not first:
+        err = proc.stderr.read().decode("utf-8", "replace")
+        proc.wait()
+        if proc.returncode != 0:
+            err = "\n".join(l for l in err.splitlines() if not l.startswith("command terminated with exit code"))
+            return handler._send(404, f"could not read {path}: {_clean_err(err)}", "text/plain; charset=utf-8")
+    name = (os.path.basename(path.rstrip("/")) or "root") + (".tar" if folder else "")
+    handler.send_response(200)
+    handler.send_header("Content-Type", "text/plain; charset=utf-8" if inline else "application/octet-stream")
+    handler.send_header("Content-Disposition", ("inline" if inline else "attachment") + "; filename*=UTF-8''" + U.urllib.parse.quote(name))
+    handler.send_header("Cache-Control", "no-store")
+    handler.end_headers()
+    try:
+        while first:
+            handler.wfile.write(first)
+            first = proc.stdout.read(65536)
+    except (BrokenPipeError, ConnectionError):
+        proc.kill()
+    proc.wait()
+
+
+def fs_upload(handler, qs, n):
+    """POST /k8s_up: write the request body to a file in a pod / node (parent folders are created)."""
+    d = _fs_qs(qs)
+    left = n
+
+    def drain():
+        nonlocal left
+        while left > 0:
+            b = handler.rfile.read(min(left, 1 << 20))
+            if not b:
+                break
+            left -= len(b)
+    try:
+        cid, tgt, label = _fs_target(d)
+        path = _fspath(d["path"])
+        if path.endswith("/"):
+            raise KErr("bad file name")
+        U.guard(d, gkey(cid), f"upload files to {label}")
+        over = qs.get("overwrite", ["0"])[0] == "1"
+        script = ('[ -d "$1" ] && { echo "@@ERR a folder with this name is already there"; exit 9; }; '
+                  + ('' if over else '[ -e "$1" ] && { echo "@@EXISTS"; exit 9; }; ')
+                  + 'mkdir -p -- "$(dirname -- "$1")" && cat > "$1" && echo "@@OK"')
+        proc = _kpopen(cid, ["exec", "-i"] + tgt + ["sh", "-c", script, "sh", path])
+        try:
+            while left > 0:
+                b = handler.rfile.read(min(left, 1 << 20))
+                if not b:
+                    break
+                left -= len(b)
+                proc.stdin.write(b)
+        except (BrokenPipeError, ConnectionError):
+            pass
+        try:
+            proc.stdin.close()
+        except (BrokenPipeError, OSError):
+            pass
+        out, err = proc.stdout.read().decode("utf-8", "replace"), proc.stderr.read().decode("utf-8", "replace")
+        proc.wait()
+        drain()
+        if "@@EXISTS" in out:
+            return {"ok": False, "exists": True}
+        if "@@OK" not in out:
+            m = re.search(r"@@ERR (.*)", out)
+            return {"ok": False, "error": m.group(1) if m else _clean_err(err or out or "upload failed")}
+        if left > 0:
+            return {"ok": False, "error": "the upload was interrupted"}
+        return {"ok": True}
+    except U.Protected as e:
+        drain()
+        return {"ok": False, "protected": e.server, "what": e.what}
+    except U.NeedSudo as e:
+        drain()
+        return {"ok": False, "need_sudo": str(e)}
+    except Exception as e:
+        drain()
+        return {"ok": False, "error": str(e)}
+
+
 ROUTES = {"/api/k8s_clusters": r_clusters, "/api/k8s_cfg": r_cfg, "/api/k8s_info": r_info, "/api/k8s_ns": r_ns,
           "/api/k8s_list": r_list, "/api/k8s_overview": r_overview, "/api/k8s_yaml": r_yaml, "/api/k8s_describe": r_describe,
           "/api/k8s_events": r_events, "/api/k8s_apply": r_apply, "/api/k8s_action": r_action, "/api/k8s_logs": r_logs,
-          "/api/k8s_secret": r_secret, "/api/k8s_helm": r_helm, "/api/k8s_pf": r_pf}
+          "/api/k8s_secret": r_secret, "/api/k8s_helm": r_helm, "/api/k8s_pf": r_pf, "/api/k8s_fs": r_fs}

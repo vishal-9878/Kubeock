@@ -2952,6 +2952,12 @@ def r_cls(d):
     if rc != 0 and "@@KIND" not in o:
         raise RemoteError((o.strip() or err.strip() or f"exit {rc}")[-400:] +
                           ("" if "executable file not found" not in o else "  (this image has no shell - type a file path and use Download)"))
+    return parse_cls(o, res)
+
+
+def parse_cls(o, res):
+    """Parse the output of CLS_SH into res {path, kind, items}."""
+    p = res["path"]
     for line in o.splitlines():
         if line.startswith("@@ERR "):
             raise RemoteError(f"{p}: {line[6:]}")
@@ -3597,6 +3603,11 @@ class H(BaseHTTPRequestHandler):
                 return download(self, sv, _clean_path(qs.get("path", [""])[0]), inline=qs.get("inline", ["0"])[0] == "1")
             except RemoteError as e:
                 return self._send(400, str(e), "text/plain")
+        if u.path == "/k8s_dl":
+            qs = parse_qs(u.query)
+            if qs.get("t", [""])[0] != TOKEN:
+                return self._send(403, "forbidden", "text/plain")
+            return K8S.fs_download(self, qs)
         if u.path == "/ws/term":
             if IS_WIN:
                 return self._send(501, "the web terminal needs Linux, macOS or WSL", "text/plain")
@@ -3649,6 +3660,11 @@ class H(BaseHTTPRequestHandler):
                 res = {"ok": False, "need_sudo": str(e)}
             except Exception as e:
                 res = {"ok": False, "error": str(e)}
+            self.close_connection = True
+            return self._send(200, json.dumps(res), "application/json")
+        if u.path == "/k8s_up":
+            n = int(self.headers.get("Content-Length", -1))
+            res = K8S.fs_upload(self, parse_qs(u.query), max(n, 0)) if n >= 0 else {"ok": False, "error": "missing file size"}
             self.close_connection = True
             return self._send(200, json.dumps(res), "application/json")
         fn = ROUTES.get(self.path)
@@ -4859,6 +4875,7 @@ function openKeys(){const km=keymap(),K=k=>`<kbd>${esc(k)}</kbd>`;
 
 // ---------- what's new ----------
 const WHATSNEW=[
+  {v:'0.6.3',items:['<b>Kubernetes: Files</b> tab for pods and nodes — browse, <b>drag &amp; drop</b> files and folders to upload, download, rename, delete, and <b>copy / cut / paste</b> (<kbd>Ctrl</kbd> <kbd>C</kbd> / <kbd>X</kbd> / <kbd>V</kbd>, or drag onto a folder); <kbd>Ctrl</kbd> <kbd>V</kbd> with a file or screenshot uploads it']},
   {v:'0.6.2',items:['<b>Find &amp; replace</b> in the compose editor, file editor and Kubernetes YAML: <kbd>Ctrl</kbd> <kbd>F</kbd> (Enter / Shift+Enter jump between matches, match case, regex), <kbd>Ctrl</kbd> <kbd>H</kbd> to replace one or all','<b>Duplicate tab</b>: open the same server (or cluster) in two or more tabs to do two things side by side — right-click a tab → Duplicate, <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd>, or <b>Another tab</b> in the + picker; right-click also closes other tabs / tabs to the right']},
   {v:'0.6.0',items:['<b>dctl is now Adheera</b> — new name, same app. Your servers, settings, tabs, shortcuts and database backups carry over automatically','The <code>adheera</code> and <code>adheera-ui</code> commands replace <code>dctl</code> / <code>dctl-ui</code>; the old commands and <code>DCTL_*</code> variables still work','Installers upgrade an existing dctl install (apt, Homebrew, Windows setup, install script)']},
   {v:'0.5.3',items:['<b>Cluster tabs</b>: open several Kubernetes clusters at once, each in its own tab like servers (click a cluster; Ctrl+click or middle-click opens it in the background; <b>+</b> on the tab bar lists clusters)']},
