@@ -4096,11 +4096,27 @@ mark{background:rgba(255,214,10,.35);color:inherit;border-radius:2px}
 .empty .bigic{margin:0 auto 14px}
 
 /* drawer */
+.cmfind{position:absolute;top:8px;right:18px;z-index:9;display:flex;flex-direction:column;gap:5px;padding:6px 7px;background:#1b1e2b;border:1px solid rgba(255,255,255,.14);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.45);font:12px var(--sans,Inter,system-ui);color:#d6d9e6}
+.cmfind .cfrow{display:flex;align-items:center;gap:4px}.cmfind .cfrep{display:none}.cmfind.rep .cfrep{display:flex}
+.cmfind input{width:190px;padding:4px 8px;font:12px var(--mono);background:#11131c;border:1px solid rgba(255,255,255,.12);border-radius:6px;color:#e8eaf2;outline:none}
+.cmfind input:focus{border-color:rgba(var(--a1rgb),.8)}
+.cmfind .cfb{min-width:24px;height:24px;padding:0 6px;border:1px solid transparent;border-radius:6px;background:none;color:#aab0c4;cursor:pointer;font:600 11.5px var(--mono);display:inline-grid;place-items:center}
+.cmfind .cfb:hover{background:rgba(255,255,255,.08);color:#fff}.cmfind .cfb.on{background:rgba(var(--a1rgb),.28);border-color:rgba(var(--a1rgb),.7);color:#fff}
+.cmfind .cf1,.cmfind .cfa{font-family:inherit;font-weight:500;padding:0 9px;border-color:rgba(255,255,255,.12)}
+.cmfind .cft,.cmfind .cft0{width:16px;display:inline-grid;place-items:center;cursor:pointer;color:#8a90a6;transition:transform .15s}.cmfind.rep .cft{transform:rotate(90deg)}.cmfind .cft0{cursor:default}
+.cmfind .cfn{min-width:64px;text-align:center;color:#8a90a6;font-size:11.5px;white-space:nowrap}.cmfind .cfn.bad{color:#ff7a8a}
+.cm-fm{background:rgba(255,196,0,.22);border-radius:2px}.cm-fc{background:rgba(255,150,0,.6)!important;box-shadow:0 0 0 1px #ffb347;border-radius:2px}
+@media (max-width:640px){.cmfind{left:8px;right:8px}.cmfind input{width:auto;flex:1;min-width:0}}
 #wtabs{display:flex;gap:3px;align-items:flex-end;padding:6px 14px 0;border-bottom:1px solid var(--line);background:rgba(var(--dx),.45);overflow-x:auto;flex:none;position:relative;z-index:4;scrollbar-width:none}
 #wtabs .wt{display:flex;align-items:center;gap:7px;padding:6px 8px 7px 12px;border:1px solid transparent;border-bottom:0;border-radius:10px 10px 0 0;color:var(--mut);cursor:pointer;font-size:12.5px;white-space:nowrap;max-width:230px;flex:none;user-select:none}
 #wtabs .wt:hover{color:var(--fg);background:rgba(var(--wx),.03)}#wtabs .wt.on{color:var(--fg);background:rgba(var(--a1rgb),.10);border-color:var(--line2)}
 #wtabs .wt b{font-weight:600;overflow:hidden;text-overflow:ellipsis}#wtabs .wt .d{width:7px;height:7px;border-radius:50%;background:var(--ok);flex:none}#wtabs .wt .d.off{background:var(--bad)}
 #wtabs .wt .x{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:5px;opacity:.55}#wtabs .wt .x:hover{opacity:1;background:rgba(var(--wx),.08)}
+#wtabs .wtno{font-size:10px;font-weight:700;min-width:15px;height:15px;padding:0 4px;border-radius:8px;display:inline-grid;place-items:center;background:rgba(var(--a1rgb),.22);color:var(--fg);flex:none}
+.wtmenu{position:fixed;z-index:200;min-width:210px;padding:5px;background:var(--pn);border:1px solid var(--line2);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.4);backdrop-filter:blur(12px)}
+.wtmenu button{display:flex;align-items:center;gap:8px;width:100%;padding:7px 10px;border:0;border-radius:7px;background:none;color:var(--fg);font:13px inherit;font-family:inherit;text-align:left;cursor:pointer}
+.wtmenu button:hover:not([disabled]){background:rgba(var(--a1rgb),.14)}.wtmenu button[disabled]{opacity:.4;cursor:default}
+.wtmenu kbd{margin-left:auto;font-size:10.5px;opacity:.6}.wtmenu .wtsep{height:1px;background:var(--line);margin:4px 2px}
 #wtabs .wtadd{padding:5px 9px;margin-bottom:3px;border-radius:8px;color:var(--mut);cursor:pointer;flex:none}#wtabs .wtadd:hover{color:var(--fg);background:rgba(var(--wx),.05)}
 #wframes{flex:1;min-height:0;position:relative}#wframes iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent}
 body.intab #home,body.intab #listv,body.intab #detail,body.intab #scrim,body.intab #bulkbar,body.intab #k8v,body.intab #k8d,body.intab #k8bulk,body.intab #selbar{display:none!important}
@@ -4826,8 +4842,9 @@ function openKeys(){const km=keymap(),K=k=>`<kbd>${esc(k)}</kbd>`;
       <div class="row end" style="margin-top:6px"><button class="btn ghost sm" id="kreset">Reset to defaults</button></div></div>
     ${sec('Go to',[[`${K('g')} ${K('h')}`,'Home page'],[`${K('g')} ${K('d')}`,'Docker servers'],[`${K('g')} ${K('p')}`,'PM2 servers'],[`${K('g')} ${K('k')}`,'Kubernetes clusters'],[`${K('Ctrl')} ${K('K')}`,'Search servers, containers, PM2, ports'],[K('Esc'),'Close the window / search']])}
     ${sec('Home page',[[`${K('Ctrl')} + click`,'Open a server in a new tab without switching'],['middle-click','Same as Ctrl + click'],['drag a tile','Move a server into a group / reorder groups'],[K('Esc'),'End “Select” mode']])}
+    ${sec('Tabs',[[`${K('Ctrl')} ${K('Shift')} ${K('D')}`,'Duplicate the current tab (same server twice)'],['right-click a tab','Duplicate / close other tabs / close to the right'],['middle-click a tab','Close it']])}
     ${sec('Terminal',[[`${K('Ctrl')} ${K('Shift')} ${K('C')}`,'Copy'],[`${K('Ctrl')} ${K('Shift')} ${K('V')}`,'Paste'],[`${K('Ctrl')} ${K('C')}`,'Copy when text is selected, otherwise stop the command'],[`${K('→')} / ${K('End')}`,'Accept the grey suggestion'],[`${K('Ctrl')} ${K('→')}`,'Accept one word of it']])}
-    ${sec('Editors & SQL',[[`${K('Ctrl')} ${K('S')}`,'Review the changes and save'],[K('Tab'),'Indent (compose editor)'],[`${K('Ctrl')} ${K('Enter')}`,'Run the SQL query']])}
+    ${sec('Editors & SQL',[[`${K('Ctrl')} ${K('S')}`,'Review the changes and save'],[`${K('Ctrl')} ${K('F')}`,'Find in the editor (Enter / Shift+Enter: next / previous)'],[`${K('Ctrl')} ${K('H')}`,'Find and replace'],[K('Tab'),'Indent (compose editor)'],[`${K('Ctrl')} ${K('Enter')}`,'Run the SQL query']])}
    </div>
    <div class="row end" style="margin-top:12px"><button class="btn primary" id="mno">Close</button></div>`,'xl');
   $('#mno').onclick=closeModal;
@@ -4842,6 +4859,7 @@ function openKeys(){const km=keymap(),K=k=>`<kbd>${esc(k)}</kbd>`;
 
 // ---------- what's new ----------
 const WHATSNEW=[
+  {v:'0.6.2',items:['<b>Find &amp; replace</b> in the compose editor, file editor and Kubernetes YAML: <kbd>Ctrl</kbd> <kbd>F</kbd> (Enter / Shift+Enter jump between matches, match case, regex), <kbd>Ctrl</kbd> <kbd>H</kbd> to replace one or all','<b>Duplicate tab</b>: open the same server (or cluster) in two or more tabs to do two things side by side — right-click a tab → Duplicate, <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd>, or <b>Another tab</b> in the + picker; right-click also closes other tabs / tabs to the right']},
   {v:'0.6.0',items:['<b>dctl is now Adheera</b> — new name, same app. Your servers, settings, tabs, shortcuts and database backups carry over automatically','The <code>adheera</code> and <code>adheera-ui</code> commands replace <code>dctl</code> / <code>dctl-ui</code>; the old commands and <code>DCTL_*</code> variables still work','Installers upgrade an existing dctl install (apt, Homebrew, Windows setup, install script)']},
   {v:'0.5.3',items:['<b>Cluster tabs</b>: open several Kubernetes clusters at once, each in its own tab like servers (click a cluster; Ctrl+click or middle-click opens it in the background; <b>+</b> on the tab bar lists clusters)']},
   {v:'0.5.2',items:['New background: <b>Space journey</b> — Adheera is a spaceship flying through the galaxy while new planets (ringed gas giants, earth-like, icy, rocky, lava, alien) come by; it replaces the Planet style',
@@ -4874,9 +4892,10 @@ if(!EMBED)setTimeout(function wn(){let seen;try{seen=localStorage.getItem('adhee
   const i=WHATSNEW.findIndex(r=>r.v===seen);openWhatsNew(WHATSNEW.slice(0,i<0?1:Math.min(i,4)))},2500);
 const WT={tabs:[],cur:null,n:0};
 function wtSave(){try{localStorage.setItem('adheera.tabs',JSON.stringify({tabs:WT.tabs.map(t=>({server:t.server,page:t.page})),cur:WT.tabs.findIndex(t=>t.id===WT.cur)}))}catch(_){}}
-function wtOpen(server,page,activate=true,go){if(EMBED)return parent.wtOpen(server,page||S.page,activate,go);page=page||S.page;
-  let t=WT.tabs.find(x=>x.server===server&&x.page===page);
-  if(!t){t={id:++WT.n,server,page,frame:null,go};WT.tabs.push(t);wtSave()}
+function wtOpen(server,page,activate=true,go,dup){if(EMBED)return parent.wtOpen(server,page||S.page,activate,go,dup);page=page||S.page;
+  let t=dup?null:WT.tabs.find(x=>x.server===server&&x.page===page);
+  if(!t){t={id:++WT.n,server,page,frame:null,go};const after=dup&&WT.tabs.map(x=>x.server===server&&x.page===page).lastIndexOf(true);
+    if(after>=0&&after!==false)WT.tabs.splice(after+1,0,t);else WT.tabs.push(t);wtSave()}
   else if(go){if(t.frame){try{t.frame.contentWindow.wtGoto(go)}catch(_){}}else t.go=go}
   if(activate)wtShow(t.id);else{wtRender();toast(`Opened <b>${esc(server)}</b> in a new tab`,'ok',2000)}return t}
 function wtShow(id){const t=WT.tabs.find(x=>x.id===id)||null;WT.cur=t?t.id:null;
@@ -4890,32 +4909,50 @@ async function wtClose(id){const i=WT.tabs.findIndex(x=>x.id===id);if(i<0)return
   try{const w=t.frame&&t.frame.contentWindow;if(w&&w.dirty&&(w.dirty()||w.edDirty())&&!await confirmBox(`The <b>${esc(t.server)}</b> tab has unsaved changes. Close it anyway?`,'Close tab',true))return}catch(_){}
   if(t.frame)t.frame.remove();WT.tabs.splice(i,1);
   if(WT.cur===id){const n=WT.tabs[i]||WT.tabs[i-1];wtShow(n?n.id:null)}else{wtRender();wtSave()}}
+// a second (third…) tab of the same server, so two things can be done on it side by side
+function wtDup(id){const t=WT.tabs.find(x=>x.id===id);if(!t)return;const n={id:++WT.n,server:t.server,page:t.page,frame:null};
+  WT.tabs.splice(WT.tabs.indexOf(t)+1,0,n);wtShow(n.id)}
+function wtCloseMany(keep,right){const i=WT.tabs.findIndex(x=>x.id===keep);if(i<0)return;
+  (async()=>{for(const t of WT.tabs.filter((x,j)=>x.id!==keep&&(!right||j>i)))await wtClose(t.id);wtShow(keep)})()}
+function wtMenu(id,x,y){document.querySelector('.wtmenu')?.remove();const t=WT.tabs.find(v=>v.id===id);if(!t)return;
+  const i=WT.tabs.indexOf(t),m=document.createElement('div');m.className='wtmenu';
+  m.innerHTML=`<button data-m="dup">${ic('copy',13)} Duplicate tab <kbd>Ctrl Shift D</kbd></button><div class="wtsep"></div>
+    <button data-m="close">${ic('x',13)} Close tab</button><button data-m="others" ${WT.tabs.length<2?'disabled':''}>Close other tabs</button>
+    <button data-m="right" ${i>=WT.tabs.length-1?'disabled':''}>Close tabs to the right</button>`;
+  document.body.appendChild(m);const r=m.getBoundingClientRect();m.style.left=Math.min(x,innerWidth-r.width-8)+'px';m.style.top=Math.min(y,innerHeight-r.height-8)+'px';
+  const off=e=>{if(!m.contains(e.target)){m.remove();removeEventListener('pointerdown',off,true)}};setTimeout(()=>addEventListener('pointerdown',off,true));
+  m.onclick=e=>{const b=e.target.closest('[data-m]');if(!b||b.disabled)return;m.remove();removeEventListener('pointerdown',off,true);
+    ({dup:()=>wtDup(id),close:()=>wtClose(id),others:()=>wtCloseMany(id),right:()=>wtCloseMany(id,true)})[b.dataset.m]()}}
+window.wtDupFrame=w=>{const t=WT.tabs.find(x=>x.frame&&x.frame.contentWindow===w);if(t)wtDup(t.id)};
 window.wtCloseFrame=w=>{const t=WT.tabs.find(x=>x.frame&&x.frame.contentWindow===w);if(t)wtClose(t.id)};
 window.wtLabel=(w,server,page)=>{const t=WT.tabs.find(x=>x.frame&&x.frame.contentWindow===w);if(t&&server&&(t.server!==server||t.page!==page)){t.server=server;t.page=page;wtRender();wtSave()}};
 function wtRender(){const el=$('#wtabs');el.classList.toggle('hidden',!WT.tabs.length);if(!WT.tabs.length){el.innerHTML='';return}
   const st=n=>{const f=S.fleet.find(x=>x.name===n);return f&&OFF.includes(f.state)?'off':''},kn=c=>{const n=String(c).replace(/^(ctx|ssh):/,'');return n.startsWith('arn:')?n.split('/').pop():n.startsWith('gke_')?n.split('_').pop():n};
   el.innerHTML=`<div class="wt ${WT.cur?'':'on'}" data-wt="0" title="All servers">${ic('server',13)}<b>Servers</b></div>`
-    +WT.tabs.map(t=>`<div class="wt ${t.id===WT.cur?'on':''}" data-wt="${t.id}" title="${esc(t.page==='k8s'?kn(t.server):t.server)} · ${PGT[t.page]} (middle-click to close)"><span class="d ${t.page==='k8s'?'':st(t.server)}"></span>${ic(t.page==='pm2'?'bolt':t.page==='k8s'?'k8s':'box',12)}<b>${esc(t.page==='k8s'?kn(t.server):t.server)}</b>${(fleetTag(t.server)||{}).c?`<span class="tgd" style="--tg:${tagCol(fleetTag(t.server))}" title="${esc(fleetTag(t.server).l||fleetTag(t.server).c)}"></span>`:''}<span class="x" data-wx="${t.id}">${ic('x',11)}</span></div>`).join('')
+    +WT.tabs.map(t=>{const same=WT.tabs.filter(x=>x.server===t.server&&x.page===t.page),no=same.length>1?same.indexOf(t)+1:0;return `<div class="wt ${t.id===WT.cur?'on':''}" data-wt="${t.id}" title="${esc(t.page==='k8s'?kn(t.server):t.server)}${no?' #'+no:''} · ${PGT[t.page]} (right-click: duplicate / close others · middle-click closes)"><span class="d ${t.page==='k8s'?'':st(t.server)}"></span>${ic(t.page==='pm2'?'bolt':t.page==='k8s'?'k8s':'box',12)}<b>${esc(t.page==='k8s'?kn(t.server):t.server)}</b>${(fleetTag(t.server)||{}).c?`<span class="tgd" style="--tg:${tagCol(fleetTag(t.server))}" title="${esc(fleetTag(t.server).l||fleetTag(t.server).c)}"></span>`:''}${no?`<span class="wtno">${no}</span>`:''}<span class="x" data-wx="${t.id}">${ic('x',11)}</span></div>`}).join('')
     +`<span class="wtadd" id="wtadd" title="Open a server in a new tab">${ic('plus',14)}</span>`}
 $('#wtabs').addEventListener('click',e=>{const x=e.target.closest('[data-wx]');if(x){e.stopPropagation();return wtClose(+x.dataset.wx)}
   if(e.target.closest('#wtadd'))return wtPick();const t=e.target.closest('[data-wt]');if(t)wtShow(+t.dataset.wt||null)});
+$('#wtabs').addEventListener('contextmenu',e=>{const t=e.target.closest('[data-wt]');if(t&&+t.dataset.wt){e.preventDefault();wtMenu(+t.dataset.wt,e.clientX,e.clientY)}});
 $('#wtabs').addEventListener('auxclick',e=>{const t=e.button===1&&e.target.closest('[data-wt]');if(t&&+t.dataset.wt){e.preventDefault();wtClose(+t.dataset.wt)}});
 async function wtPick(){if(S.page==='k8s'&&!EMBED)return wtPickK8s();let list=S.fleet;if(S.layoutPage!==S.page||!list.length){try{const j=await api('/api/servers',{page:S.page});applyPage(j);list=S.fleet}catch(e){toast(esc(e.message),'bad');return}}
   modal(`<h3>${ic('plus',18)} Open a server in a new tab</h3><div class="search" style="margin:8px 0"><span>${ic('search',14)}</span><input id="wtq" placeholder="Filter servers…" autocomplete="off"></div>
     <div id="wtl" class="fblist" style="max-height:50vh"></div><div class="row end" style="margin-top:10px"><button class="btn ghost" id="mno">Close</button></div>`);
   const draw=()=>{const q=$('#wtq').value.toLowerCase();$('#wtl').innerHTML=list.filter(s=>!q||(s.name+' '+(s.host||'')).toLowerCase().includes(q)).map(s=>
-    `<div class="dbrow" data-pick="${esc(s.name)}" style="cursor:pointer;grid-template-columns:14px minmax(140px,1fr) auto"><span class="d" style="width:8px;height:8px;border-radius:50%;background:${OFF.includes(s.state)?'var(--bad)':'var(--ok)'}"></span><span><b>${esc(s.name)}</b> <span class="dim small mono">${esc(s.host||'')}</span></span><span class="dim small">${WT.tabs.some(t=>t.server===s.name&&t.page===S.page)?'open':''}</span></div>`).join('')||'<div class="mut small" style="padding:12px">No servers</div>'};
+    `<div class="dbrow" data-pick="${esc(s.name)}" style="cursor:pointer;grid-template-columns:14px minmax(140px,1fr) auto"><span class="d" style="width:8px;height:8px;border-radius:50%;background:${OFF.includes(s.state)?'var(--bad)':'var(--ok)'}"></span><span><b>${esc(s.name)}</b> <span class="dim small mono">${esc(s.host||'')}</span></span>${WT.tabs.some(t=>t.server===s.name&&t.page===S.page)?`<button class="btn ghost sm" data-dup="${esc(s.name)}" title="Open one more tab of this server">${ic('plus',12)} Another tab</button>`:'<span></span>'}</div>`).join('')||'<div class="mut small" style="padding:12px">No servers</div>'};
   draw();$('#wtq').oninput=draw;$('#wtq').focus();$('#mno').onclick=closeModal;
   $('#wtq').onkeydown=e=>{if(e.key==='Enter'){const f=$('#wtl [data-pick]');if(f)f.click()}};
-  $('#wtl').onclick=e=>{const r=e.target.closest('[data-pick]');if(r){closeModal();wtOpen(r.dataset.pick)}}}
+  $('#wtl').onclick=e=>{const d=e.target.closest('[data-dup]');if(d){e.stopPropagation();closeModal();return wtOpen(d.dataset.dup,S.page,true,null,true)}
+    const r=e.target.closest('[data-pick]');if(r){closeModal();wtOpen(r.dataset.pick)}}}
 async function wtPickK8s(){let cl;try{cl=(await api('/api/k8s_clusters')).clusters.filter(c=>!c.hidden)}catch(e){toast(esc(e.message),'bad');return}
   const kn=n=>n.startsWith('arn:')?n.split('/').pop():n.startsWith('gke_')?n.split('_').pop():n;
   modal(`<h3>${ic('plus',18)} Open a cluster in a new tab</h3><div class="search" style="margin:8px 0"><span>${ic('search',14)}</span><input id="wtq" placeholder="Filter clusters…" autocomplete="off"></div>
     <div id="wtl" class="fblist" style="max-height:50vh"></div><div class="row end" style="margin-top:10px"><button class="btn ghost" id="mno">Close</button></div>`);
   const draw=()=>{const q=$('#wtq').value.toLowerCase();$('#wtl').innerHTML=cl.filter(c=>!q||(c.name+' '+c.sub).toLowerCase().includes(q)).map(c=>
-    `<div class="dbrow" data-pick="${esc(c.id)}" style="cursor:pointer;grid-template-columns:18px minmax(140px,1fr) auto">${ic('k8s',14)}<span><b>${esc(kn(c.name))}</b> <span class="dim small">${esc(c.sub)}</span></span><span class="dim small">${WT.tabs.some(t=>t.page==='k8s'&&t.server===c.id)?'open':''}</span></div>`).join('')||'<div class="dim" style="padding:14px">No clusters</div>'};
+    `<div class="dbrow" data-pick="${esc(c.id)}" style="cursor:pointer;grid-template-columns:18px minmax(140px,1fr) auto">${ic('k8s',14)}<span><b>${esc(kn(c.name))}</b> <span class="dim small">${esc(c.sub)}</span></span>${WT.tabs.some(t=>t.page==='k8s'&&t.server===c.id)?`<button class="btn ghost sm" data-dup="${esc(c.id)}" title="Open one more tab of this cluster">${ic('plus',12)} Another tab</button>`:'<span></span>'}</div>`).join('')||'<div class="dim" style="padding:14px">No clusters</div>'};
   draw();$('#wtq').oninput=draw;$('#wtq').focus();$('#mno').onclick=closeModal;
-  $('#wtl').onclick=e=>{const r=e.target.closest('[data-pick]');if(r){closeModal();wtOpen(r.dataset.pick,'k8s')}}}
+  $('#wtl').onclick=e=>{const d=e.target.closest('[data-dup]');if(d){e.stopPropagation();closeModal();return wtOpen(d.dataset.dup,'k8s',true,null,true)}
+    const r=e.target.closest('[data-pick]');if(r){closeModal();wtOpen(r.dataset.pick,'k8s')}}}
 function wtRestore(){let v;try{v=JSON.parse(localStorage.getItem('adheera.tabs'))}catch(_){}if(!v||!Array.isArray(v.tabs))return;
   v.tabs.forEach(t=>{if(t&&t.server)WT.tabs.push({id:++WT.n,server:String(t.server),page:['pm2','k8s'].includes(t.page)?t.page:'docker',frame:null})});
   wtRender();const c=WT.tabs[v.cur];if(c)wtShow(c.id)}
@@ -5140,7 +5177,7 @@ $('#home').addEventListener('dragend',dndEnd);
 
 // ---------- select several servers on the home page ----------
 function selMode(on){S.sel=on?new Set():null;renderHome(true);selBar()}
-addEventListener('keydown',e=>{if(e.key==='Escape'&&S.sel&&$('#modal').classList.contains('hidden')&&!LOCKUI)selMode(false)});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.defaultPrevented&&S.sel&&$('#modal').classList.contains('hidden')&&!LOCKUI)selMode(false)});
 function selBar(){let b=$('#selbar');if(EMBED||!S.sel||S.view!=='home'){if(b)b.remove();return}
   if(!b){b=document.createElement('div');b.id='selbar';document.body.appendChild(b)}
   const n=S.sel.size,L=S.layout||{groups:[]},dis=n?'':'disabled',names=[...S.sel];
@@ -6708,6 +6745,56 @@ function cmMode(name,path){const n=name.toLowerCase();
   if(/\/nginx\//.test(path)||/\/(sites-available|sites-enabled|conf\.d)\//.test(path))return'nginx';
   if(n==='.gitconfig'||n==='.gitmodules')return'properties';
   return CM_EXT[n.includes('.')?n.split('.').pop():'']||null}
+// find / replace bar in every code editor (compose, file editor, Kubernetes YAML): Ctrl+F, Ctrl+H, Enter / Shift+Enter, F3, Esc
+function cmFind(cm){
+  let bar=null,ms=[],cur=-1,marks=[],curMark=null,tm=0,rep=false;
+  const clear=()=>{marks.forEach(m=>m.clear());marks=[];if(curMark){curMark.clear();curMark=null}};
+  const rx=()=>{const q=bar.querySelector('.cfq').value;if(!q)return null;const cs=bar.querySelector('.cfc').classList.contains('on'),re=bar.querySelector('.cfr').classList.contains('on');
+    try{return new RegExp(re?q:q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'g'+(cs?'':'i')+'m')}catch(_){return false}};
+  const count=()=>{const el=bar.querySelector('.cfn');const r=rx();
+    el.textContent=r===false?'bad regex':!bar.querySelector('.cfq').value?'':ms.length?`${cur+1} of ${ms.length}${ms.length>=5000?'+':''}`:'no results';
+    el.classList.toggle('bad',r===false||(!!bar.querySelector('.cfq').value&&!ms.length))};
+  const run=(scroll=true)=>{clear();ms=[];const r=rx();
+    if(r){const t=cm.getValue();let m;while((m=r.exec(t))&&ms.length<5000){if(!m[0].length){r.lastIndex++;continue}ms.push([m.index,m.index+m[0].length])}}
+    const pos=ms.map(([a,b])=>({from:cm.posFromIndex(a),to:cm.posFromIndex(b)}));ms=pos;
+    if(ms.length<=2000)cm.operation(()=>ms.forEach(p=>marks.push(cm.markText(p.from,p.to,{className:'cm-fm'}))));
+    if(!ms.length){cur=-1;return count()}
+    const at=cm.indexFromPos(cm.getCursor('from'));cur=ms.findIndex(p=>cm.indexFromPos(p.from)>=at);go(cur<0?0:cur,false,scroll)};
+  const go=(i,sel=true,scroll=true)=>{if(!ms.length)return count();cur=(i+ms.length)%ms.length;const p=ms[cur];if(curMark)curMark.clear();
+    curMark=cm.markText(p.from,p.to,{className:'cm-fc'});if(sel)cm.setSelection(p.from,p.to);if(scroll)cm.scrollIntoView({from:p.from,to:p.to},90);count()};
+  const step=d=>{if(!bar)return open(false);if(!ms.length)run();else go(cur+d)};
+  const replOne=()=>{if(cm.getOption('readOnly')||!ms.length)return;const r=rx();if(!r)return;const p=ms[cur],txt=cm.getRange(p.from,p.to);
+    const nr=new RegExp(r.source,r.flags.replace('g',''));const at=cm.indexFromPos(p.from);
+    cm.replaceRange(txt.replace(nr,bar.querySelector('.cfw').value),p.from,p.to,'+find');run();if(ms.length){const n=ms.findIndex(q=>cm.indexFromPos(q.from)>=at);go(n<0?0:n)}};
+  const replAll=()=>{if(cm.getOption('readOnly')||!ms.length)return;const r=rx();if(!r)return;const w=bar.querySelector('.cfw').value,nr=new RegExp(r.source,r.flags.replace('g',''));const n=ms.length;
+    cm.operation(()=>{for(let i=ms.length-1;i>=0;i--){const p=ms[i];cm.replaceRange(cm.getRange(p.from,p.to).replace(nr,w),p.from,p.to,'+find')}});run();
+    toast(`Replaced ${n} match${n===1?'':'es'}`,'ok',1800)};
+  function close(){if(!bar)return;clear();bar.remove();bar=null;ms=[];cm.focus()}
+  function open(withRep){const ro=cm.getOption('readOnly'),fresh=!bar;rep=withRep&&!ro;
+    if(!bar){bar=document.createElement('div');bar.className='cmfind';
+      bar.innerHTML=`<div class="cfrow"><span class="cft" title="Replace (Ctrl+H)">${ic('chev',12)}</span><input class="cfq" placeholder="Find" spellcheck="false">
+        <button class="cfb cfc" title="Match case">Aa</button><button class="cfb cfr" title="Regular expression">.*</button><span class="cfn"></span>
+        <button class="cfb cfp" title="Previous (Shift+Enter)">↑</button><button class="cfb cfx" title="Next (Enter)">↓</button><button class="cfb cfz" title="Close (Esc)">${ic('x',12)}</button></div>
+        <div class="cfrow cfrep"><span class="cft0"></span><input class="cfw" placeholder="Replace" spellcheck="false"><button class="cfb cf1" title="Replace this one (Enter)">Replace</button><button class="cfb cfa" title="Replace all (Ctrl+Alt+Enter)">All</button></div>`;
+      cm.getWrapperElement().appendChild(bar);
+      const q=bar.querySelector('.cfq'),w=bar.querySelector('.cfw');
+      q.oninput=()=>{clearTimeout(tm);tm=setTimeout(()=>run(),ms.length>2000?200:60)};
+      q.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();step(e.shiftKey?-1:1)}else if(e.key==='Escape'){e.preventDefault();close()}
+        else if((e.ctrlKey||e.metaKey)&&(e.key==='f'||e.key==='h')){e.preventDefault();open(e.key==='h')}};
+      w.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();(e.ctrlKey&&e.altKey?replAll:replOne)()}else if(e.key==='Escape'){e.preventDefault();close()}
+        else if((e.ctrlKey||e.metaKey)&&e.key==='f'){e.preventDefault();open(false)}};
+      bar.querySelector('.cfx').onclick=()=>step(1);bar.querySelector('.cfp').onclick=()=>step(-1);bar.querySelector('.cfz').onclick=close;
+      bar.querySelectorAll('.cfc,.cfr').forEach(b=>b.onclick=()=>{b.classList.toggle('on');run();q.focus()});
+      bar.querySelector('.cft').onclick=()=>open(!bar.classList.contains('rep'));
+      bar.querySelector('.cf1').onclick=replOne;bar.querySelector('.cfa').onclick=replAll}
+    bar.classList.toggle('rep',rep);bar.querySelector('.cft').style.visibility=ro?'hidden':'';
+    const q=bar.querySelector('.cfq'),sel=cm.getSelection();if(fresh&&sel&&!sel.includes('\n')&&sel.length<200)q.value=sel;   // only when opening: keeps a regex typed earlier
+    run();if(rep&&q.value)bar.querySelector('.cfw').focus();else{q.focus();q.select()}}
+  cm.on('changes',(_,ch)=>{if(bar&&!ch.every(c=>c.origin==='+find')){clearTimeout(tm);tm=setTimeout(()=>{if(bar){const c=cur;run(false);if(c>=0&&ms.length)go(Math.min(c,ms.length-1),false,false)}},150)}});
+  cm.addKeyMap({'Ctrl-F':()=>open(false),'Cmd-F':()=>open(false),'Ctrl-H':()=>open(true),'Cmd-Alt-F':()=>open(true),
+    'F3':()=>step(1),'Shift-F3':()=>step(-1),'Ctrl-G':()=>step(1),'Cmd-G':()=>step(1),'Shift-Ctrl-G':()=>step(-1),'Shift-Cmd-G':()=>step(-1),
+    'Esc':c=>{if(bar)close();else return CodeMirror.Pass}})}
+if(window.CodeMirror)CodeMirror.defineInitHook(cmFind);
 function cmLoad(mode){if(!mode||!window.CodeMirror)return Promise.resolve(null);if(cmLoaded[mode])return Promise.resolve(mode);
   const add=src=>new Promise((res,rej)=>{const e=document.createElement('script');e.src=CM_BASE+src;e.onload=res;e.onerror=rej;document.head.appendChild(e)});
   return (CM_DEPS[mode]||[]).reduce((p,d)=>p.then(()=>add(d)),Promise.resolve()).then(()=>add(`mode/${mode}/${mode}.min.js`))
@@ -6770,7 +6857,7 @@ async function edLoad(){const E=FB.ed;if(!E)return;$('#edrev').classList.add('hi
   const ro=j.writable==='no';
   const note=()=>{$('#ednote').innerHTML=[edDirty()&&'<b style="color:var(--warn)">● unsaved changes</b>',j.sudo&&`${ic('lock',12)} read with sudo`,
     ro?'<b>read-only</b>: you have no permission to save this file':j.writable==='sudo'&&'saves with sudo',
-    !ro&&'<kbd>Ctrl</kbd> <kbd>S</kbd> to review'].filter(Boolean).join(' · ')};
+    '<kbd>Ctrl</kbd> <kbd>F</kbd> find',!ro&&'<kbd>Ctrl</kbd> <kbd>S</kbd> to review'].filter(Boolean).join(' · ')};
   w.innerHTML='';
   if(window.CodeMirror){E.cm=CodeMirror(w,{value:j.content,mode:mode||null,theme:'material-darker',lineNumbers:true,readOnly:ro,indentUnit:2,tabSize:4,
       lineSeparator:j.content.includes('\r\n')?'\r\n':null,extraKeys:{'Ctrl-S':()=>edReview(),'Cmd-S':()=>edReview()}});
@@ -6982,7 +7069,7 @@ function compose(b,c){
 async function loadFile(){const c=S.sel;discardTmp();S.cm=null;S.ta=null;
   $('#editor').innerHTML='<div class="sk" style="flex:1;min-height:360px"></div>';$('#review').classList.add('hidden');$('#editor').classList.remove('hidden');
   try{const j=await api('/api/file',{server:c.server,name:c.name,path:S.file});S.orig=j.content;S.sha=j.sha;
-    $('#fnote').innerHTML=(j.elevated?`${ic('lock',12)} opened with sudo · `:'')+'<kbd>Ctrl</kbd> <kbd>S</kbd> to review · a backup is kept on every save';
+    $('#fnote').innerHTML=(j.elevated?`${ic('lock',12)} opened with sudo · `:'')+'<kbd>Ctrl</kbd> <kbd>S</kbd> to review · <kbd>Ctrl</kbd> <kbd>F</kbd> find · a backup is kept on every save';
     $('#editor').innerHTML='';
     if(window.CodeMirror){S.cm=CodeMirror($('#editor'),{value:j.content,mode:'yaml',theme:'material-darker',lineNumbers:true,indentUnit:2,tabSize:2,
       extraKeys:{Tab:cm=>cm.replaceSelection('  '),'Ctrl-S':()=>$('#freview').click(),'Cmd-S':()=>$('#freview').click()}});setTimeout(()=>S.cm&&S.cm.refresh(),20)}
@@ -7088,7 +7175,8 @@ document.addEventListener('keydown',e=>{
   if(document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#termp'))return;
   const typing=/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)||document.activeElement.closest?.('.CodeMirror');
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();$('#pal').classList.contains('hidden')?openPal():closePal();return}
-  if(e.key==='Escape'){
+  if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==='d'){e.preventDefault();if(EMBED){try{parent.wtDupFrame(window)}catch(_){}}else if(WT.cur)wtDup(WT.cur);else toast('Open a server tab first, then Ctrl+Shift+D duplicates it','info');return}
+  if(e.key==='Escape'&&!e.defaultPrevented){   // (an editor's find bar handles its own Esc)
     if(!$('#modal2').classList.contains('hidden')){$('#d2no')?.click();return}
     if(!$('#modal').classList.contains('hidden')){$('#mno')?.click();return}
     if(!$('#pal').classList.contains('hidden')){closePal();return}
