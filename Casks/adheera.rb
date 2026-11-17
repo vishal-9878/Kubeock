@@ -1,9 +1,9 @@
 cask "adheera" do
   arch arm: "arm64", intel: "x86_64"
 
-  version "0.6.3"
-  sha256 arm:   "d4eea03ff12d5f184a33dec1b5171594fcdbc56dc1e8f75893ad1ca067b70023",
-         intel: "14e439e433b9ccea53c24182ff04d3ce7989cf40304a49e0f94139f8ba3411b9"
+  version "0.6.4"
+  sha256 arm:   "8ad0634982fe3d51579cf0eb1a5cb523f089fd114692d7f4f6d9aa874f85200f",
+         intel: "692887b15a98fe817c4b6c549d58cb59d9cdc9d8e433f760716af2350c14d5ac"
 
   url "https://github.com/vishal-9878/adheera/releases/download/v#{version}/adheera-#{version}-macos-#{arch}.pkg"
   name "Adheera"
