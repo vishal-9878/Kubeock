@@ -41,6 +41,7 @@ Adheera is a **desktop app** with its own window (Linux, macOS, Windows), plus a
 
 ### Kubernetes (Lens-like)
 - Clusters from your **local kubeconfig** (every context shows up automatically) and from **servers over SSH** that run `kubectl`, **k3s** or **microk8s**: nothing is installed in the cluster or on the server.
+- **Namespaces**: a searchable picker; click one namespace, or tick several to see them together (or *All namespaces*). The choice is remembered per cluster.
 - **Overview**: nodes, pods, CPU / memory usage vs requests and limits, workload health, recent warning events.
 - **Workloads**: Pods (status, restarts, CPU / memory, node), Deployments, DaemonSets, StatefulSets, ReplicaSets, Jobs, CronJobs.
 - **Config, Network, Storage, Access control**: ConfigMaps, Secrets (values hidden until you press *Show*), Resource Quotas, Limit Ranges, HPA, PDB, Priority Classes, Services, Endpoints, Ingresses, Network Policies, PVC, PV, Storage Classes, Service Accounts, Roles and Bindings, Nodes, Namespaces, Events, and **Custom Resources** (any CRD).

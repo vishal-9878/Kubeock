@@ -4121,6 +4121,10 @@ mark{background:rgba(255,214,10,.35);color:inherit;border-radius:2px}
 .cmfind .cf1,.cmfind .cfa{font-family:inherit;font-weight:500;padding:0 9px;border-color:rgba(255,255,255,.12)}
 .cmfind .cft,.cmfind .cft0{width:16px;display:inline-grid;place-items:center;cursor:pointer;color:#8a90a6;transition:transform .15s}.cmfind.rep .cft{transform:rotate(90deg)}.cmfind .cft0{cursor:default}
 .cmfind .cfn{min-width:64px;text-align:center;color:#8a90a6;font-size:11.5px;white-space:nowrap}.cmfind .cfn.bad{color:#ff7a8a}
+.CodeMirror div.CodeMirror-selected{background:rgba(var(--a1rgb),.32)!important}.CodeMirror-focused div.CodeMirror-selected{background:rgba(var(--a1rgb),.48)!important}
+.CodeMirror-line::selection,.CodeMirror-line>span::selection,.CodeMirror-line>span>span::selection{background:rgba(var(--a1rgb),.48)!important}
+.CodeMirror-line::-moz-selection,.CodeMirror-line>span::-moz-selection,.CodeMirror-line>span>span::-moz-selection{background:rgba(var(--a1rgb),.48)!important}
+.cm-selsame{background:rgba(var(--a2rgb),.18);border-bottom:1px solid rgba(var(--a2rgb),.6)}
 .cm-fm{background:rgba(255,196,0,.22);border-radius:2px}.cm-fc{background:rgba(255,150,0,.6)!important;box-shadow:0 0 0 1px #ffb347;border-radius:2px}
 @media (max-width:640px){.cmfind{left:8px;right:8px}.cmfind input{width:auto;flex:1;min-width:0}}
 #wtabs{display:flex;gap:3px;align-items:flex-end;padding:6px 14px 0;border-bottom:1px solid var(--line);background:rgba(var(--dx),.45);overflow-x:auto;flex:none;position:relative;z-index:4;scrollbar-width:none}
@@ -4875,6 +4879,7 @@ function openKeys(){const km=keymap(),K=k=>`<kbd>${esc(k)}</kbd>`;
 
 // ---------- what's new ----------
 const WHATSNEW=[
+  {v:'0.6.4',items:['<b>Kubernetes namespaces</b>: search the namespace list, and tick <b>several namespaces</b> at once (click a name for just that one)','Code editors: the <b>selection is clearly visible</b> now, and the same text elsewhere in the file gets a soft highlight']},
   {v:'0.6.3',items:['<b>Kubernetes: Files</b> tab for pods and nodes — browse, <b>drag &amp; drop</b> files and folders to upload, download, rename, delete, and <b>copy / cut / paste</b> (<kbd>Ctrl</kbd> <kbd>C</kbd> / <kbd>X</kbd> / <kbd>V</kbd>, or drag onto a folder); <kbd>Ctrl</kbd> <kbd>V</kbd> with a file or screenshot uploads it']},
   {v:'0.6.2',items:['<b>Find &amp; replace</b> in the compose editor, file editor and Kubernetes YAML: <kbd>Ctrl</kbd> <kbd>F</kbd> (Enter / Shift+Enter jump between matches, match case, regex), <kbd>Ctrl</kbd> <kbd>H</kbd> to replace one or all','<b>Duplicate tab</b>: open the same server (or cluster) in two or more tabs to do two things side by side — right-click a tab → Duplicate, <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd>, or <b>Another tab</b> in the + picker; right-click also closes other tabs / tabs to the right']},
   {v:'0.6.0',items:['<b>dctl is now Adheera</b> — new name, same app. Your servers, settings, tabs, shortcuts and database backups carry over automatically','The <code>adheera</code> and <code>adheera-ui</code> commands replace <code>dctl</code> / <code>dctl-ui</code>; the old commands and <code>DCTL_*</code> variables still work','Installers upgrade an existing dctl install (apt, Homebrew, Windows setup, install script)']},
@@ -6811,7 +6816,15 @@ function cmFind(cm){
   cm.addKeyMap({'Ctrl-F':()=>open(false),'Cmd-F':()=>open(false),'Ctrl-H':()=>open(true),'Cmd-Alt-F':()=>open(true),
     'F3':()=>step(1),'Shift-F3':()=>step(-1),'Ctrl-G':()=>step(1),'Cmd-G':()=>step(1),'Shift-Ctrl-G':()=>step(-1),'Shift-Cmd-G':()=>step(-1),
     'Esc':c=>{if(bar)close();else return CodeMirror.Pass}})}
-if(window.CodeMirror)CodeMirror.defineInitHook(cmFind);
+function cmSelSame(cm){let marks=[],t=null;   // other places with the same text as the selection get a soft highlight
+  const clear=()=>{marks.forEach(m=>m.clear());marks=[]};
+  const run=()=>{clear();if(cm.listSelections().length!==1)return;const q=cm.getSelection();
+    if(q.length<2||q.length>200||q.includes('\n')||!q.trim())return;
+    const from=cm.getCursor('from'),lc=cm.lineCount();let n=0;
+    cm.operation(()=>{for(let l=0;l<lc&&n<500;l++){const tx=cm.getLine(l);let i=tx.indexOf(q);
+      while(i>=0&&n<500){if(!(l===from.line&&i===from.ch))marks.push(cm.markText({line:l,ch:i},{line:l,ch:i+q.length},{className:'cm-selsame'}));n++;i=tx.indexOf(q,i+q.length)}}})};
+  cm.on('cursorActivity',()=>{clearTimeout(t);t=setTimeout(run,120)})}
+if(window.CodeMirror){CodeMirror.defineInitHook(cmFind);CodeMirror.defineInitHook(cmSelSame)}
 function cmLoad(mode){if(!mode||!window.CodeMirror)return Promise.resolve(null);if(cmLoaded[mode])return Promise.resolve(mode);
   const add=src=>new Promise((res,rej)=>{const e=document.createElement('script');e.src=CM_BASE+src;e.onload=res;e.onerror=rej;document.head.appendChild(e)});
   return (CM_DEPS[mode]||[]).reduce((p,d)=>p.then(()=>add(d)),Promise.resolve()).then(()=>add(`mode/${mode}/${mode}.min.js`))

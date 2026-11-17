@@ -26,6 +26,14 @@ K8S_CSS = r"""
 .k8head h2 span{font:500 12px var(--mono);color:var(--mut);padding:2px 8px;border-radius:7px;background:rgba(var(--wx),.06)}
 .k8head .search{min-width:200px;max-width:360px}
 .k8head select{max-width:220px}
+.k8nsb{max-width:260px}.k8nsb span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:190px}
+.k8nsp{position:fixed;z-index:120;width:300px;max-width:calc(100vw - 16px);padding:8px;background:var(--pn2,rgba(var(--pn),.98));background:rgba(var(--pn),.98);border:1px solid var(--line2);border-radius:12px;box-shadow:var(--shadow);backdrop-filter:blur(14px)}
+.k8nsp .search{width:100%;max-width:none}
+.k8nsl{max-height:min(380px,60vh);overflow:auto;margin-top:6px}
+.k8nso{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;cursor:pointer;font-size:13px}
+.k8nso:hover,.k8nso.hi{background:rgba(var(--a1rgb),.12)}.k8nso.on{color:var(--fg);font-weight:600}
+.k8nso input{margin:0;flex:none;width:15px;height:15px;cursor:pointer}.k8nsc{width:15px;display:inline-flex;justify-content:center;color:var(--at)}
+.k8nsf{padding:6px 8px 2px;border-top:1px solid var(--line);margin-top:6px}
 .k8body{flex:1;overflow:auto;padding:0 clamp(14px,2vw,24px) 60px}
 table.kt{width:100%;border-collapse:separate;border-spacing:0;font-size:12.8px;background:var(--glass);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
 .kt th{position:sticky;top:0;z-index:1;background:rgba(var(--pn),.98);text-align:left;font-weight:600;color:var(--mut);font-size:11.5px;letter-spacing:.3px;padding:9px 10px;border-bottom:1px solid var(--line2);white-space:nowrap;cursor:pointer;user-select:none}
@@ -197,12 +205,41 @@ function k8AddSsh(){
     try{await api('/api/k8s_cfg',{op:'add_ssh',server:s});closeModal();toast(`<b>${esc(s)}</b> added as a cluster`,'ok');k8Home()}
     catch(e){if($('#k8aerr')){$('#k8aerr').textContent=e.message;$('#myes').disabled=false}}}}
 
+// ---- namespace picker: search, one namespace, or tick several ----
+const kNsL=()=>K.ns?K.ns.split(',').filter(Boolean):[],kNs1=()=>{const l=kNsL();return l.length===1?l[0]:''};
+const kNsLabel=()=>{const l=kNsL();return !l.length?'All namespaces':l.length===1?l[0]:l.length===2?l.join(', '):l.length+' namespaces'};
+function kNsSet(l){K.ns=[...new Set(l)].join(',');lss('k8ns:'+K.cid,K.ns);K.data=null;K.pick.clear();const b=$('#k8ns span');if(b)b.textContent=kNsLabel();k8Load()}
+function kNsPick(){const old=$('#k8nsp');if(old){old.remove();return}const btn=$('#k8ns');if(!btn)return;
+  const p=document.createElement('div');p.id='k8nsp';p.className='k8nsp';
+  p.innerHTML=`<div class="search"><span>${ic('search',14)}</span><input id="k8nsq" placeholder="Search namespaces…" autocomplete="off"></div>
+    <div class="k8nsl" id="k8nsl"></div><div class="k8nsf"><span class="dim small">Click a name for just that one · tick boxes for several</span></div>`;
+  document.body.appendChild(p);const r=btn.getBoundingClientRect();p.style.top=(r.bottom+6)+'px';p.style.left=Math.max(8,Math.min(r.left,innerWidth-p.offsetWidth-8))+'px';
+  let q='',hi=0,nav=false;
+  const list=()=>{const ql=q.toLowerCase(),sel=new Set(kNsL());return K.nsList.filter(n=>!ql||n.toLowerCase().includes(ql)).sort((a,b)=>(sel.has(b)-sel.has(a))||a.localeCompare(b))};
+  const draw=()=>{const sel=new Set(kNsL()),L=list();hi=Math.min(hi,Math.max(0,L.length-1));
+    $('#k8nsl').innerHTML=(q?'':`<div class="k8nso ${!sel.size?'on':''}" data-all="1"><span class="k8nsc">${!sel.size?ic('check',12):''}</span><b>All namespaces</b></div>`)
+      +L.map((n,i)=>`<div class="k8nso ${sel.has(n)?'on':''} ${(q||nav)&&i===hi?'hi':''}" data-n="${esc(n)}"><input type="checkbox" ${sel.has(n)?'checked':''} title="Add / remove"><span class="mono">${esc(n)}</span></div>`).join('')
+      +(L.length?'':`<div class="dim small" style="padding:10px">No namespace matches</div>`)+(sel.size>1?`<div class="k8nso" data-clear="1"><span class="k8nsc">${ic('x',12)}</span>Clear (show all)</div>`:'')};
+  draw();const qi=$('#k8nsq');qi.focus();
+  qi.oninput=()=>{q=qi.value.trim();hi=0;draw()};
+  qi.onkeydown=e=>{const L=list();if(e.key==='ArrowDown'){e.preventDefault();if(!nav&&!q){nav=true;hi=-1}hi=Math.min(L.length-1,hi+1);draw()}
+    else if(e.key==='ArrowUp'){e.preventDefault();nav=true;hi=Math.max(0,hi-1);draw()}
+    else if(e.key==='Enter'&&L[hi]){e.preventDefault();if(e.ctrlKey||e.metaKey){const s=new Set(kNsL());s.has(L[hi])?s.delete(L[hi]):s.add(L[hi]);kNsSet([...s]);draw()}else{kNsSet([L[hi]]);close()}}
+    else if(e.key==='Escape'){e.preventDefault();close()}};
+  const close=()=>{p.remove();document.removeEventListener('mousedown',out,true)};
+  const out=e=>{if(!p.contains(e.target)&&!e.target.closest('#k8ns'))close()};document.addEventListener('mousedown',out,true);
+  p.onclick=e=>{const o=e.target.closest('.k8nso');if(!o)return;
+    if(o.dataset.all||o.dataset.clear){kNsSet([]);close();return}
+    const n=o.dataset.n,s=new Set(kNsL());
+    if(e.target.matches('input[type=checkbox]')||e.ctrlKey||e.metaKey){s.has(n)?s.delete(n):s.add(n);kNsSet([...s]);draw();qi.focus()}
+    else{kNsSet([n]);close()}}}
+
 // ---- cluster view ----
 async function k8Open(cid,kind){K.cid=cid;K.kind=kind||lsg('k8kind:'+cid)||'overview';K.ns=lsg('k8ns:'+cid)||'';K.sel=null;K.pick.clear();K.q='';K.data=null;K.sort=null;K.cr=null;
   if(K.kind.startsWith('cr:'))K.kind='crds';
   $('#k8v').innerHTML=`<div class="k8wrap"><aside class="k8nav" id="k8nav"></aside><div class="k8main"><div class="k8head" id="k8head"></div><div class="k8body" id="k8body"></div></div></div>`;
   renderK8Nav();renderK8Head();k8Load();kStart();
-  try{const j=await api('/api/k8s_ns',{cid});if(K.cid!==cid)return;K.nsList=j.namespaces;if(K.ns&&!K.nsList.includes(K.ns))K.ns='';renderK8Head()}catch(_){K.nsList=[]}}
+  try{const j=await api('/api/k8s_ns',{cid});if(K.cid!==cid)return;K.nsList=j.namespaces;if(K.ns){const keep=kNsL().filter(n=>K.nsList.includes(n));if(keep.join(',')!==K.ns){K.ns=keep.join(',');K.data=null;k8Load()}}renderK8Head()}catch(_){K.nsList=[]}}
 function kStart(){clearInterval(K.timer);K.timer=setInterval(()=>{if(S.view!=='k8s'||!K.cid||!K.live||document.hidden||!$('#modal').classList.contains('hidden'))return;
   if(['helm','pf','crds'].includes(K.kind)&&!K.cr)return;k8Load(true)},K.kind==='overview'?15000:5000)}
 function renderK8Nav(){const c=kCl();
@@ -215,7 +252,7 @@ function kNamespaced(){if(K.cr)return K.cr.namespaced;if(['nodes','namespaces','
 function renderK8Head(){const c=kCl(),nsd=kNamespaced()&&K.kind!=='helm';
   $('#k8head').innerHTML=`<button class="icon-btn" id="k8back" title="All clusters">${ic('back',18)}</button>
    <h2>${K.cr?`<a class="dim" id="k8crb" style="cursor:pointer;font-weight:600">CRDs /</a> `:''}${esc(kTitle())} <span id="k8cnt">·</span></h2><span class="grow"></span>
-   ${K.kind!=='pf'?`<select id="k8ns" ${nsd||K.kind==='overview'?'':'disabled'} title="Namespace"><option value="">All namespaces</option>${K.nsList.map(n=>`<option ${n===K.ns?'selected':''}>${esc(n)}</option>`).join('')}</select>`:''}
+   ${K.kind!=='pf'?`<button class="btn k8nsb" id="k8ns" ${nsd||K.kind==='overview'?'':'disabled'} title="Namespaces: pick one, or tick several">${ic('folder',14)} <span>${esc(kNsLabel())}</span> ${ic('chev',12)}</button>`:''}
    ${!['overview','pf'].includes(K.kind)?`<div class="search"><span>${ic('search',15)}</span><input id="k8q" placeholder="Filter…" value="${esc(K.q)}" autocomplete="off"><kbd>/</kbd></div>`:''}
    <label class="toggle" title="Refresh automatically"><input type="checkbox" id="k8live" ${K.live?'checked':''}><span></span>Live</label>
    <button class="btn ghost" id="k8ref" title="Refresh">${ic('restart',15)}</button>
@@ -224,7 +261,7 @@ function renderK8Head(){const c=kCl(),nsd=kNamespaced()&&K.kind!=='helm';
   $('#k8back').onclick=async()=>{if(!await k8CloseD())return;if(EMBED){try{parent.wtCloseFrame(window)}catch(_){}return}k8Home()};$('#k8ref').onclick=()=>k8Load();$('#k8new').onclick=k8Create;$('#k8cm').onclick=()=>k8CMenu(c);
   $('#k8live').onchange=e=>{K.live=e.target.checked};
   $('#k8crb')&&($('#k8crb').onclick=()=>{K.cr=null;K.data=null;renderK8Head();k8Load()});
-  $('#k8ns')&&($('#k8ns').onchange=e=>{K.ns=e.target.value;lss('k8ns:'+K.cid,K.ns);K.data=null;K.pick.clear();k8Load()});
+  $('#k8ns')&&($('#k8ns').onclick=e=>{e.stopPropagation();kNsPick()});
   $('#k8q')&&($('#k8q').oninput=e=>{K.q=e.target.value;renderK8Table()})}
 async function k8Load(quiet){if(!K.cid)return;const seq=++K.seq,cid=K.cid,kind=K.kind;
   if(!quiet&&!K.data)$('#k8body').innerHTML=`<div class="mut" style="padding:40px;text-align:center"><span class="spin"></span> loading…</div>`;
@@ -232,7 +269,7 @@ async function k8Load(quiet){if(!K.cid)return;const seq=++K.seq,cid=K.cid,kind=K
     if(kind==='overview'){const j=await api('/api/k8s_overview',{cid,ns:K.ns});if(seq!==K.seq)return;renderK8Over(j);return}
     if(kind==='pf'){const j=await api('/api/k8s_pf',{op:'list'});if(seq!==K.seq)return;renderK8Pf(j.forwards);return}
     if(kind==='helm'){const j=await api('/api/k8s_helm',{cid,op:'list'});if(seq!==K.seq)return;
-      const rel=j.releases.filter(r=>!K.ns||r.namespace===K.ns);
+      const rel=j.releases.filter(r=>!K.ns||kNsL().includes(r.namespace));
       K.data={namespaced:true,helm:true,cols:['Revision','Status','Chart','App version','Updated'],rows:rel.map(r=>({name:r.name,ns:r.namespace,created:null,
         cells:[String(r.revision),{v:r.status,c:r.status==='deployed'?'ok':/fail/.test(r.status)?'bad':'warn'},r.chart,r.app_version,r.updated?String(r.updated).slice(0,19).replace('T',' '):''],st:r.status==='deployed'?'ok':/fail/.test(r.status)?'bad':'warn',x:r}))};
       renderK8Table();return}
@@ -257,7 +294,7 @@ function kQuick(r){const k=K.kind;let h='';
   return h}
 function renderK8Table(){const d=K.data;if(!d||!$('#k8body'))return;
   if(['overview','pf'].includes(K.kind)&&!d.helm)return;
-  const rows=kRows(),showNs=d.namespaced&&!K.ns,ev=K.kind==='events'&&!K.cr,canPick=!['events','crds','helm'].includes(K.kind)||K.cr;
+  const rows=kRows(),showNs=d.namespaced&&!kNs1(),ev=K.kind==='events'&&!K.cr,canPick=!['events','crds','helm'].includes(K.kind)||K.cr;
   $('#k8cnt').textContent=rows.length+(rows.length!==d.rows.length?' / '+d.rows.length:'');
   const lim=rows.slice(0,1500),sk=K.sort||{};
   const th=(k,t)=>`<th data-s="${k}" class="${sk.k===k?'srt'+(sk.dir<0?' up':''):''}">${t}</th>`;
@@ -269,7 +306,7 @@ function renderK8Table(){const d=K.data;if(!d||!$('#k8body'))return;
       <td class="kn" title="${esc(r.name)}"><i class="${r.st||''}"></i>${esc(r.name)}</td>${showNs?`<td>${esc(r.ns)}</td>`:''}
       ${r.cells.map((c,ci)=>`<td class="${ev&&ci===3?'msg':''}" ${typeof c==='string'&&c.length>40?`title="${esc(c)}"`:''}>${kCell(c)}</td>`).join('')}${d.helm?'':`<td>${kAgo(r.created)}</td>`}<td class="ka">${kQuick(r)}</td></tr>`}).join('')}
     </tbody></table>${rows.length>lim.length?`<div class="dim small" style="padding:10px">Showing 1500 of ${rows.length} — use the filter.</div>`:''}`
-    :`<div class="empty">${d.rows.length?'Nothing matches the filter.':`No ${esc(kTitle())}${K.ns?` in namespace <b>${esc(K.ns)}</b>`:''}.`}</div>`);
+    :`<div class="empty">${d.rows.length?'Nothing matches the filter.':`No ${esc(kTitle())}${K.ns?` in ${kNs1()?'namespace':'namespaces'} <b>${esc(kNsLabel())}</b>`:''}.`}</div>`);
   K.view=lim;kBulk();
   const tb=$('#k8body tbody');if(!tb)return;
   $$('#k8body th[data-s]').forEach(t=>t.onclick=()=>{const k=t.dataset.s,kk=isNaN(+k)?k:+k;K.sort=K.sort&&K.sort.k===kk?{k:kk,dir:-K.sort.dir}:{k:kk,dir:1};renderK8Table()});
@@ -288,7 +325,7 @@ function kBulk(){const n=K.pick.size,b=$('#k8bulk');if(!n||S.view!=='k8s'){b.cla
     try{await api('/api/k8s_action',{cid:K.cid,kind:K.cr?'cr:'+K.cr.resource:K.kind,namespaced:K.cr?K.cr.namespaced:undefined,op:'delete',items});K.pick.clear();toast(`Deleted ${items.length}`,'ok');k8Load()}catch(e){toast(esc(e.message),'bad')}}}
 
 // ---- overview ----
-function renderK8Over(o){if(!$('#k8body'))return;$('#k8cnt').textContent=K.ns||'cluster';
+function renderK8Over(o){if(!$('#k8body'))return;$('#k8cnt').textContent=K.ns?kNsLabel():'cluster';
   const res=(t,r,fmt)=>{const a=r.alloc||1,row=(l,v,c)=>v==null?'':`<div><div class="rl"><span>${l}</span><b>${fmt(v)} <span class="dim">/ ${fmt(r.alloc)} · ${Math.round(v/a*100)}%</span></b></div><div class="rb"><i style="width:${clamp(v/a*100)}%;background:${c}"></i></div></div>`;
     return `<div class="kbox"><h4>${ic('cpu',14)} ${t}</h4><div class="kres">${row('Usage',r.use,'var(--grad)')}${row('Requests',r.req,'linear-gradient(90deg,#5fa8ff,#7c5cff)')}${row('Limits',r.lim,'linear-gradient(90deg,#ffb020,#ff7a5c)')}
       ${r.use==null?'<div class="dim small">Live usage needs metrics-server.</div>':''}</div></div>`};
@@ -296,15 +333,15 @@ function renderK8Over(o){if(!$('#k8body'))return;$('#k8cnt').textContent=K.ns||'
   const ph=o.phase,wk=Object.entries(o.workloads);
   $('#k8body').innerHTML=`<div class="kov">
     <div class="kbox"><h4>${ic('server',14)} Nodes</h4><div class="big ${o.ready<o.nodes?'kc-warn':''}">${o.ready}<small> / ${o.nodes} ready</small></div></div>
-    <div class="kbox"><h4>${ic('box',14)} Pods${K.ns?' · '+esc(K.ns):''}</h4><div class="big">${o.pods}<small>${!K.ns&&o.podcap?` / ${o.podcap} capacity`:''}</small></div>
+    <div class="kbox"><h4>${ic('box',14)} Pods${K.ns?' · '+esc(kNsLabel()):''}</h4><div class="big">${o.pods}<small>${!K.ns&&o.podcap?` / ${o.podcap} capacity`:''}</small></div>
       <div class="kdots" style="margin-top:8px"><span><i style="background:var(--ok)"></i>${ph.ok} running</span><span><i style="background:var(--warn)"></i>${ph.warn} pending</span><span><i style="background:var(--bad)"></i>${ph.bad} failing</span><span><i style="background:var(--dim)"></i>${ph.dim} completed</span></div></div>
     ${res('CPU',o.cpu,fc)}${res('Memory',o.mem,fm)}</div>
    ${wk.length?`<div class="kov">${wk.map(([k,v])=>`<div class="kbox" style="cursor:pointer" data-wk="${esc(KIND_OF[k]||'')}"><h4>${ic('layers',14)} ${esc(k)}s</h4><div class="big">${v.total}</div>
      <div class="kdots" style="margin-top:6px">${v.ok?`<span><i style="background:var(--ok)"></i>${v.ok} ok</span>`:''}${v.warn?`<span><i style="background:var(--warn)"></i>${v.warn} not ready</span>`:''}${v.bad?`<span><i style="background:var(--bad)"></i>${v.bad} failing</span>`:''}</div></div>`).join('')}</div>`:''}
    <h3 style="margin:18px 0 10px;font-size:15px;display:flex;gap:8px;align-items:center">${ic('alert',16)} Warnings <span class="pill">${o.warnings.length}</span></h3>
-   ${o.warnings.length?`<table class="kt"><thead><tr><th>Object</th>${K.ns?'':'<th>Namespace</th>'}<th>Reason</th><th>Message</th><th>Count</th><th>Last seen</th></tr></thead><tbody>
-     ${o.warnings.map(w=>`<tr><td class="kn"><i class="warn"></i>${esc(w.obj)}</td>${K.ns?'':`<td>${esc(w.ns)}</td>`}<td class="kc-warn">${esc(w.reason)}</td><td class="msg">${esc(w.msg)}</td><td>${esc(w.count)}</td><td>${kAgo(w.t)}</td></tr>`).join('')}</tbody></table>`
-     :`<div class="note good">No warning events${K.ns?' in this namespace':''}. 🎉</div>`}`;
+   ${o.warnings.length?`<table class="kt"><thead><tr><th>Object</th>${kNs1()?'':'<th>Namespace</th>'}<th>Reason</th><th>Message</th><th>Count</th><th>Last seen</th></tr></thead><tbody>
+     ${o.warnings.map(w=>`<tr><td class="kn"><i class="warn"></i>${esc(w.obj)}</td>${kNs1()?'':`<td>${esc(w.ns)}</td>`}<td class="kc-warn">${esc(w.reason)}</td><td class="msg">${esc(w.msg)}</td><td>${esc(w.count)}</td><td>${kAgo(w.t)}</td></tr>`).join('')}</tbody></table>`
+     :`<div class="note good">No warning events${K.ns?(kNs1()?' in this namespace':' in these namespaces'):''}. 🎉</div>`}`;
   $$('#k8body [data-wk]').forEach(b=>b.onclick=()=>{const k=b.dataset.wk;if(!k)return;$(`#k8nav [data-kk="${k}"]`)?.click()})}
 
 // ---- port forwards ----
@@ -727,7 +764,7 @@ metadata:
 `};
 function k8Create(){
   modal(`<h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('plus',18)}</span> Create resource · ${esc(kShort(kCl().name))}</h3>
-   <p>Paste YAML (several documents with <code>---</code> are fine) and apply. ${K.ns?`Objects without a namespace go to <b>${esc(K.ns)}</b>.`:'Objects without a namespace go to the default namespace.'}</p>
+   <p>Paste YAML (several documents with <code>---</code> are fine) and apply. ${kNs1()?`Objects without a namespace go to <b>${esc(kNs1())}</b>.`:'Objects without a namespace go to the default namespace.'}</p>
    <div class="ktpl"><span class="dim small" style="align-self:center">Templates:</span>${Object.keys(KTPL).map(k=>`<button class="btn sm ghost" data-tpl="${k}">${k}</button>`).join('')}</div>
    <div class="kcm" id="kcm"></div><div id="kcerr" class="err" style="margin-top:8px;white-space:pre-wrap"></div>
    <div class="row end" style="margin-top:8px"><button class="btn ghost" id="mno">Cancel</button><button class="btn primary" id="myes">${ic('check',15)} Apply</button></div>`,'xl');
@@ -737,7 +774,7 @@ function k8Create(){
   $$('#mbox [data-tpl]').forEach(b=>b.onclick=()=>set(KTPL[b.dataset.tpl]));setTimeout(()=>ed.focus&&ed.focus(),50);
   $('#mno').onclick=async()=>{if(get().trim()&&!await choose2('Discard this YAML?','',[['y','Discard','danger']]))return;closeModal()};
   $('#myes').onclick=()=>busy($('#myes'),async()=>{if(!get().trim()){$('#kcerr').textContent='Nothing to apply';return}
-    try{const j=await api('/api/k8s_apply',{cid:K.cid,yaml:get(),mode:'apply',ns:K.ns});closeModal();toast(esc(j.output||'applied').replace(/\n/g,'<br>'),'ok',6000);k8Load()}
+    try{const j=await api('/api/k8s_apply',{cid:K.cid,yaml:get(),mode:'apply',ns:kNs1()});closeModal();toast(esc(j.output||'applied').replace(/\n/g,'<br>'),'ok',6000);k8Load()}
     catch(e){if($('#kcerr'))$('#kcerr').textContent=e.message}})}
 
 document.addEventListener('keydown',e=>{if(S.view!=='k8s')return;

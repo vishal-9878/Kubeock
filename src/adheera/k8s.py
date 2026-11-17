@@ -248,6 +248,28 @@ def chk_ns(ns, allow_empty=True):
     return ns
 
 
+def ns_list(v):
+    """One namespace, several (comma separated or a list) or none (= all)."""
+    l = v if isinstance(v, list) else str(v or "").split(",")
+    return list(dict.fromkeys(chk_ns(str(x).strip()) for x in l if str(x).strip()))[:50]
+
+
+def kjson_ns(cid, args, nsl, timeout=45):
+    """kubectl get ... -o json for all namespaces, one, or several (run in parallel and merged)."""
+    if len(nsl) <= 1:
+        return kjson(cid, list(args) + (["-n", nsl[0]] if nsl else ["-A"]), timeout)
+    with ThreadPoolExecutor(min(8, len(nsl))) as ex:
+        rs = list(ex.map(lambda n: kjson(cid, list(args) + ["-n", n], timeout), nsl))
+    return {"items": [i for r in rs for i in r.get("items", [])]}
+
+
+def top_ns(cid, nsl):
+    if len(nsl) == 1:
+        return top(cid, "pods", nsl[0])
+    tp = top(cid, "pods", "")
+    return {k: v for k, v in tp.items() if k[0] in nsl} if tp is not None and nsl else tp
+
+
 def chk_name(n):
     if not NAME_RE.fullmatch(n or ""):
         raise KErr("bad name")
@@ -726,11 +748,10 @@ def r_ns(d):
 def r_list(d):
     cid, kind = d.get("cid"), d.get("kind", "")
     res, nsd = resolve(kind, d.get("namespaced"))
-    ns = chk_ns(d.get("ns", "")) if nsd else ""
-    args = ["get", res] + ((["-n", ns] if ns else ["-A"]) if nsd else [])
+    nsl = ns_list(d.get("ns", "")) if nsd else []
     with ThreadPoolExecutor(2) as ex:
-        fl = ex.submit(kjson, cid, args, 60)
-        ft = ex.submit(top, cid, "pods", ns) if kind == "pods" else ex.submit(top, cid, "nodes") if kind == "nodes" else None
+        fl = ex.submit(kjson_ns, cid, ["get", res], nsl, 60) if nsd else ex.submit(kjson, cid, ["get", res], 60)
+        ft = ex.submit(top_ns, cid, nsl) if kind == "pods" else ex.submit(top, cid, "nodes") if kind == "nodes" else None
         items = fl.result().get("items", [])
         tp = ft.result() if ft else None
     fn = ROWS.get(kind, row_generic)
@@ -750,13 +771,12 @@ def r_list(d):
 
 def r_overview(d):
     cid = d.get("cid")
-    ns = chk_ns(d.get("ns", ""))
-    sc = ["-n", ns] if ns else ["-A"]
+    nsl = ns_list(d.get("ns", ""))
     with ThreadPoolExecutor(5) as ex:
         fn = ex.submit(kjson, cid, ["get", "nodes"], 40)
-        fp = ex.submit(kjson, cid, ["get", "pods"] + sc, 60)
-        fe = ex.submit(kjson, cid, ["get", "events", "--field-selector", "type=Warning"] + sc, 40)
-        fw = ex.submit(kjson, cid, ["get", "deployments.apps,statefulsets.apps,daemonsets.apps,jobs.batch,cronjobs.batch"] + sc, 40)
+        fp = ex.submit(kjson_ns, cid, ["get", "pods"], nsl, 60)
+        fe = ex.submit(kjson_ns, cid, ["get", "events", "--field-selector", "type=Warning"], nsl, 40)
+        fw = ex.submit(kjson_ns, cid, ["get", "deployments.apps,statefulsets.apps,daemonsets.apps,jobs.batch,cronjobs.batch"], nsl, 40)
         ft = ex.submit(top, cid, "nodes")
         nodes, pods = fn.result().get("items", []), fp.result().get("items", [])
         try:
