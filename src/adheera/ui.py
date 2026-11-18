@@ -652,9 +652,13 @@ def load_layout():
     for pg in PAGES:
         lay.setdefault(pg, {}).setdefault("ungrouped", [])
         lay[pg].setdefault("groups", [])
-        top = {g["name"] for g in lay[pg]["groups"] if not g.get("parent")}
-        for g in lay[pg]["groups"]:      # a subgroup lives in a top-level group (one level deep)
-            if g.get("parent") and g["parent"] not in top:
+        P = lay[pg]
+        by = {g["name"]: g for g in P["groups"]}
+        for g in P["groups"]:      # a subgroup needs an existing parent, no loops, at most GROUP_DEPTH deep
+            n, seen = g.get("parent"), [g["name"]]
+            while n and n in by and n not in seen and len(seen) <= GROUP_DEPTH:
+                seen.append(n); n = by[n].get("parent")
+            if g.get("parent") and n:      # walk did not end at a top-level group
                 g.pop("parent", None)
     dup = [x for x in page_servers(lay, "pm2") if x in page_servers(lay, "docker")]
     if dup:                       # one page per server: it was put on PM2 because PM2 runs there - keep it there
@@ -704,6 +708,17 @@ def _detach(P, server):
             g["servers"].remove(server)
 
 
+GROUP_DEPTH = 10
+
+
+def _gpath(P, name):
+    """[top, ..., name]: the chain of parents of a group (stops on a broken/looping parent)."""
+    out, by = [], {g["name"]: g for g in P["groups"]}
+    while name and name in by and name not in out:
+        out.insert(0, name); name = by[name].get("parent")
+    return out
+
+
 def _group(P, name, create=False, parent=""):
     for g in P["groups"]:
         if g["name"] == name:
@@ -714,8 +729,9 @@ def _group(P, name, create=False, parent=""):
         raise RemoteError("group name: 1-40 characters")
     g = {"name": name, "servers": []}
     if parent:
-        if _group(P, parent, create=True).get("parent"):
-            raise RemoteError("a subgroup can't have its own subgroups")
+        _group(P, parent, create=True)
+        if len(_gpath(P, parent)) >= GROUP_DEPTH:
+            raise RemoteError(f"groups can be nested at most {GROUP_DEPTH} levels deep")
         g["parent"] = parent
     P["groups"].append(g)
     return g
@@ -796,9 +812,12 @@ def r_layout(d):
             g = _group(P, grp)        # servers go one level up: to the parent group, or to Ungrouped
             dest = _group(P, g["parent"])["servers"] if g.get("parent") else P["ungrouped"]
             dest += [x for x in g["servers"] if x not in dest]
-            for c in P["groups"]:      # its subgroups become top-level groups
+            for c in P["groups"]:      # its subgroups move one level up too
                 if c.get("parent") == grp:
-                    c.pop("parent")
+                    if g.get("parent"):
+                        c["parent"] = g["parent"]
+                    else:
+                        c.pop("parent")
             P["groups"].remove(g)
         elif op == "group_up":         # swap with the previous group at the same level
             g = _group(P, grp); i = P["groups"].index(g)
@@ -1052,10 +1071,10 @@ def export_servers():
     for pg in PAGES:
         P = lay[pg]
         for x in P["ungrouped"]:
-            where[x] = (pg, "", "")
+            where[x] = (pg, "", [])
         for g in P["groups"]:
             for x in g["servers"]:
-                where[x] = (pg, g["name"], g.get("parent", ""))
+                where[x] = (pg, g["name"], _gpath(P, g["name"]))
     added = {a["name"]: a for a in added_servers()}
     prot = protected()
     names = list(where) + [n for n in added if n not in where]
@@ -1067,10 +1086,12 @@ def export_servers():
         if not e:
             continue
         e = {k: e[k] for k in ("name", "host", "user", "port", "key", "jump") if e.get(k)}
-        pg, grp, par = (where.get(n, ("docker", "")) + ("",))[:3]
+        pg, grp, path = (where.get(n, ("docker", "")) + ([],))[:3]
         e["page"], e["group"] = pg, grp
-        if par:
-            e["parent"] = par
+        if len(path) > 1:
+            e["parent"] = path[-2]        # older Adheera versions read only this
+        if len(path) > 2:
+            e["path"] = path              # top group › … › group
         if n in prot:
             e["protected"] = True
         if n in TAGS:
@@ -1126,10 +1147,15 @@ def r_servers_import(d):
         par = str(raw.get("parent") or "").strip() if grp else ""
         if par == grp or not re.fullmatch(r"[^<>\n]{1,40}", par):
             par = ""
-        r["page"], r["group"], r["parent"] = pg, grp, par
+        path = [str(x).strip() for x in raw.get("path")] if grp and isinstance(raw.get("path"), list) else []
+        if not (2 < len(path) <= GROUP_DEPTH and path[-1] == grp and len(set(path)) == len(path)
+                and all(re.fullmatch(r"[^<>\n]{1,40}", x) for x in path)):
+            path = [par, grp] if par else ([grp] if grp else [])
+        par = path[-2] if len(path) > 1 else ""
+        r["page"], r["group"], r["parent"], r["path"] = pg, grp, par, path
         have.add(name)
         if not d.get("check") and name in pick:
-            adds.append((e, pg, grp, bool(raw.get("protected")), par))
+            adds.append((e, pg, grp, bool(raw.get("protected")), path))
             if _clean_tag(raw.get("tag")):
                 itags[e["name"]] = _clean_tag(raw.get("tag"))
     if d.get("check"):
@@ -1138,10 +1164,12 @@ def r_servers_import(d):
         lst = added_servers(); lst += [e for e, *_ in adds]; save_added(lst)
         with LAYOUT_LOCK:
             lay = ensure_layout()
-            for e, pg, grp, _, par in adds:
-                try:
-                    place(lay, pg, e["name"], grp, par)
-                except RemoteError:    # parent is itself a subgroup here: just use the group
+            for e, pg, grp, _, path in adds:
+                try:                   # make the chain of groups top › … › group (existing ones stay where they are)
+                    for i, n in enumerate(path[:-1]):
+                        _group(lay[pg], n, create=True, parent=path[i - 1] if i else "")
+                    place(lay, pg, e["name"], grp, path[-2] if len(path) > 1 else "")
+                except RemoteError:    # too deep here: just use the group
                     place(lay, pg, e["name"], grp)
             save_layout(lay)
         p = protected()
@@ -3865,13 +3893,16 @@ kbd{font:500 10.5px var(--mono);padding:2px 6px;border-radius:5px;border:1px sol
 .tic{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;flex:none;color:var(--c,var(--mut));background:color-mix(in srgb,var(--c,#888) 15%,transparent);border:1px solid color-mix(in srgb,var(--c,#888) 35%,transparent)}
 .gtile .tic{--c:#22d3ee;border-radius:11px}
 .tbody2{flex:1;min-width:0}
-.tname{font-weight:650;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:6px}
+.tname{font-weight:650;font-size:14px;display:flex;align-items:center;flex-wrap:wrap;gap:2px 6px;line-height:1.25}
+.tname .tn{min-width:0;overflow-wrap:anywhere}
 .tsub{font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
 .tsub .ok{color:var(--ok)}.tsub .bad{color:var(--bad)}.tsub .warn{color:var(--warn)}
 .tmeters{display:flex;gap:4px;align-items:stretch;height:30px;flex:none}
 .tmeters i{width:6px;border-radius:3px;background:rgba(var(--wx),.08);position:relative;overflow:hidden}
 .tmeters i b{position:absolute;left:0;right:0;bottom:0;border-radius:3px}
-.stile .x{width:28px;height:28px;opacity:0;transition:.15s;flex:none}.stile:hover .x{opacity:.85}.stile .x:hover{opacity:1}
+/* the ⋯ menu button sits on the tile's corner (shown on hover), so the server name gets that space */
+.stile .x{position:absolute;top:-9px;right:-9px;width:26px;height:26px;border-radius:50%;background:var(--pn);border:1px solid var(--line2);box-shadow:0 4px 12px rgba(0,0,0,.3);opacity:0;pointer-events:none;transition:.15s;z-index:2}
+.stile:hover .x,.stile .x:focus-visible{opacity:1;pointer-events:auto}.stile .x:hover{color:var(--at);border-color:rgba(var(--a1rgb),.6)}
 .stile .kp{width:28px;height:28px;flex:none;color:var(--dim);opacity:.45;transition:.15s}.stile:hover .kp{opacity:.85}
 .stile .kp.on{color:var(--ok);opacity:1;background:rgba(52,211,153,.12)}.stile .kp:hover{opacity:1}
 .xfbox{position:fixed;left:18px;bottom:18px;width:min(380px,calc(100vw - 32px));z-index:70;padding:12px 14px;border-radius:12px;
@@ -4879,6 +4910,7 @@ function openKeys(){const km=keymap(),K=k=>`<kbd>${esc(k)}</kbd>`;
 
 // ---------- what's new ----------
 const WHATSNEW=[
+  {v:'0.6.6',items:['<b>Subgroups inside subgroups</b>: nest groups up to 10 levels deep (Production › India › Mumbai …); the header shows the full path and Move to… shows the whole tree','Server tiles show the <b>full server name</b> (long names wrap instead of being cut off); the ⋯ menu now appears on the tile corner']},
   {v:'0.6.5',items:['Select servers → <b>Move to…</b> is now a proper menu: it no longer jumps into whatever group the mouse passes over (the page refresh used to break the open dropdown)']},
   {v:'0.6.4',items:['<b>Kubernetes namespaces</b>: search the namespace list, and tick <b>several namespaces</b> at once (click a name for just that one)','Code editors: the <b>selection is clearly visible</b> now, and the same text elsewhere in the file gets a soft highlight']},
   {v:'0.6.3',items:['<b>Kubernetes: Files</b> tab for pods and nodes — browse, <b>drag &amp; drop</b> files and folders to upload, download, rename, delete, and <b>copy / cut / paste</b> (<kbd>Ctrl</kbd> <kbd>C</kbd> / <kbd>X</kbd> / <kbd>V</kbd>, or drag onto a folder); <kbd>Ctrl</kbd> <kbd>V</kbd> with a file or screenshot uploads it']},
@@ -5032,9 +5064,9 @@ function renderHome(quiet){
   else if(S.hgroup){const gi=L.groups.findIndex(g=>g.name===S.hgroup),g=L.groups[gi],subs=subsOf(L,g.name),all=gAll(L,g);
     const first=!L.groups.slice(0,gi).some(x=>(x.parent||'')===(g.parent||''));
     body=`<div class="ghead"><button class="icon-btn" data-gback="${esc(g.parent||'')}" title="${g.parent?'Back to '+esc(g.parent):'Back to all groups'}">${ic('back',16)}</button>
-      <h2><span class="gico" ${g.color?`style="background:color-mix(in srgb,${TAGC[g.color]} 18%,transparent);color:${TAGC[g.color]}"`:''}>${g.icon?`<span class="gemo">${esc(g.icon)}</span>`:ic('folder',16)}</span>${g.parent?`<span class="gpar" data-opg="${esc(g.parent)}" title="Open ${esc(g.parent)}">${esc(g.parent)}</span><span class="gsep">›</span>`:''}${esc(g.name)}</h2><span class="gcount"><span style="color:var(--ok)">●</span> ${online(all)}/${all.length} online</span><span class="grow"></span>
+      <h2><span class="gico" ${g.color?`style="background:color-mix(in srgb,${TAGC[g.color]} 18%,transparent);color:${TAGC[g.color]}"`:''}>${g.icon?`<span class="gemo">${esc(g.icon)}</span>`:ic('folder',16)}</span>${gPath(L,g.parent).map(p=>`<span class="gpar" data-opg="${esc(p)}" title="Open ${esc(p)}">${esc(p)}</span><span class="gsep">›</span>`).join('')}<span class="gnm">${esc(g.name)}</span></h2><span class="gcount"><span style="color:var(--ok)">●</span> ${online(all)}/${all.length} online</span><span class="grow"></span>
       <span class="gacts">${first?'':`<button class="btn ghost sm" data-gact="up" data-g="${esc(g.name)}" title="Show this group earlier in the list">${ic('up',13)} Move up</button>`}
-      ${g.parent?'':`<button class="btn ghost sm" data-gact="sub" data-g="${esc(g.name)}" title="Make a group inside ${esc(g.name)}">${ic('folder',13)} New subgroup</button>`}
+      ${gPath(L,g.name).length>=GDEPTH?'':`<button class="btn ghost sm" data-gact="sub" data-g="${esc(g.name)}" title="Make a group inside ${esc(g.name)}">${ic('folder',13)} New subgroup</button>`}
       <button class="btn ghost sm" data-gact="run" data-g="${esc(g.name)}" title="Run a command on all servers of this group${subs.length?' and its subgroups':''}">${ic('play',12)} Run on all</button>
       <button class="btn ghost sm" data-gact="style" data-g="${esc(g.name)}" title="Colour and icon of this group">${ic('tagi',13)} Colour & icon</button>
       <button class="btn ghost sm" data-gact="ren" data-g="${esc(g.name)}">${ic('edit',13)} Rename</button>
@@ -5055,7 +5087,12 @@ function renderHome(quiet){
   $('#hrefresh').onclick=e=>busy(e.currentTarget,()=>loadHome(true));$('#hadd').onclick=()=>addServer(S.hgroup||'');$('#hio').onclick=openServerIO;$('#hgroup').onclick=newGroup;
   $('#hsel').onclick=()=>selMode(!S.sel);$('#home').classList.toggle('selmode',!!S.sel);selBar();
 }
-const subsOf=(L,n)=>L.groups.filter(g=>g.parent===n),gAll=(L,g)=>[...g.servers,...subsOf(L,g.name).flatMap(x=>x.servers)];
+const subsOf=(L,n)=>L.groups.filter(g=>g.parent===n),
+  gAll=(L,g,seen=new Set())=>seen.has(g.name)?[]:(seen.add(g.name),[...g.servers,...subsOf(L,g.name).flatMap(x=>gAll(L,x,seen))]),
+  gPath=(L,n)=>{const out=[];while(n&&!out.includes(n)){const g=L.groups.find(x=>x.name===n);if(!g)break;out.unshift(n);n=g.parent}return out},
+  // every group as a tree, depth-first: [{g,depth}]
+  gTree=L=>{const out=[],walk=(p,d)=>L.groups.filter(g=>(g.parent||'')===p).forEach(g=>{if(out.some(o=>o.g===g))return;out.push({g,depth:d});walk(g.name,d+1)});walk('',0);return out},
+  GDEPTH=10;
 
 // ---------- widgets at the top of the home page ----------
 function widgetsOn(){try{return localStorage.getItem('adheera.widgets')!=='0'}catch(_){return true}}
@@ -5082,14 +5119,14 @@ function gtile(g,by,i){const L=S.layout,sub=subsOf(L,g.name).length,ss=gAll(L,g)
   const lock=ss.filter(s=>s.state==='need_password').length,run=S.page==='pm2'?null:ss.reduce((a,s)=>a+((counts(s)||{}).run||0),0);
   const gc=g.color?TAGC[g.color]:'';
   return `<div class="gtile ${gc?'tg':''}" draggable="true" data-dg="${esc(g.name)}" data-opg="${esc(g.name)}" style="--d:${i*25}ms;--tg:${gc||'transparent'}" title="Drag a server here to move it into ${esc(g.name)}; drag the group to change the order"><span class="tic" ${gc?`style="--c:${gc}"`:''}>${g.icon?`<span class="gemo">${esc(g.icon)}</span>`:ic('folder',17)}</span>
-    <div class="tbody2"><div class="tname">${esc(g.name)}</div><div class="tsub">${sub?`${sub} subgroup${sub==1?'':'s'} · `:''}${ss.length} server${ss.length==1?'':'s'} · ${nc===ss.length&&ss.length?'<span class="dim">not checked</span>':`<span class="ok">${on} online</span>`}${off?` · <span class="bad">${off} offline</span>`:''}${lock?` · <span class="warn">${lock} locked</span>`:''}${run?` · ${run} running`:''}</div></div>
+    <div class="tbody2"><div class="tname"><span class="tn">${esc(g.name)}</span></div><div class="tsub">${sub?`${sub} subgroup${sub==1?'':'s'} · `:''}${ss.length} server${ss.length==1?'':'s'} · ${nc===ss.length&&ss.length?'<span class="dim">not checked</span>':`<span class="ok">${on} online</span>`}${off?` · <span class="bad">${off} offline</span>`:''}${lock?` · <span class="warn">${lock} locked</span>`:''}${run?` · ${run} running`:''}</div></div>
     <span class="gchev">${ic('chev',16)}</span></div>`}
 function stile(s,i){
   const pm=S.page==='pm2',st=pm&&s.state!=='unreachable'?'ok':s.state,off=pm?s.state==='unreachable':OFF.includes(s.state),m=s.m||{},c=counts(s),ps=pm?pmSum(s.name):null;
   let sub;
   if(notChecked(s))return `<div class="stile st-unknown ${s.tag&&s.tag.c?'tg':''} ${S.sel&&S.sel.has(s.name)?'picked':''}" draggable="true" data-ds="${esc(s.name)}" data-open="${esc(s.name)}" style="--d:${i*25}ms;--tg:${tagCol(s.tag)}" title="${esc(s.name)} · ${esc(s.host||'')} · not checked">
     <span class="tic">${ic('server',17)}</span>
-    <div class="tbody2"><div class="tname">${esc(s.name)}${tagChip(s.tag)}${s.protected?`<span class="shield" title="Protected: changes ask you to type the server name">${ic('shield',12)}</span>`:''}</div><div class="tsub dim">Not checked · click to open</div></div>
+    <div class="tbody2"><div class="tname"><span class="tn">${esc(s.name)}</span>${tagChip(s.tag)}${s.protected?`<span class="shield" title="Protected: changes ask you to type the server name">${ic('shield',12)}</span>`:''}</div><div class="tsub dim">Not checked · click to open</div></div>
     <button class="icon-btn kp ${s.keep?'on':''}" data-keep="${esc(s.name)}" title="${s.keep?'Always connected':'Click to keep it connected all the time'}">${ic('plug',15)}</button>
     <button class="icon-btn x" data-menu="${esc(s.name)}" title="Edit, move to group, protect, remove">${ic('more',15)}</button></div>`;
   if(off)sub=`<span class="bad">${esc(STATE[st]||st)}</span> · ${esc(s.error||'not reachable')}`;
@@ -5099,7 +5136,7 @@ function stile(s,i){
   const bar=(p,l)=>{if(p==null)return'';p=clamp(p);return `<i title="${l} ${p}%"><b style="height:${p}%;background:${pcol(p)}"></b></i>`};
   return `<div class="stile st-${st} ${off?'off':''} ${s.tag&&s.tag.c?'tg':''} ${S.sel&&S.sel.has(s.name)?'picked':''}" draggable="true" data-ds="${esc(s.name)}" data-open="${esc(s.name)}" style="--d:${i*25}ms;--tg:${tagCol(s.tag)}" title="${esc(s.name)} · ${esc(s.host||'')}">
     <span class="tic">${ic('server',17)}</span>
-    <div class="tbody2"><div class="tname">${esc(s.name)}${tagChip(s.tag)}${s.protected?`<span class="shield" title="Protected: changes ask you to type the server name">${ic('shield',12)}</span>`:''}</div><div class="tsub">${sub}</div></div>
+    <div class="tbody2"><div class="tname"><span class="tn">${esc(s.name)}</span>${tagChip(s.tag)}${s.protected?`<span class="shield" title="Protected: changes ask you to type the server name">${ic('shield',12)}</span>`:''}</div><div class="tsub">${sub}</div></div>
     ${off?'':`<span class="tmeters" title="CPU · Memory · Disk">${bar(cpuPct(m),'CPU')}${bar(m.mem,'Memory')}${bar(m.disk,'Disk')}</span>`}
     <button class="icon-btn kp ${s.keep?'on':''}" data-keep="${esc(s.name)}" title="${s.keep?'Always connected: the SSH connection stays open all the time (fast). Click to connect only when needed':'Connects only when needed and closes 20s after. Click to keep it connected all the time'}">${ic('plug',15)}</button>
     <button class="icon-btn x" data-menu="${esc(s.name)}" title="Edit, move to group, protect, remove">${ic('more',15)}</button></div>`}
@@ -5142,7 +5179,7 @@ $('#home').addEventListener('click',async e=>{
     else if(a==='style')styleGroup(g);
     else if(a==='ren')renameGroup(g);
     else if(a==='del'){const G=S.layout.groups.find(x=>x.name===g)||{},ns=subsOf(S.layout,g).length;
-      if(await confirmBox(`Delete ${G.parent?'subgroup':'group'} <b>${esc(g)}</b>? Its servers move to <b>${esc(G.parent||'Ungrouped')}</b>${ns?` and its ${ns} subgroup${ns==1?'':'s'} become${ns==1?'s a':''} normal group${ns==1?'':'s'}`:''} — nothing changes on the servers.`,'Delete '+(G.parent?'subgroup':'group'),true)){
+      if(await confirmBox(`Delete ${G.parent?'subgroup':'group'} <b>${esc(g)}</b>? Its servers move to <b>${esc(G.parent||'Ungrouped')}</b>${ns?` and its ${ns} subgroup${ns==1?'':'s'} ${G.parent?`move${ns==1?'s':''} into <b>${esc(G.parent)}</b>`:`become${ns==1?'s a':''} normal group${ns==1?'':'s'}`}`:''} — nothing changes on the servers.`,'Delete '+(G.parent?'subgroup':'group'),true)){
         await layoutOp('group_delete',{group:g}).catch(()=>{});if(S.hgroup===null||S.hgroup===g){S.hgroup=G.parent||null;renderHome(true)}}}
     return}
   if(ad)return addServer(ad.dataset.addg);
@@ -5227,8 +5264,8 @@ function selBar(){let b=$('#selbar');if(EMBED||!S.sel||S.view!=='home'){if(b)b.r
 // and picked whatever group the mouse was over
 function sbMoveMenu(btn){if($('#sbmm')){$('#sbmm')._close();return}const L=S.layout||{groups:[]};
   const m=document.createElement('div');m.className='wtmenu';m.id='sbmm';m.style.cssText='max-height:min(60vh,420px);overflow:auto';
-  const o=(v,t,sub)=>`<button data-g="${esc(v)}" style="${sub?'padding-left:26px':''}">${ic('folder',13)} ${t}</button>`;
-  m.innerHTML=o('','Ungrouped')+(L.groups.some(g=>!g.parent)?'<div class="wtsep"></div>':'')+L.groups.filter(g=>!g.parent).map(g=>o(g.name,esc(g.name))+subsOf(L,g.name).map(x=>o(x.name,`<span class="dim">${esc(g.name)} ›</span> ${esc(x.name)}`,1)).join('')).join('');
+  const o=(v,t,d)=>`<button data-g="${esc(v)}" style="padding-left:${10+(d||0)*16}px" title="${esc(gPath(L,v).join(' › ')||'Ungrouped')}">${ic('folder',13)} ${t}</button>`;
+  m.innerHTML=o('','Ungrouped')+(L.groups.length?'<div class="wtsep"></div>':'')+gTree(L).map(({g,depth})=>o(g.name,esc(g.name),depth)).join('');
   document.body.appendChild(m);const r=btn.getBoundingClientRect(),mr=m.getBoundingClientRect();
   m.style.left=Math.max(8,Math.min(r.left,innerWidth-mr.width-8))+'px';m.style.top=Math.max(8,r.top-mr.height-6)+'px';
   const close=()=>{m.remove();removeEventListener('pointerdown',off,true);removeEventListener('keydown',esc_,true)};
@@ -5241,8 +5278,8 @@ async function layoutOp(op,extra){
   try{const j=await api('/api/layout',{page:S.page,op,...extra});applyPage(j);renderHome(true);return j}
   catch(e){toast(esc(e.message),'bad');throw e}}
 function groupSelect(sel){const L=S.layout||{groups:[]};
-  const o=g=>`<option value="${esc(g.name)}" ${g.name===sel?'selected':''}>${g.parent?'\u00a0\u00a0\u00a0'+esc(g.parent)+' › ':''}${esc(g.name)}</option>`;
-  return `<select id="as_group" style="width:100%"><option value="">Ungrouped</option>${L.groups.filter(g=>!g.parent).map(g=>o(g)+subsOf(L,g.name).map(o).join('')).join('')}<option value="__new">+ New group…</option></select>
+  const o=({g,depth})=>`<option value="${esc(g.name)}" ${g.name===sel?'selected':''}>${'\u00a0\u00a0\u00a0'.repeat(depth)}${depth?'› ':''}${esc(g.name)}</option>`;
+  return `<select id="as_group" style="width:100%"><option value="">Ungrouped</option>${gTree(L).map(o).join('')}<option value="__new">+ New group…</option></select>
     <input id="as_gnew" class="hidden" placeholder="New group name, e.g. Production" style="margin-top:8px">`}
 function wireGroupSelect(){$('#as_group').onchange=e=>{$('#as_gnew').classList.toggle('hidden',e.target.value!=='__new');if(e.target.value==='__new')$('#as_gnew').focus()}}
 function groupValue(){const v=$('#as_group').value;return v==='__new'?$('#as_gnew').value.trim():v}
@@ -5368,7 +5405,7 @@ function openServerIO(){let items=null,checked=null;
     $('#io_prev').innerHTML=`<div class="fblist" style="max-height:34vh">${checked.map((r,i)=>`<div class="dbrow" style="grid-template-columns:22px minmax(110px,1fr) minmax(120px,1fr) minmax(150px,1.4fr)">
         <input type="checkbox" data-i="${i}" ${r.status==='new'?'checked':'disabled'}><span class="mono" title="${esc(r.name)}"><b>${esc(r.name||'(no name)')}</b></span>
         <span class="mono dim small" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc((r.user?r.user+'@':'')+r.host)}">${esc((r.user?r.user+'@':'')+r.host)}</span>
-        <span class="small" style="white-space:normal;color:${r.status==='error'?'var(--bad)':r.status==='exists'?'var(--dim)':'var(--mut)'}">${r.status==='new'?esc((r.page==='pm2'?'PM2':'Docker')+(r.parent?' › '+r.parent:'')+(r.group?' › '+r.group:'')+(r.note?' · '+r.note:'')):esc(r.note)}</span></div>`).join('')}</div>
+        <span class="small" style="white-space:normal;color:${r.status==='error'?'var(--bad)':r.status==='exists'?'var(--dim)':'var(--mut)'}">${r.status==='new'?esc((r.page==='pm2'?'PM2':'Docker')+(r.path&&r.path.length?' › '+r.path.join(' › '):(r.parent?' › '+r.parent:'')+(r.group?' › '+r.group:''))+(r.note?' · '+r.note:'')):esc(r.note)}</span></div>`).join('')}</div>
       <div class="small dim" style="margin-top:6px">${n} new · ${checked.filter(r=>r.status==='exists').length} already there · ${checked.filter(r=>r.status==='error').length} with problems. Connections are not tested now; unreachable servers show as offline.</div>`;
     $('#myes').classList.toggle('hidden',!n);count();
     $$('#io_prev input[type=checkbox]').forEach(c=>c.onchange=count)};
@@ -6393,7 +6430,7 @@ async function openRun(pre){
   let idx;try{idx=await ensureIndex(false)}catch(_){}
   try{R.cmds=(await api('/api/cmds',{})).cmds}catch(_){R.cmds=[]}
   const lay=await getLayouts();
-  const grp=(pg)=>{const L=lay[pg];if(!L)return'';const blocks=[];if(L.ungrouped.length)blocks.push(['',L.ungrouped]);L.groups.forEach(g=>g.servers.length&&blocks.push([(g.parent?g.parent+' › ':'')+g.name,g.servers]));
+  const grp=(pg)=>{const L=lay[pg];if(!L)return'';const blocks=[];if(L.ungrouped.length)blocks.push(['',L.ungrouped]);L.groups.forEach(g=>g.servers.length&&blocks.push([gPath(L,g.name).join(' › ')||g.name,g.servers]));
     return blocks.map(([g,arr])=>`<div class="rg"><label class="rgh"><input type="checkbox" data-rgall="${esc(arr.join(','))}"> ${ic(pg==='pm2'?'bolt':'box',13)} ${esc(PGT[pg])}${g?` · ${esc(g)}`:''}</label>
       ${arr.map(n=>`<label class="rs"><input type="checkbox" value="${esc(n)}" ${R.sel.has(n)?'checked':''}>${esc(n)}</label>`).join('')}</div>`).join('')};
   modal(`<h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('term',18)}</span> Run command on servers</h3>
