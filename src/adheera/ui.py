@@ -4879,6 +4879,7 @@ function openKeys(){const km=keymap(),K=k=>`<kbd>${esc(k)}</kbd>`;
 
 // ---------- what's new ----------
 const WHATSNEW=[
+  {v:'0.6.5',items:['Select servers → <b>Move to…</b> is now a proper menu: it no longer jumps into whatever group the mouse passes over (the page refresh used to break the open dropdown)']},
   {v:'0.6.4',items:['<b>Kubernetes namespaces</b>: search the namespace list, and tick <b>several namespaces</b> at once (click a name for just that one)','Code editors: the <b>selection is clearly visible</b> now, and the same text elsewhere in the file gets a soft highlight']},
   {v:'0.6.3',items:['<b>Kubernetes: Files</b> tab for pods and nodes — browse, <b>drag &amp; drop</b> files and folders to upload, download, rename, delete, and <b>copy / cut / paste</b> (<kbd>Ctrl</kbd> <kbd>C</kbd> / <kbd>X</kbd> / <kbd>V</kbd>, or drag onto a folder); <kbd>Ctrl</kbd> <kbd>V</kbd> with a file or screenshot uploads it']},
   {v:'0.6.2',items:['<b>Find &amp; replace</b> in the compose editor, file editor and Kubernetes YAML: <kbd>Ctrl</kbd> <kbd>F</kbd> (Enter / Shift+Enter jump between matches, match case, regex), <kbd>Ctrl</kbd> <kbd>H</kbd> to replace one or all','<b>Duplicate tab</b>: open the same server (or cluster) in two or more tabs to do two things side by side — right-click a tab → Duplicate, <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd>, or <b>Another tab</b> in the + picker; right-click also closes other tabs / tabs to the right']},
@@ -5200,11 +5201,11 @@ $('#home').addEventListener('dragend',dndEnd);
 // ---------- select several servers on the home page ----------
 function selMode(on){S.sel=on?new Set():null;renderHome(true);selBar()}
 addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.defaultPrevented&&S.sel&&$('#modal').classList.contains('hidden')&&!LOCKUI)selMode(false)});
-function selBar(){let b=$('#selbar');if(EMBED||!S.sel||S.view!=='home'){if(b)b.remove();return}
+function selBar(){let b=$('#selbar');if(EMBED||!S.sel||S.view!=='home'){if(b)b.remove();$('#sbmm')?._close();return}
   if(!b){b=document.createElement('div');b.id='selbar';document.body.appendChild(b)}
   const n=S.sel.size,L=S.layout||{groups:[]},dis=n?'':'disabled',names=[...S.sel];
   b.innerHTML=`<span class="small"><b style="font-size:14px">${n}</b> selected</span><span class="sep"></span>
-    <select id="sb_move" ${dis} title="Move the selected servers to a group"><option value="__">Move to…</option><option value="">Ungrouped</option>${L.groups.filter(g=>!g.parent).map(g=>`<option value="${esc(g.name)}">${esc(g.name)}</option>`+subsOf(L,g.name).map(x=>`<option value="${esc(x.name)}">   ${esc(g.name)} › ${esc(x.name)}</option>`).join('')).join('')}</select>
+    <button class="btn ghost sm" id="sb_move" ${dis} title="Move the selected servers to a group">${ic('folder',13)} Move to… ▾</button>
     <button class="btn ghost sm" id="sb_kon" ${dis} title="Keep their SSH connection open all the time">${ic('plug',13)} Always connected</button>
     <button class="btn ghost sm" id="sb_koff" ${dis} title="Connect only when needed">Connect when needed</button>
     <span class="swrow" id="sb_tag" title="Colour label">${['',...Object.keys(TAGC)].map(c=>`<button class="sw ${c?'':'none'}" data-tc="${c}" style="--tg:${c?TAGC[c]:'transparent'}" title="${c?'Colour label: '+c:'Remove colour label'}" ${dis}></button>`).join('')}</span>
@@ -5213,7 +5214,7 @@ function selBar(){let b=$('#selbar');if(EMBED||!S.sel||S.view!=='home'){if(b)b.r
   const after=(msg)=>{renderHome(true);toast(msg,'ok')};
   $('#sb_done').onclick=()=>selMode(false);
   $('#sb_all').onclick=()=>{const vis=$$('#home [data-ds]').map(x=>x.dataset.ds);const all=vis.every(x=>S.sel.has(x));vis.forEach(x=>all?S.sel.delete(x):S.sel.add(x));renderHome(true)};
-  $('#sb_move').onchange=async e=>{const g=e.target.value;if(g==='__')return;try{await layoutOp('move_many',{servers:names,group:g});S.sel.clear();after(`${names.length} server${names.length==1?'':'s'} → <b>${esc(g||'Ungrouped')}</b>`)}catch(_){selBar()}};
+  $('#sb_move').onclick=e=>sbMoveMenu(e.currentTarget);
   const keep=async on=>{let ok=0;for(const x of names){try{await api('/api/keep',{server:x,on});ok++;for(const f of S.fleet)if(f.name===x)f.keep=on}catch(err){toast(esc(err.message),'bad')}}
     after(on?`${ok} server${ok==1?'':'s'} always connected`:`${ok} server${ok==1?'':'s'} connect only when needed`)};
   $('#sb_kon').onclick=()=>keep(true);$('#sb_koff').onclick=()=>keep(false);
@@ -5222,6 +5223,20 @@ function selBar(){let b=$('#selbar');if(EMBED||!S.sel||S.view!=='home'){if(b)b.r
     if(typeof wtRender==='function')wtRender();after(c?`Colour label set on ${names.length} server${names.length==1?'':'s'}`:'Colour label removed')});
   $('#sb_rm').onclick=async()=>{if(!await confirmBox(`Remove <b>${names.length}</b> server${names.length==1?'':'s'} from the ${PGT[S.page]} page? Nothing changes on the servers — you can add them back any time.`,'Remove',true))return;
     try{await layoutOp('remove_many',{servers:names});S.sel.clear();after(`${names.length} server${names.length==1?'':'s'} removed from the ${PGT[S.page]} page`)}catch(_){}}}
+// a real menu (not a native <select>): the bar is rebuilt on every refresh, which broke an open dropdown
+// and picked whatever group the mouse was over
+function sbMoveMenu(btn){if($('#sbmm')){$('#sbmm')._close();return}const L=S.layout||{groups:[]};
+  const m=document.createElement('div');m.className='wtmenu';m.id='sbmm';m.style.cssText='max-height:min(60vh,420px);overflow:auto';
+  const o=(v,t,sub)=>`<button data-g="${esc(v)}" style="${sub?'padding-left:26px':''}">${ic('folder',13)} ${t}</button>`;
+  m.innerHTML=o('','Ungrouped')+(L.groups.some(g=>!g.parent)?'<div class="wtsep"></div>':'')+L.groups.filter(g=>!g.parent).map(g=>o(g.name,esc(g.name))+subsOf(L,g.name).map(x=>o(x.name,`<span class="dim">${esc(g.name)} ›</span> ${esc(x.name)}`,1)).join('')).join('');
+  document.body.appendChild(m);const r=btn.getBoundingClientRect(),mr=m.getBoundingClientRect();
+  m.style.left=Math.max(8,Math.min(r.left,innerWidth-mr.width-8))+'px';m.style.top=Math.max(8,r.top-mr.height-6)+'px';
+  const close=()=>{m.remove();removeEventListener('pointerdown',off,true);removeEventListener('keydown',esc_,true)};
+  m._close=close;const off=e=>{if(!m.contains(e.target)&&!e.target.closest('#sb_move'))close()};
+  const esc_=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close()}};
+  setTimeout(()=>{addEventListener('pointerdown',off,true);addEventListener('keydown',esc_,true)});
+  m.onclick=async e=>{const b=e.target.closest('[data-g]');if(!b)return;close();const g=b.dataset.g,names=[...(S.sel||[])];if(!names.length)return;
+    try{await layoutOp('move_many',{servers:names,group:g});S.sel&&S.sel.clear();renderHome(true);toast(`${names.length} server${names.length==1?'':'s'} → <b>${esc(g||'Ungrouped')}</b>`,'ok')}catch(_){}}}
 async function layoutOp(op,extra){
   try{const j=await api('/api/layout',{page:S.page,op,...extra});applyPage(j);renderHome(true);return j}
   catch(e){toast(esc(e.message),'bad');throw e}}
