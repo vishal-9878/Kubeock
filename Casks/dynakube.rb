@@ -1,9 +1,9 @@
 cask "dynakube" do
   arch arm: "arm64", intel: "x86_64"
 
-  version "0.6.8"
-  sha256 arm:   "bc7d4bc5fbd9480fa780b719f88b43fd2efe72a2f50efca3bb18d09efcb12160",
-         intel: "b29cac1587b8c5273517dfe68d817f7a9a34880b9556bb144be964fa70d8eab0"
+  version "1.0.0"
+  sha256 arm:   "ef15541697361b7905b1462c42a1b19f9da0077459b4a9efc25a50e45dbf62b3",
+         intel: "319ae3fac51ddc8a43d7376c5e5dfe3f5698fb9a2e604cf3f505b0bf4f836933"
 
   url "https://github.com/vishal-9878/dynakube/releases/download/v#{version}/dynakube-#{version}-macos-#{arch}.pkg"
   name "DynaKube"
