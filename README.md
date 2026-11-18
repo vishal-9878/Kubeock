@@ -1,12 +1,32 @@
-<p align="center"><img src="packaging/icons/128.png" width="112" alt="DynaKube"></p>
+<p align="center"><img src="docs/logo.png" width="132" alt="DynaKube logo"></p>
 
 <h1 align="center">DynaKube</h1>
 
-<p align="center"><b>Agentless desktop app and CLI for Docker, PM2 and Kubernetes across many servers, using only SSH.</b></p>
+<p align="center"><b>One desktop app for Docker, PM2 and Kubernetes on all your servers — agentless, only SSH.</b></p>
 
-> **Formerly dctl.** The app was renamed to DynaKube in v0.6.0. Updating keeps everything: servers and settings move from `~/.config/dctl` to `~/.config/dynakube` on the first start, and the old `dctl` / `dctl-ui` commands and `DCTL_*` variables still work. See [Coming from dctl](#coming-from-dctl).
+<p align="center">
+  <a href="https://github.com/vishal-9878/dynakube/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/vishal-9878/dynakube?color=4b3be6&label=release"></a>
+  <img alt="Platforms" src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-3f7cf7">
+  <img alt="Python" src="https://img.shields.io/badge/python-3.8%2B-1ea7ff">
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-4b3be6"></a>
+</p>
 
-DynaKube runs on *your* machine. The servers need nothing new: no agent, no daemon, no open ports, no package to install. If you can `ssh` into a server and it has Docker or PM2, DynaKube can manage it.
+<p align="center"><img src="docs/screenshots/home.png" alt="DynaKube home page: servers, groups and live health" width="900"></p>
+
+DynaKube runs on *your* machine. The servers need nothing new: no agent, no daemon, no open ports, no package to install. If you can `ssh` into a server and it has Docker, PM2 or Kubernetes, DynaKube can manage it.
+
+> **Formerly Adheera (and before that dctl).** Updating keeps everything — servers, groups, settings, tabs and shortcuts move to `~/.config/dynakube` on the first start, and the old commands and environment variables still work. See [Coming from Adheera or dctl](#coming-from-adheera-or-dctl).
+
+## Highlights
+
+| | |
+|---|---|
+| **Docker** | Containers of every server in one place, compose editing with validation and diff, logs, exec, files, images / volumes / networks |
+| **PM2** | Every PM2 daemon of every Linux user, restarts, logs of many processes together |
+| **Kubernetes** | Lens-like cluster view: workloads, pods, logs, shells, node shells, files in pods, Helm, port forwards, several namespaces at once |
+| **Servers** | Groups and nested subgroups, tags, protected servers, server tabs, a web terminal with split view, file browser, server-to-server copy, tunnels |
+| **Databases & tools** | MySQL / MariaDB export / import and a read-only SQL runner, disk cleanup, systemd services, run a command on many servers |
+| **Safe by default** | Listens on 127.0.0.1 only, passwords kept in memory only, typed confirmation for destructive actions, optional PIN lock |
 
 It is a good fit when:
 
@@ -15,7 +35,12 @@ It is a good fit when:
 - PM2 processes run as different Linux users (root, app users), and you can only log in as yourself;
 - some servers have restrictive sudoers rules, for example shells are not allowed through sudo.
 
-DynaKube is a **desktop app** with its own window (Linux, macOS, Windows), plus a Bash CLI (`dynakube`). The app is written in Python using only the standard library, and shows its interface in a native window through [pywebview](https://pywebview.flowrl.com/).
+DynaKube is a **desktop app** with its own window (Linux, macOS, Windows), plus a Bash CLI (`dynakube`). It is written in Python using only the standard library, and shows its interface in a native window through [pywebview](https://pywebview.flowrl.com/).
+
+<table>
+<tr><td><img src="docs/screenshots/welcome.png" alt="Welcome page on first start"></td><td><img src="docs/screenshots/home-light.png" alt="Light theme"></td></tr>
+<tr><td align="center"><sub>First start</sub></td><td align="center"><sub>Light theme (10 themes and 7 accent colours)</sub></td></tr>
+</table>
 
 ---
 
@@ -177,16 +202,15 @@ pipx install "https://github.com/vishal-9878/dynakube/archive/refs/heads/main.ta
 
 The installers use pipx when it is available. Otherwise they create a private virtualenv (`~/.local/share/dynakube` or `%LOCALAPPDATA%\dynakube`), so your system Python is not touched.
 
-### Coming from dctl
+### Coming from Adheera or dctl
 
-DynaKube was called **dctl** until v0.6.0. Update the way you installed it and everything carries over:
+DynaKube was called **Adheera** until v0.6.9, and **dctl** before v0.6.0. Update the way you installed it and everything carries over:
 
-- **APT:** the project moved to a new GitHub repository (`vishal-9878/dynakube`), and the APT repository with it. Run the two lines from [APT repository](#ubuntu--debian-apt-repository-automatic-updates) again (they point to the new address), then `sudo apt update && sudo apt upgrade`. The old `dctl` package is replaced by `dynakube`. Remove the old source: `sudo rm /etc/apt/sources.list.d/dctl.list /usr/share/keyrings/dctl.gpg`.
-- **Homebrew:** `brew uninstall --cask dctl && brew untap vishal-9878/dctl`, then `brew tap vishal-9878/dynakube https://github.com/vishal-9878/dynakube && brew install --cask dynakube`.
-- **Windows setup / macOS .pkg / install script:** install the new version; it replaces the old dctl app.
-- Servers, settings, open tabs, shortcuts and history are moved from `~/.config/dctl` to `~/.config/dynakube` on the first start (the old path is left as a link). Database backups on servers move from `~/dctl-db-backups` to `~/dynakube-db-backups` the first time you open Databases there.
-- `dctl` and `dctl-ui` keep working as aliases of `dynakube` and `dynakube-ui`, and `DCTL_*` environment variables are still read.
-
+- **APT:** the project lives in a new GitHub repository (`vishal-9878/dynakube`), and its APT repository with it. Run the two lines from [APT repository](#ubuntu--debian-apt-repository-automatic-updates) (they point to the new address), then `sudo apt update && sudo apt upgrade`. The old `adheera` / `dctl` package is replaced by `dynakube`. Remove the old source: `sudo rm /etc/apt/sources.list.d/adheera.list /usr/share/keyrings/adheera.gpg` (or `dctl.list` / `dctl.gpg`).
+- **Homebrew:** `brew uninstall --cask adheera && brew untap vishal-9878/adheera`, then `brew tap vishal-9878/dynakube https://github.com/vishal-9878/dynakube && brew install --cask dynakube`.
+- **Windows setup / macOS .pkg / install script:** install the new version; it replaces the old app.
+- Servers, groups, settings, open tabs, shortcuts and history move from `~/.config/adheera` (or `~/.config/dctl`) to `~/.config/dynakube` on the first start; the old paths are left as links. Database backups on servers move to `~/dynakube-db-backups` the first time you open Databases there.
+- `adheera`, `adheera-ui`, `dctl` and `dctl-ui` keep working as aliases of `dynakube` and `dynakube-ui`, and `ADHEERA_*` / `DCTL_*` environment variables are still read.
 
 To update: `sudo apt upgrade` (APT repository), `brew upgrade --cask dynakube` (Homebrew), or install the newer release file / run the install command again.
 
@@ -325,6 +349,24 @@ ssh -L 8765:127.0.0.1:8765 your-workstation
 
 ---
 
+## Project layout
+
+```
+src/dynakube/
+  ui.py           entry point (dynakube-ui)        server.py    local HTTP server, routes, app window
+  core.py         settings, SSH, sudo, helpers      servers.py   pages, groups, add / edit / import servers
+  docker.py       containers, compose, resources    pm2.py       PM2 daemons and processes
+  files.py        file browser, editor, upload      transfer.py  server-to-server copy
+  terminal.py     web terminal (WebSocket + pty)    tunnels.py   port forwarding
+  databases.py    MySQL / MariaDB                   services.py  systemd
+  access.py       protected servers, app lock       tools.py     disk cleanup, run on many, search
+  k8s.py          Kubernetes page backend           dynakube.sh  the Bash CLI
+  web/            index.html, css/, js/ (one file per feature, joined in order), logo.svg
+packaging/        installers (deb, macOS pkg, Windows setup, Homebrew cask, APT repo), make_icon.py
+```
+
+The web page is built from `web/` when DynaKube starts and again whenever a file there changes, so UI work needs no restart. The logo and all icons are drawn by `packaging/make_icon.py`.
+
 ## Building the installers
 
 GitHub Actions builds all installers (`.github/workflows/release.yml`). To publish a release:
@@ -333,8 +375,8 @@ GitHub Actions builds all installers (`.github/workflows/release.yml`). To publi
 2. Tag and push:
 
    ```bash
-   git tag v0.1.0
-   git push origin main v0.1.0
+   git tag v1.0.0
+   git push origin main v1.0.0
    ```
 
 The workflow builds the `.deb` on Ubuntu, the setup `.exe` on Windows (PyInstaller + Inno Setup) and the `.pkg` on macOS (arm64 and Intel), then attaches them to a GitHub Release.
@@ -345,7 +387,7 @@ After the release, two more jobs run:
 - **APT repository:** builds a signed APT repository from the `.deb` and publishes it on the `gh-pages` branch (GitHub Pages).
 - **Homebrew:** updates `Casks/dynakube.rb` on `main` with the new version and checksums. Run `git pull` afterwards.
 
-One-time setup for the APT repository:
+One-time setup for the APT repository (needed again for a new repository):
 
 1. Create the signing key: `packaging/apt/make-key.sh` (writes `dynakube-apt-signing-key.asc`).
 2. GitHub → repo **Settings → Secrets and variables → Actions → New repository secret**: name `APT_GPG_PRIVATE_KEY`, value = the whole file. Then delete the file.
