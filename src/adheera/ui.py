@@ -4910,6 +4910,7 @@ function openKeys(){const km=keymap(),K=k=>`<kbd>${esc(k)}</kbd>`;
 
 // ---------- what's new ----------
 const WHATSNEW=[
+  {v:'0.6.7',items:['Servers are <b>sorted by name</b> automatically (A→Z, web-2 before web-10)']},
   {v:'0.6.6',items:['<b>Subgroups inside subgroups</b>: nest groups up to 10 levels deep (Production › India › Mumbai …); the header shows the full path and Move to… shows the whole tree','Server tiles show the <b>full server name</b> (long names wrap instead of being cut off); the ⋯ menu now appears on the tile corner']},
   {v:'0.6.5',items:['Select servers → <b>Move to…</b> is now a proper menu: it no longer jumps into whatever group the mouse passes over (the page refresh used to break the open dropdown)']},
   {v:'0.6.4',items:['<b>Kubernetes namespaces</b>: search the namespace list, and tick <b>several namespaces</b> at once (click a name for just that one)','Code editors: the <b>selection is clearly visible</b> now, and the same text elsewhere in the file gets a soft highlight']},
@@ -5029,7 +5030,7 @@ async function loadHome(check){
   renderHome();bgScan(check);
 }
 const PGT={docker:'Docker',pm2:'PM2',k8s:'Kubernetes'};
-function applyPage(j){S.layout=j.layout;S.layoutPage=S.page;S.known=j.known||[];S.fleet=j.servers}
+function applyPage(j){S.layout=j.layout;S.layoutPage=S.page;S.known=(j.known||[]).sort((a,b)=>byName(a.name,b.name));S.fleet=(j.servers||[]).sort((a,b)=>byName(a.name,b.name))}
 function mergeFleet(list){const by=Object.fromEntries((list||[]).map(x=>[x.name,x]));S.fleet=S.fleet.map(x=>by[x.name]||x)}
 function renderPTabs(){$$('#ptabs a').forEach(a=>a.classList.toggle('on',a.dataset.pg===S.page))}
 $('#ptabs').onclick=async e=>{const a=e.target.closest('[data-pg]');if(!a)return;if(!EMBED&&WT.cur)wtShow(null);
@@ -5051,7 +5052,7 @@ function renderHome(quiet){
   const t=S.lastCheck?S.lastCheck.toLocaleTimeString():'';let i=0;
   const hadFocus=document.activeElement&&document.activeElement.id==='hq',caret=hadFocus?document.activeElement.selectionStart:0;
   if(S.hgroup&&!L.groups.some(g=>g.name===S.hgroup))S.hgroup=null;
-  const tiles=(names,g)=>`<div class="tgrid">${names.filter(n=>by[n]).map(n=>stile(by[n],++i)).join('')}
+  const tiles=(names,g)=>`<div class="tgrid">${names.filter(n=>by[n]).sort(byName).map(n=>stile(by[n],++i)).join('')}
       ${g!==null?`<div class="stile ttile-add" data-addg="${esc(g)}" style="--d:${(++i)*25}ms">${ic('plus',16)} <b>Add server${g?` to ${esc(g)}`:''}</b></div>`:''}</div>`;
   const online=names=>names.filter(n=>by[n]&&!OFF.includes(by[n].state)&&!notChecked(by[n])).length;
   const empty=!L.ungrouped.length&&!L.groups.length,q=(S.hq||'').toLowerCase().trim();
@@ -5087,6 +5088,8 @@ function renderHome(quiet){
   $('#hrefresh').onclick=e=>busy(e.currentTarget,()=>loadHome(true));$('#hadd').onclick=()=>addServer(S.hgroup||'');$('#hio').onclick=openServerIO;$('#hgroup').onclick=newGroup;
   $('#hsel').onclick=()=>selMode(!S.sel);$('#home').classList.toggle('selmode',!!S.sel);selBar();
 }
+// servers are always shown A→Z, numbers in natural order (web-2 before web-10)
+function byName(a,b){return (byName.c||(byName.c=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'}))).compare(a,b)}
 const subsOf=(L,n)=>L.groups.filter(g=>g.parent===n),
   gAll=(L,g,seen=new Set())=>seen.has(g.name)?[]:(seen.add(g.name),[...g.servers,...subsOf(L,g.name).flatMap(x=>gAll(L,x,seen))]),
   gPath=(L,n)=>{const out=[];while(n&&!out.includes(n)){const g=L.groups.find(x=>x.name===n);if(!g)break;out.unshift(n);n=g.parent}return out},
@@ -6430,7 +6433,7 @@ async function openRun(pre){
   let idx;try{idx=await ensureIndex(false)}catch(_){}
   try{R.cmds=(await api('/api/cmds',{})).cmds}catch(_){R.cmds=[]}
   const lay=await getLayouts();
-  const grp=(pg)=>{const L=lay[pg];if(!L)return'';const blocks=[];if(L.ungrouped.length)blocks.push(['',L.ungrouped]);L.groups.forEach(g=>g.servers.length&&blocks.push([gPath(L,g.name).join(' › ')||g.name,g.servers]));
+  const grp=(pg)=>{const L=lay[pg];if(!L)return'';const blocks=[];if(L.ungrouped.length)blocks.push(['',[...L.ungrouped].sort(byName)]);L.groups.forEach(g=>g.servers.length&&blocks.push([gPath(L,g.name).join(' › ')||g.name,[...g.servers].sort(byName)]));
     return blocks.map(([g,arr])=>`<div class="rg"><label class="rgh"><input type="checkbox" data-rgall="${esc(arr.join(','))}"> ${ic(pg==='pm2'?'bolt':'box',13)} ${esc(PGT[pg])}${g?` · ${esc(g)}`:''}</label>
       ${arr.map(n=>`<label class="rs"><input type="checkbox" value="${esc(n)}" ${R.sel.has(n)?'checked':''}>${esc(n)}</label>`).join('')}</div>`).join('')};
   modal(`<h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('term',18)}</span> Run command on servers</h3>
