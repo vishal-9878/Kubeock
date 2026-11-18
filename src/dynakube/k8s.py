@@ -1,4 +1,4 @@
-"""Kubernetes page for Adheera (Lens-like): clusters from this computer's kubeconfig and from servers
+"""Kubernetes page for DynaKube (Lens-like): clusters from this computer's kubeconfig and from servers
 reached over SSH (kubectl / k3s / microk8s on the server). Nothing is installed anywhere: everything
 runs through the kubectl (and helm) that already exist locally or on the server."""
 import atexit
@@ -17,7 +17,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-U = None          # the adheera.ui module (set by init)
+U = None          # the dynakube.ui module (set by init)
 
 
 def init(ui):
@@ -1133,9 +1133,9 @@ def node_shell_argv(cid, node, confirm=""):
     kind, name = parse_cid(cid)
     node = chk_name(node)
     U.guard({"confirm_server": confirm or ""}, name, f"open a root shell on node {node}")
-    pod = "adheera-node-shell-" + secrets.token_hex(3)
+    pod = "dynakube-node-shell-" + secrets.token_hex(3)
     man = json.dumps({"apiVersion": "v1", "kind": "Pod", "metadata": {"name": pod, "namespace": "kube-system",
-                      "labels": {"app.kubernetes.io/managed-by": "adheera"}},
+                      "labels": {"app.kubernetes.io/managed-by": "dynakube"}},
                       "spec": {"nodeName": node, "hostPID": True, "hostNetwork": True, "hostIPC": True,
                                "restartPolicy": "Never", "terminationGracePeriodSeconds": 0,
                                "activeDeadlineSeconds": 12 * 3600, "tolerations": [{"operator": "Exists"}],
@@ -1206,9 +1206,9 @@ def _fs_target(d, opening=False):
 
 def _node_helper(cid, node, d):
     U.guard(d, gkey(cid), f"open the files of node {node} (as root)")
-    pod = "adheera-node-files-" + secrets.token_hex(3)
+    pod = "dynakube-node-files-" + secrets.token_hex(3)
     man = {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": pod, "namespace": "kube-system",
-           "labels": {"app.kubernetes.io/managed-by": "adheera"}},
+           "labels": {"app.kubernetes.io/managed-by": "dynakube"}},
            "spec": {"nodeName": node, "hostPID": True, "restartPolicy": "Never", "terminationGracePeriodSeconds": 0,
                     "activeDeadlineSeconds": NODE_FILES_TTL, "tolerations": [{"operator": "Exists"}],
                     "containers": [{"name": "files", "image": NODE_IMG, "command": ["sleep", str(NODE_FILES_TTL)],

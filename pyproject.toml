@@ -3,7 +3,7 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "adheera"
+name = "dynakube"
 dynamic = ["version"]
 description = "Agentless Docker, PM2 & Kubernetes dashboard for many servers - only SSH needed"
 readme = "README.md"
@@ -11,7 +11,7 @@ license = { text = "MIT" }
 authors = [{ name = "Vishal Singh" }]
 requires-python = ">=3.8"
 dependencies = ["pywebview>=5"]   # native app window; falls back to a browser window if unavailable
-keywords = ["docker", "pm2", "ssh", "devops", "dashboard", "agentless", "docker-compose", "kubernetes", "k8s", "helm", "adheera", "dctl"]
+keywords = ["docker", "pm2", "ssh", "devops", "dashboard", "agentless", "docker-compose", "kubernetes", "k8s", "helm", "dynakube", "adheera"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "License :: OSI Approved :: MIT License",
@@ -24,10 +24,12 @@ classifiers = [
 ]
 
 [project.scripts]
-adheera = "adheera.cli:main"
-adheera-ui = "adheera.ui:main"
-dctl = "adheera.cli:main"          # old names (renamed from dctl), kept so scripts and habits keep working
-dctl-ui = "adheera.ui:main"
+dynakube = "dynakube.cli:main"
+dynakube-ui = "dynakube.ui:main"
+adheera = "dynakube.cli:main"       # old names (dctl -> Adheera -> DynaKube), kept so scripts and habits keep working
+adheera-ui = "dynakube.ui:main"
+dctl = "dynakube.cli:main"
+dctl-ui = "dynakube.ui:main"
 
 [tool.setuptools]
 package-dir = { "" = "src" }
@@ -36,7 +38,7 @@ package-dir = { "" = "src" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-adheera = ["adheera.sh", "icon.png"]
+dynakube = ["dynakube.sh", "icon.png", "web/*.html", "web/*.svg", "web/css/*.css", "web/js/*.js"]
 
 [tool.setuptools.dynamic]
-version = { attr = "adheera.__version__" }
+version = { attr = "dynakube.__version__" }

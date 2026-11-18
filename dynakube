@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Run the dynakube CLI straight from a git clone (no install needed).
+src="$0"
+while [ -L "$src" ]; do t=$(readlink "$src"); case "$t" in /*) src="$t";; *) src="$(dirname "$src")/$t";; esac; done
+here=$(cd "$(dirname "$src")" && pwd)
+export PYTHONPATH="$here/src${PYTHONPATH:+:$PYTHONPATH}" DYNAKUBE_PY="${DYNAKUBE_PY:-python3}"
+exec bash "$here/src/dynakube/dynakube.sh" "$@"

@@ -1,104 +1,3 @@
-"""Frontend (CSS + JS) of the Kubernetes page. Injected into adheera.ui.HTML."""
-
-K8S_CSS = r"""
-#k8v{display:flex;flex-direction:column;min-height:0}
-#k8v.view{overflow:hidden}
-.k8home{padding:34px clamp(16px,4vw,48px) 60px;overflow:auto;flex:1}
-.kcard{min-height:170px;gap:10px}
-.kcard .sc-name{font-size:15px}
-.kcard .ksub{font:11.5px var(--mono);color:var(--dim);word-break:break-all;line-height:1.4}
-.kcard .kst{font-size:12.5px;color:var(--mut);display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:auto}
-.kcard .kst b{color:var(--fg)}
-.kcard .kerr{color:var(--badt);font-size:12px;word-break:break-word;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-.kbadge{font:600 10px var(--sans);letter-spacing:.5px;text-transform:uppercase;padding:3px 7px;border-radius:6px;background:rgba(var(--wx),.06);color:var(--mut)}
-.kbadge.cur{background:rgba(34,227,161,.12);color:var(--ok)}.kbadge.ssh{background:rgba(95,168,255,.12);color:color-mix(in srgb,#5fa8ff 75%,var(--fg))}
-.k8wrap{flex:1;display:flex;min-height:0}
-.k8nav{width:228px;flex:none;border-right:1px solid var(--line);overflow:auto;padding:14px 10px 30px;background:rgba(var(--dx),.35)}
-.k8nav .kcl{display:flex;gap:10px;align-items:center;padding:6px 8px 14px;border-bottom:1px solid var(--line);margin-bottom:8px}
-.k8nav .kcl b{font-size:13.5px;word-break:break-all;line-height:1.25}
-.k8nav h5{margin:12px 8px 4px;font:600 10.5px var(--sans);letter-spacing:.8px;text-transform:uppercase;color:var(--dim)}
-.k8nav a{display:flex;align-items:center;gap:9px;padding:6px 10px;border-radius:8px;cursor:pointer;color:var(--mut);font-weight:500;font-size:13px}
-.k8nav a:hover{color:var(--fg);background:rgba(var(--wx),.04)}
-.k8nav a.on{color:var(--fg);background:rgba(var(--a1rgb),.16);box-shadow:inset 2px 0 0 var(--at)}
-.k8main{flex:1;display:flex;flex-direction:column;min-width:0}
-.k8head{display:flex;align-items:center;gap:10px;padding:16px clamp(14px,2vw,24px) 10px;flex-wrap:wrap}
-.k8head h2{margin:0;font-size:21px;font-weight:800;letter-spacing:-.4px;display:flex;align-items:center;gap:10px}
-.k8head h2 span{font:500 12px var(--mono);color:var(--mut);padding:2px 8px;border-radius:7px;background:rgba(var(--wx),.06)}
-.k8head .search{min-width:200px;max-width:360px}
-.k8head select{max-width:220px}
-.k8nsb{max-width:260px}.k8nsb span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:190px}
-.k8nsp{position:fixed;z-index:120;width:300px;max-width:calc(100vw - 16px);padding:8px;background:var(--pn2,rgba(var(--pn),.98));background:rgba(var(--pn),.98);border:1px solid var(--line2);border-radius:12px;box-shadow:var(--shadow);backdrop-filter:blur(14px)}
-.k8nsp .search{width:100%;max-width:none}
-.k8nsl{max-height:min(380px,60vh);overflow:auto;margin-top:6px}
-.k8nso{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;cursor:pointer;font-size:13px}
-.k8nso:hover,.k8nso.hi{background:rgba(var(--a1rgb),.12)}.k8nso.on{color:var(--fg);font-weight:600}
-.k8nso input{margin:0;flex:none;width:15px;height:15px;cursor:pointer}.k8nsc{width:15px;display:inline-flex;justify-content:center;color:var(--at)}
-.k8nsf{padding:6px 8px 2px;border-top:1px solid var(--line);margin-top:6px}
-.k8body{flex:1;overflow:auto;padding:0 clamp(14px,2vw,24px) 60px}
-table.kt{width:100%;border-collapse:separate;border-spacing:0;font-size:12.8px;background:var(--glass);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
-.kt th{position:sticky;top:0;z-index:1;background:rgba(var(--pn),.98);text-align:left;font-weight:600;color:var(--mut);font-size:11.5px;letter-spacing:.3px;padding:9px 10px;border-bottom:1px solid var(--line2);white-space:nowrap;cursor:pointer;user-select:none}
-.kt th:hover{color:var(--fg)}.kt th.srt::after{content:" ↓";color:var(--at)}.kt th.srt.up::after{content:" ↑"}
-.kt td{padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:middle;max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.kt tr:last-child td{border-bottom:0}
-.kt tbody tr{cursor:pointer;transition:background .1s}
-.kt tbody tr:hover{background:rgba(var(--a1rgb),.07)}
-.kt tbody tr.on{background:rgba(var(--a1rgb),.15)}
-.kt tbody tr.pk{background:rgba(var(--a1rgb),.07)}
-.kt td.kn{font-weight:600;color:var(--fg)}
-.kt td.kn i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px;background:var(--dim);vertical-align:1px}
-.kt td.kn i.ok{background:var(--ok);box-shadow:0 0 8px rgba(34,227,161,.6)}.kt td.kn i.warn{background:var(--warn)}.kt td.kn i.bad{background:var(--bad);box-shadow:0 0 8px rgba(255,77,109,.6)}
-.kt td.msg{white-space:normal;max-width:520px;min-width:240px;line-height:1.4}
-.kt .w0{width:28px;padding-right:0}
-.kt td.ka{text-align:right;white-space:nowrap;padding:4px 8px}
-.kt td.ka .icon-btn{opacity:0;transition:opacity .1s}.kt tr:hover td.ka .icon-btn{opacity:1}
-.kc-ok{color:var(--ok)}.kc-warn{color:var(--warn)}.kc-bad{color:var(--badt)}.kc-dim{color:var(--dim)}
-.kbar{display:inline-flex;align-items:center;gap:8px}.kbar i{display:inline-block;width:46px;height:5px;border-radius:4px;background:rgba(var(--wx),.08);overflow:hidden}
-.kbar i b{display:block;height:100%;border-radius:4px}
-#k8d{position:fixed;top:0;right:0;bottom:0;width:min(900px,100vw);z-index:20;background:rgba(var(--pn),.94);backdrop-filter:blur(22px);border-left:1px solid var(--line2);
-  box-shadow:-30px 0 80px -20px rgba(0,0,0,.8);display:flex;flex-direction:column;animation:slide .28s cubic-bezier(.2,.8,.2,1)}
-#k8d .dr-head{padding:20px 22px 8px}
-#k8d .kdbody{flex:1;overflow:auto;padding:12px 22px 30px;min-height:0;display:flex;flex-direction:column}
-#k8d pre.kpre{margin:0;font:12px/1.55 var(--mono);white-space:pre-wrap;word-break:break-word;color:#cfd3e4;background:rgba(5,6,10,.6);border:1px solid var(--line);border-radius:12px;padding:14px;flex:1;overflow:auto}
-#k8d pre.kpre .k{color:var(--at)}
-.kfbar{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}.kfbar select{width:auto;max-width:200px}
-#kfpath{flex:1;min-width:140px;font-size:12.5px}
-.kflist{flex:1;min-height:220px;overflow:auto;border:1px solid var(--line);border-radius:12px;outline:none}
-.kflist:focus-visible{border-color:var(--line2)}
-.kfrow{display:grid;grid-template-columns:20px minmax(120px,1fr) 66px 74px auto;gap:10px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--line);font-size:13px;user-select:none;cursor:default}
-.kfrow:last-child{border-bottom:0}.kfrow:hover{background:rgba(var(--a1rgb),.06)}.kfrow.on{background:rgba(var(--a1rgb),.17)}
-.kfrow.cut{opacity:.45}.kfrow.dropin{outline:2px solid var(--a1);outline-offset:-2px;background:rgba(var(--a1rgb),.14)}
-.kfrow.dir .fbic{color:var(--at)}.kfrow.file .fbic{color:var(--mut)}.kfrow .fbic{display:inline-flex}.kfrow.dir .fbname{font-weight:600}
-.kfrow .fbacts{opacity:.35}.kfrow:hover .fbacts,.kfrow.on .fbacts{opacity:1}
-.kfsel{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;padding:7px 10px;border-radius:10px;background:rgba(var(--a1rgb),.1);border:1px solid rgba(var(--a1rgb),.3);font-size:13px}
-.kfdrop{display:none;position:sticky;bottom:8px;margin:8px auto 0;width:max-content;max-width:90%;padding:8px 14px;border-radius:10px;background:var(--a1);color:#fff;font-weight:600;font-size:12.5px;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#kdb.kfdz .kflist{outline:2px dashed var(--a1);outline-offset:-4px}#kdb.kfdz .kfdrop{display:block}
-@media (max-width:700px){.kfrow{grid-template-columns:20px 1fr auto}.kfrow>span:nth-child(3),.kfrow>span:nth-child(4){display:none}}
-#k8d .kyaml{flex:1;min-height:300px;border:1px solid var(--line);border-radius:12px;overflow:hidden}
-#k8d .kyaml .CodeMirror{height:100%;font:12.5px/1.5 var(--mono)}
-.klogbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
-.klogbar .search{min-width:160px;flex:1}
-.kdata{display:flex;flex-direction:column;gap:10px}
-.kdata .ksv{border:1px solid var(--line);border-radius:12px;background:rgba(5,6,10,.5);overflow:hidden}
-.kdata .ksv .kh{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);font:600 12px var(--mono)}
-.kdata .ksv pre{margin:0;padding:10px 12px;font:12px/1.5 var(--mono);white-space:pre-wrap;word-break:break-all;max-height:300px;overflow:auto;color:#cfd3e4}
-.kov{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;margin-bottom:16px}
-.kov .kbox{background:var(--glass);border:1px solid var(--line);border-radius:var(--r);padding:16px}
-.kov .kbox h4{margin:0 0 10px;font-size:12px;color:var(--mut);font-weight:600;letter-spacing:.4px;text-transform:uppercase;display:flex;gap:8px;align-items:center}
-.kov .big{font-size:30px;font-weight:800;letter-spacing:-1px}
-.kov .big small{font-size:14px;color:var(--mut);font-weight:500;letter-spacing:0}
-.kres{display:flex;flex-direction:column;gap:9px}
-.kres .rl{display:flex;justify-content:space-between;font-size:12px;color:var(--mut)}.kres .rl b{color:var(--fg);font-weight:600}
-.kres .rb{height:7px;border-radius:5px;background:rgba(var(--wx),.07);overflow:hidden}.kres .rb i{display:block;height:100%;border-radius:5px}
-.kdots{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--mut)}.kdots span{display:inline-flex;gap:6px;align-items:center}.kdots i{width:8px;height:8px;border-radius:50%;display:inline-block}
-#k8bulk{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:15;display:flex;gap:10px;align-items:center;padding:10px 14px;border-radius:14px;background:rgba(var(--pn),.97);border:1px solid var(--line2);box-shadow:var(--shadow)}
-.kpf{display:flex;gap:12px;align-items:center;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--glass);margin-bottom:10px}
-.ktpl{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
-.kcm{height:52vh;border:1px solid var(--line);border-radius:12px;overflow:hidden}.kcm .CodeMirror{height:100%;font:12.5px/1.5 var(--mono)}
-.kcm textarea{width:100%;height:100%;background:#05060a;color:#d7dbea;border:0;font:12.5px/1.5 var(--mono);padding:10px;resize:none}
-@media (max-width:820px){.k8nav{display:none}}
-"""
-
-K8S_JS = r"""
 // ---------- Kubernetes (Lens-like) ----------
 const K={clusters:[],info:{},cid:null,kind:'overview',ns:'',q:'',data:null,sel:null,pick:new Set(),timer:null,nsList:[],sort:null,live:true,
   showHidden:false,kubectl:true,helm:false,known:[],cfilter:'',seq:0,busy:false,cr:null,cm:null,yorig:'',logT:null};
@@ -194,7 +93,7 @@ function k8CMenu(c){
     await api('/api/k8s_cfg',{op:'remove_ssh',server:c.name}).catch(e=>toast(esc(e.message),'bad'));k8Home()})}
 function k8AddSsh(){
   modal(`<div class="form"><h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('k8s',18)}</span> Add cluster from a server</h3>
-   <p>Pick a server that runs <b>kubectl</b>, <b>k3s</b> or <b>microk8s</b>. Adheera runs kubectl there over SSH — nothing is installed. Clusters in your local kubeconfig show up automatically.</p>
+   <p>Pick a server that runs <b>kubectl</b>, <b>k3s</b> or <b>microk8s</b>. DynaKube runs kubectl there over SSH — nothing is installed. Clusters in your local kubeconfig show up automatically.</p>
    ${K.known.length?`<div class="pick" id="k8pick">${K.known.map(k=>`<label class="pk"><input type="radio" name="k8s" value="${esc(k.name)}" style="width:16px!important;accent-color:#7c5cff"><div><b>${esc(k.name)}</b><span class="mono">${esc(k.host)}</span></div></label>`).join('')}</div>`
      :'<div class="note">No servers yet. Add one on the Docker or PM2 page first.</div>'}
    <div id="k8aerr" class="err" style="margin-top:10px"></div>
@@ -346,7 +245,7 @@ function renderK8Over(o){if(!$('#k8body'))return;$('#k8cnt').textContent=K.ns?kN
 
 // ---- port forwards ----
 function renderK8Pf(list){if(!$('#k8body'))return;$('#k8cnt').textContent=list.length;
-  $('#k8body').innerHTML=`<p class="mut small" style="margin-top:0">Open a forward from a Pod, Service or Deployment (detail panel → <b>Port forward</b>). Forwards run on this computer while Adheera is open.</p>`+
+  $('#k8body').innerHTML=`<p class="mut small" style="margin-top:0">Open a forward from a Pod, Service or Deployment (detail panel → <b>Port forward</b>). Forwards run on this computer while DynaKube is open.</p>`+
    (list.length?list.map(f=>{const c=K.clusters.find(x=>x.id===f.cid);return `<div class="kpf"><span class="pulse ${f.dead?'st-error':'st-ok'}" style="margin:0"></span>
      <div class="grow" style="min-width:0"><b>${esc(f.kind.replace(/s$/,''))}/${esc(f.name)}</b> <span class="dim">· ${esc(f.ns)} · ${esc(c?kShort(c.name):f.cid)}</span><div class="mono small">127.0.0.1:${f.local} → ${f.port}${f.dead?' <span class="kc-bad">stopped</span>':''}</div></div>
      ${f.dead?'':`<a class="btn sm" href="http://127.0.0.1:${f.local}/" target="_blank" rel="noopener">${ic('globe',13)} Open</a><button class="btn sm ghost" data-cp="127.0.0.1:${f.local}">${ic('copy',13)}</button>`}
@@ -381,7 +280,7 @@ function kPrompt(title,label,val,type){return new Promise(res=>{
   const ok=()=>{const v=$('#d2v').value.trim();closeDlg2();res(v===''?null:v)};
   $('#d2yes').onclick=ok;$('#d2v').onkeydown=e=>{if(e.key==='Enter')ok()};$('#d2no').onclick=()=>{closeDlg2();res(null)};setTimeout(()=>{$('#d2v').focus();$('#d2v').select()},30)})}
 async function kNodeShell(o){const cl=kCl();
-  if(!await confirmBox(`Open a <b>root shell on node ${esc(o.name)}</b>?<br><br><span class="small dim">Adheera starts a privileged pod (<code>busybox</code>, in <code>kube-system</code>) on that node which enters the node's namespaces, like Lens does. You get root on the node itself. The pod is deleted when you exit or close the shell.</span>`,'Open node shell'))return;
+  if(!await confirmBox(`Open a <b>root shell on node ${esc(o.name)}</b>?<br><br><span class="small dim">DynaKube starts a privileged pod (<code>busybox</code>, in <code>kube-system</code>) on that node which enters the node's namespaces, like Lens does. You get root on the node itself. The pod is deleted when you exit or close the shell.</span>`,'Open node shell'))return;
   let confirm='';if(cl.protected){if(!await protectConfirm(cl.name,'open a root shell on node '+o.name))return;confirm=cl.name}
   openTerm(kShort(cl.name),{container:'node › '+o.name,k8s:{cid:K.cid,node:o.name,confirm}})}
 async function kShell(o){const cs=(o.row.x&&o.row.x.containers)||[];let c=cs[0]||'';
@@ -450,7 +349,7 @@ async function kTab(t){const s=K.sel;if(!s)return;
   if(t==='overview'){body.innerHTML=load;try{const j=await api('/api/k8s_describe',base);if(K.sel!==s||s.tab!==t)return;
       body.innerHTML=`<pre class="kpre">${esc(j.text).replace(/^([A-Z][\w ()/-]*:)/gm,'<span class="k">$1</span>')}</pre>`}catch(e){fail(e)}return}
   if(t==='yaml'){body.innerHTML=load;try{const j=await api('/api/k8s_yaml',base);if(K.sel!==s||s.tab!==t)return;K.yorig=j.yaml;
-      body.innerHTML=`<div class="row" style="margin-bottom:10px"><span class="dim small grow">Edit and save — Adheera runs <code>kubectl replace</code>. If someone changed it meanwhile, saving fails instead of overwriting.</span>
+      body.innerHTML=`<div class="row" style="margin-bottom:10px"><span class="dim small grow">Edit and save — DynaKube runs <code>kubectl replace</code>. If someone changed it meanwhile, saving fails instead of overwriting.</span>
         <button class="btn sm ghost" id="kyrel">${ic('restart',13)} Reload</button><button class="btn sm primary" id="kysave">${ic('check',13)} Save</button></div><div class="kyaml" id="kyed"></div>`;
       if(window.CodeMirror)K.cm=CodeMirror($('#kyed'),{value:j.yaml,mode:'yaml',theme:'material-darker',lineNumbers:true,indentUnit:2,tabSize:2,
         extraKeys:{'Ctrl-S':()=>$('#kysave').click(),'Cmd-S':()=>$('#kysave').click(),Tab:cm=>cm.replaceSelection('  ')}});
@@ -517,7 +416,7 @@ function kFsUrl(t,path,k,inline){const p=new URLSearchParams({...t,path,t:TOKEN,
 document.addEventListener('paste',e=>{if(!K.fsPaste)return;const tg=e.target;if(tg&&tg.closest&&tg.closest('input,textarea,select,.CodeMirror,.xterm,#modal:not(.hidden),#modal2'))return;K.fsPaste(e)});
 async function kFiles(s,body){const cs=((s.row||{}).x||{}).containers||[],node=s.kind==='nodes';
   const f=s.fs||(s.fs={c:cs[0]||'',path:null,data:null,q:'',sel:new Set(),last:-1,confirm:''});
-  if(node&&!f.ok){body.innerHTML=`<div class="note" style="line-height:1.6"><b>${ic('folder',15)} Files on node ${esc(s.name)}</b><br><span class="small dim">Like the node shell, Adheera starts a small privileged pod (<code>busybox</code>, in <code>kube-system</code>) on this node and works in the node's own filesystem as <b>root</b>. The pod is deleted when you leave this tab, and stops by itself after 3 hours.</span>
+  if(node&&!f.ok){body.innerHTML=`<div class="note" style="line-height:1.6"><b>${ic('folder',15)} Files on node ${esc(s.name)}</b><br><span class="small dim">Like the node shell, DynaKube starts a small privileged pod (<code>busybox</code>, in <code>kube-system</code>) on this node and works in the node's own filesystem as <b>root</b>. The pod is deleted when you leave this tab, and stops by itself after 3 hours.</span>
       <div class="row" style="margin-top:12px"><button class="btn primary sm" id="kfok">${ic('folder',13)} Open node files</button></div></div>`;
     $('#kfok').onclick=()=>{f.ok=true;kFiles(s,body)};return}
   const tgt=()=>kFsTgt(s),alive=()=>K.sel===s&&s.tab==='files'&&$('#kflist'),join=(d,n)=>d.replace(/\/$/,'')+'/'+n;
@@ -539,7 +438,7 @@ async function kFiles(s,body){const cs=((s.row||{}).x||{}).containers||[],node=s
   const label=node?'node '+s.name:s.name;
   const load=async(p,keepSel)=>{f.path=p;$('#kfpath').value=p;if(!keepSel)f.sel.clear();
     try{const j=await api('/api/k8s_fs',{op:'ls',...tgt(),path:p});if(!alive())return;f.data=j;if(node)K.fsNode={cid:K.cid,node:s.name};
-      if(j.kind==='dir')lss('adheera.kfpath.'+kFsKey(tgt()),j.path);$('#kfpath').value=j.path;render()}
+      if(j.kind==='dir')lss('dynakube.kfpath.'+kFsKey(tgt()),j.path);$('#kfpath').value=j.path;render()}
     catch(e){if(!alive())return;f.data=null;$('#kflist').innerHTML=`<div class="note warn" style="margin:10px;white-space:pre-wrap">${esc(e.message)}</div>`}};
   const view=()=>{const d=f.data;if(!d)return[];const q=f.q.toLowerCase();return d.items.map((it,i)=>[it,i]).filter(([it])=>!q||it.name.toLowerCase().includes(q))};
   const clipHere=()=>K.fclip&&K.fclip.key===kFsKey(tgt());
@@ -597,9 +496,9 @@ async function kFiles(s,body){const cs=((s.row||{}).x||{}).containers||[],node=s
     P.innerHTML=`<div class="note" style="margin-bottom:8px"><div class="row" style="gap:8px;margin-bottom:6px"><b>${ic('upload',14)} Uploading to <code>${esc(dir)}</code></b><span class="grow"></span><span class="dim small mono" id="kfcnt"></span></div><div class="mbar"><i id="kfbar" style="width:0%"></i></div><div class="dim small mono" id="kfcur" style="margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div><div id="kfbad"></div></div>`;
     const ui=c=>{const b=$('#kfbar');if(b)b.style.width=(total?doneB/total*100:100).toFixed(1)+'%';const n=$('#kfcnt');if(n)n.textContent=`${ok+kept+bad.length} / ${files.length} · ${fmtB(doneB)} / ${fmtB(total)}`;const u=$('#kfcur');if(u&&c!=null)u.textContent=c};
     const one=(x,cs)=>new Promise((res,rej)=>{const q=new URLSearchParams({...tgt(),path:join(dir,x.rel),overwrite:over?'1':'0',...extra,...(cs?{confirm_server:cs}:{})});
-      const r=new XMLHttpRequest();r.open('POST','/k8s_up?'+q);r.setRequestHeader('X-Adheera',TOKEN);r.setRequestHeader('Content-Type','application/octet-stream');
+      const r=new XMLHttpRequest();r.open('POST','/k8s_up?'+q);r.setRequestHeader('X-DynaKube',TOKEN);r.setRequestHeader('Content-Type','application/octet-stream');
       const b0=doneB;r.upload.onprogress=e=>{if(e.lengthComputable){doneB=b0+x.file.size*e.loaded/e.total;ui(x.rel)}};
-      r.onload=()=>{doneB=b0;try{res(JSON.parse(r.responseText))}catch(_){rej(new Error('HTTP '+r.status))}};r.onerror=()=>{doneB=b0;rej(new Error('connection to Adheera lost'))};r.send(x.file)});
+      r.onload=()=>{doneB=b0;try{res(JSON.parse(r.responseText))}catch(_){rej(new Error('HTTP '+r.status))}};r.onerror=()=>{doneB=b0;rej(new Error('connection to DynaKube lost'))};r.send(x.file)});
     for(const x of files){const b0=doneB;
       try{let j=await one(x);
         if(j.protected&&await protectConfirm(j.protected,j.what)){f.confirm=j.protected;extra={confirm_server:j.protected};j=await one(x)}
@@ -612,7 +511,7 @@ async function kFiles(s,body){const cs=((s.row||{}).x||{}).containers||[],node=s
     else{toast(`${ok} file${ok==1?'':'s'} uploaded to <b>${esc(dir)}</b>${kept?` (${kept} kept)`:''}`,'ok');setTimeout(()=>{const p=$('#kfprog');if(p&&!f.up)p.classList.add('hidden')},3000)}
     if(alive()&&f.data)load(f.data.path,true)};
   // ---- wiring ----
-  $('#kfc')&&($('#kfc').onchange=e=>{f.c=e.target.value;load(lsg('adheera.kfpath.'+kFsKey(tgt()))||'/')});
+  $('#kfc')&&($('#kfc').onchange=e=>{f.c=e.target.value;load(lsg('dynakube.kfpath.'+kFsKey(tgt()))||'/')});
   $('#kfgo').onclick=()=>load($('#kfpath').value.trim()||'/');$('#kfpath').onkeydown=e=>{if(e.key==='Enter')load($('#kfpath').value.trim()||'/')};
   $('#kfre').onclick=()=>load(f.path||'/',true);$('#kfroot').onclick=()=>load('/');
   const up=()=>{const p=(f.data&&f.data.path)||f.path||'/';if(p!=='/')load(p.replace(/\/[^\/]+\/?$/,'')||'/')};$('#kfup').onclick=up;
@@ -669,7 +568,7 @@ async function kFiles(s,body){const cs=((s.row||{}).x||{}).containers||[],node=s
   body.ondrop=async e=>{if(!alive())return;const r=rowEl&&f.data.items[+rowEl.dataset.i],dst=r?join(f.data.path,r.name):null;
     if(drag){e.preventDefault();const d=drag,copy=e.ctrlKey||e.altKey;drag=null;setRow(null);if(dst)paste(dst,{...d,move:!copy},!copy);return}
     if(!isF(e))return;e.preventDefault();end();const items=await dropEntries(e.dataTransfer);upload(items,dst)};
-  load(f.path||lsg('adheera.kfpath.'+kFsKey(tgt()))||'/',true)}
+  load(f.path||lsg('dynakube.kfpath.'+kFsKey(tgt()))||'/',true)}
 
 // ---- create from YAML ----
 const KTPL={Deployment:`apiVersion: apps/v1
@@ -783,4 +682,3 @@ document.addEventListener('keydown',e=>{if(S.view!=='k8s')return;
   const typing=/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)||document.activeElement.closest?.('.CodeMirror');
   if(e.key==='/'&&!typing&&free&&$('#k8q')){e.preventDefault();$('#k8q').focus()}},true);
 window.addEventListener('beforeunload',e=>{if(kDirty()){e.preventDefault();e.returnValue=''}});
-"""
