@@ -1,15 +1,15 @@
-# DynaKube (formerly Adheera) installer for Windows (PowerShell). No admin rights needed.
+# Vexora (formerly Adheera) installer for Windows (PowerShell). No admin rights needed.
 #
-#   irm https://raw.githubusercontent.com/vishal-9878/dynakube/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/vishal-9878/vexora/main/install.ps1 | iex
 #
 # Installs with pipx if you have it, otherwise into its own virtualenv in
-# %LOCALAPPDATA%\dynakube and adds a small bin folder (only dynakube-ui / dynakube) to your user PATH.
+# %LOCALAPPDATA%\vexora and adds a small bin folder (only vexora-ui / vexora) to your user PATH.
 # On Windows the web terminal is not available; everything else works. For the full
 # experience (web terminal, bash CLI) install inside WSL with install.sh instead.
 $ErrorActionPreference = 'Stop'
 
-$Repo = 'https://github.com/vishal-9878/dynakube'
-$Src  = if ($env:DYNAKUBE_SRC) { $env:DYNAKUBE_SRC } else { "$Repo/archive/refs/heads/main.tar.gz" }
+$Repo = 'https://github.com/vishal-9878/vexora'
+$Src  = if ($env:VEXORA_SRC) { $env:VEXORA_SRC } else { "$Repo/archive/refs/heads/main.tar.gz" }
 
 function Say($m) { Write-Host ">> $m" -ForegroundColor Magenta }
 
@@ -26,8 +26,8 @@ if (-not (Get-Command ssh -ErrorAction SilentlyContinue)) {
     throw 'The OpenSSH client is needed: Settings > Apps > Optional features > OpenSSH Client'
 }
 
-# renamed (dctl -> Adheera -> DynaKube): remove an old install of this script (settings are kept and moved over)
-foreach ($o in 'adheera', 'dctl') {
+# renamed (dctl -> Adheera -> Vexora): remove an old install of this script (settings are kept and moved over)
+foreach ($o in 'dynakube', 'adheera', 'dctl') {
     $Old = Join-Path $env:LOCALAPPDATA $o
     if (Test-Path (Join-Path $Old 'venv')) {
         Say "removing the old $o install in $Old (your settings are kept)"
@@ -38,11 +38,11 @@ foreach ($o in 'adheera', 'dctl') {
     }
 }
 if (Get-Command pipx -ErrorAction SilentlyContinue) {
-    foreach ($o in 'adheera', 'dctl') { pipx uninstall $o 2>$null | Out-Null }
+    foreach ($o in 'dynakube', 'adheera', 'dctl') { pipx uninstall $o 2>$null | Out-Null }
     Say 'installing with pipx'
     pipx install --force $Src
 } else {
-    $Home_ = Join-Path $env:LOCALAPPDATA 'dynakube'
+    $Home_ = Join-Path $env:LOCALAPPDATA 'vexora'
     $Venv  = Join-Path $Home_ 'venv'
     $Bin   = Join-Path $Home_ 'bin'
     Say "installing into $Home_"
@@ -54,7 +54,7 @@ if (Get-Command pipx -ErrorAction SilentlyContinue) {
     & $vpy -m pip install --quiet $Src
     if ($LASTEXITCODE -ne 0) { throw 'pip install failed' }
     New-Item -ItemType Directory -Force $Bin | Out-Null
-    foreach ($n in 'dynakube', 'dynakube-ui', 'adheera', 'adheera-ui', 'dctl', 'dctl-ui') {
+    foreach ($n in 'vexora', 'vexora-ui', 'dynakube', 'dynakube-ui', 'adheera', 'adheera-ui', 'dctl', 'dctl-ui') {
         Set-Content -Encoding ASCII (Join-Path $Bin "$n.cmd") "@`"$Venv\Scripts\$n.exe`" %*"
     }
     $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
@@ -64,4 +64,4 @@ if (Get-Command pipx -ErrorAction SilentlyContinue) {
     }
 }
 
-Say 'done. Start the dashboard with:  dynakube-ui'
+Say 'done. Start the dashboard with:  vexora-ui'

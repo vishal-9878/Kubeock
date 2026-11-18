@@ -29,15 +29,15 @@ jobs:
         # dpkg first, so apt only downloads what is missing; pinned to ubuntu-24.04 because the
         # Ubuntu 26 runner's mirrors hung or failed (v0.4.4, v0.4.6, v0.4.8).
         run: |
-          if ! sudo DEBIAN_FRONTEND=noninteractive dpkg -i ./dist/dynakube_${VER}_all.deb; then
+          if ! sudo DEBIAN_FRONTEND=noninteractive dpkg -i ./dist/vexora_${VER}_all.deb; then
             sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update -qq
             sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y -f
           fi
-          dynakube --version
-          dynakube-ui --version
+          vexora --version
+          vexora-ui --version
           adheera --version     # old names still work
           dctl --version
-          test -f /usr/share/applications/dynakube.desktop
+          test -f /usr/share/applications/vexora.desktop
       - uses: actions/upload-artifact@v4
         with: { name: deb, path: dist/*.deb }
 
@@ -50,17 +50,17 @@ jobs:
         with: { python-version: "3.12" }
       - name: Set version
         run: echo "VER=$(python packaging/version.py)" >> "$GITHUB_ENV"
-      - name: Build dynakube.exe (windowed app)
+      - name: Build vexora.exe (windowed app)
         run: |
           python -m pip install pyinstaller==6.11.1 pywebview==6.1
-          python -m PyInstaller --noconfirm --windowed --name dynakube --icon packaging/dynakube.ico --exclude-module pkg_resources --paths src \
-            --add-data "src/dynakube/icon.png;dynakube" --add-data "src/dynakube/web;dynakube/web" --distpath dist/windows --workpath build/win packaging/launcher.py
-          test -f dist/windows/dynakube/dynakube.exe
+          python -m PyInstaller --noconfirm --windowed --name vexora --icon packaging/vexora.ico --exclude-module pkg_resources --paths src \
+            --add-data "src/vexora/icon.png;vexora" --add-data "src/vexora/web;vexora/web" --distpath dist/windows --workpath build/win packaging/launcher.py
+          test -f dist/windows/vexora/vexora.exe
       - name: Build installer
         run: |
           ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
           [ -f "$ISCC" ] || choco install innosetup -y --no-progress
-          "$ISCC" "//DVersion=$VER" packaging/windows/dynakube.iss
+          "$ISCC" "//DVersion=$VER" packaging/windows/vexora.iss
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: dist/*.exe }
 
@@ -83,7 +83,7 @@ jobs:
         run: |
           python3 -m pip install pyinstaller==6.11.1 pywebview==6.1
           packaging/macos/build-pkg.sh "$VER"
-          build/mac/dist/dynakube.app/Contents/MacOS/dynakube --version
+          build/mac/dist/vexora.app/Contents/MacOS/vexora --version
       - uses: actions/upload-artifact@v4
         with:
           name: macos-${{ matrix.arch }}
@@ -99,9 +99,9 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { path: dist, merge-multiple: true }
-      # the transitional adheera / dctl packages are only for the APT repository (old installs move to dynakube);
+      # the transitional dynakube / adheera / dctl packages are only for the APT repository (old installs move to vexora);
       # on the Releases page it only confuses (it cannot be installed alone)
-      - run: rm -f dist/adheera_*_all.deb dist/dctl_*_all.deb && ls -la dist
+      - run: rm -f dist/dynakube_*_all.deb dist/adheera_*_all.deb dist/dctl_*_all.deb && ls -la dist
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*
@@ -144,7 +144,7 @@ jobs:
           git commit -qm "APT repository for ${GITHUB_REF_NAME}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
 
-  # Homebrew cask (Casks/dynakube.rb in this repo): bump version + checksums on main.
+  # Homebrew cask (Casks/vexora.rb in this repo): bump version + checksums on main.
   homebrew:
     name: Homebrew cask
     if: ${{ startsWith(github.ref, 'refs/tags/v') && !cancelled() && needs.release.result == 'success' }}
@@ -161,14 +161,14 @@ jobs:
           pattern: macos-*
           path: pkgs
           merge-multiple: true
-      - name: Update Casks/dynakube.rb
+      - name: Update Casks/vexora.rb
         run: |
           VER="${GITHUB_REF_NAME#v}"
           python3 packaging/homebrew/update_cask.py "$VER" pkgs
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Casks/dynakube.rb
+          git add Casks/vexora.rb
           if git diff --cached --quiet; then echo "cask already up to date"; exit 0; fi
-          git commit -qm "Homebrew cask: dynakube $VER"
+          git commit -qm "Homebrew cask: vexora $VER"
           for i in 1 2 3; do git push -q origin HEAD:main && exit 0; git pull -q --rebase origin main; done
           exit 1

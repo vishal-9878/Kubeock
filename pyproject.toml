@@ -3,7 +3,7 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "dynakube"
+name = "vexora"
 dynamic = ["version"]
 description = "Agentless Docker, PM2 & Kubernetes dashboard for many servers - only SSH needed"
 readme = "README.md"
@@ -11,7 +11,7 @@ license = { text = "MIT" }
 authors = [{ name = "Vishal Singh" }]
 requires-python = ">=3.8"
 dependencies = ["pywebview>=5"]   # native app window; falls back to a browser window if unavailable
-keywords = ["docker", "pm2", "ssh", "devops", "dashboard", "agentless", "docker-compose", "kubernetes", "k8s", "helm", "dynakube", "adheera"]
+keywords = ["docker", "pm2", "ssh", "devops", "dashboard", "agentless", "docker-compose", "kubernetes", "k8s", "helm", "vexora", "adheera"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "License :: OSI Approved :: MIT License",
@@ -24,12 +24,14 @@ classifiers = [
 ]
 
 [project.scripts]
-dynakube = "dynakube.cli:main"
-dynakube-ui = "dynakube.ui:main"
-adheera = "dynakube.cli:main"       # old names (dctl -> Adheera -> DynaKube), kept so scripts and habits keep working
-adheera-ui = "dynakube.ui:main"
-dctl = "dynakube.cli:main"
-dctl-ui = "dynakube.ui:main"
+vexora = "vexora.cli:main"
+vexora-ui = "vexora.ui:main"
+dynakube = "vexora.cli:main"      # old names (dctl -> Adheera -> DynaKube -> Vexora), kept so scripts and habits keep working
+dynakube-ui = "vexora.ui:main"
+adheera = "vexora.cli:main"
+adheera-ui = "vexora.ui:main"
+dctl = "vexora.cli:main"
+dctl-ui = "vexora.ui:main"
 
 [tool.setuptools]
 package-dir = { "" = "src" }
@@ -38,7 +40,7 @@ package-dir = { "" = "src" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-dynakube = ["dynakube.sh", "icon.png", "web/*.html", "web/*.svg", "web/css/*.css", "web/js/*.js"]
+vexora = ["vexora.sh", "icon.png", "web/*.html", "web/*.svg", "web/css/*.css", "web/js/*.js"]
 
 [tool.setuptools.dynamic]
-version = { attr = "dynakube.__version__" }
+version = { attr = "vexora.__version__" }

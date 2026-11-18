@@ -1,18 +1,18 @@
 #!/bin/sh
-# DynaKube (formerly Adheera) installer for Linux and macOS. No sudo needed.
+# Vexora (formerly Adheera) installer for Linux and macOS. No sudo needed.
 #
-#   curl -fsSL https://raw.githubusercontent.com/vishal-9878/dynakube/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/vishal-9878/vexora/main/install.sh | sh
 #
 # Installs with pipx if you have it, otherwise into its own virtualenv in
-# ~/.local/share/dynakube and links `dynakube` and `dynakube-ui` into ~/.local/bin.
-# Uninstall:  pipx uninstall dynakube   or   rm -rf ~/.local/share/dynakube ~/.local/bin/dynakube ~/.local/bin/dynakube-ui ~/.local/bin/adheera ~/.local/bin/adheera-ui ~/.local/bin/dctl ~/.local/bin/dctl-ui
+# ~/.local/share/vexora and links `vexora` and `vexora-ui` into ~/.local/bin.
+# Uninstall:  pipx uninstall vexora   or   rm -rf ~/.local/share/vexora ~/.local/bin/vexora ~/.local/bin/vexora-ui ~/.local/bin/adheera ~/.local/bin/adheera-ui ~/.local/bin/dctl ~/.local/bin/dctl-ui
 set -eu
 
-REPO="https://github.com/vishal-9878/dynakube"
-SRC="${DYNAKUBE_SRC:-$REPO/archive/refs/heads/main.tar.gz}"   # DYNAKUBE_SRC can be a local folder or another URL
+REPO="https://github.com/vishal-9878/vexora"
+SRC="${VEXORA_SRC:-$REPO/archive/refs/heads/main.tar.gz}"   # VEXORA_SRC can be a local folder or another URL
 
 say()  { printf '\033[1;35m»\033[0m %s\n' "$*"; }
-fail() { printf '\033[1;31mdynakube install: %s\033[0m\n' "$*" >&2; exit 1; }
+fail() { printf '\033[1;31mvexora install: %s\033[0m\n' "$*" >&2; exit 1; }
 
 PY=""
 for c in python3 python; do
@@ -21,8 +21,8 @@ done
 [ -n "$PY" ] || fail "Python 3.8 or newer is needed. Ubuntu: sudo apt install python3   macOS: brew install python"
 command -v ssh >/dev/null 2>&1 || fail "the OpenSSH client (ssh) is needed"
 
-# renamed (dctl -> Adheera -> DynaKube): remove an old install of this script (settings in ~/.config are kept and moved over)
-for o in adheera dctl; do
+# renamed (dctl -> Adheera -> Vexora): remove an old install of this script (settings in ~/.config are kept and moved over)
+for o in dynakube adheera dctl; do
   OLD="${XDG_DATA_HOME:-$HOME/.local/share}/$o"
   if [ -d "$OLD/venv" ]; then
     say "removing the old $o install in $OLD (your settings are kept)"
@@ -31,11 +31,11 @@ for o in adheera dctl; do
   fi
 done
 if command -v pipx >/dev/null 2>&1; then
-  for o in adheera dctl; do pipx uninstall "$o" >/dev/null 2>&1 && say "removed the old $o (pipx)"; done
+  for o in dynakube adheera dctl; do pipx uninstall "$o" >/dev/null 2>&1 && say "removed the old $o (pipx)"; done
   say "installing with pipx"
   pipx install --force --system-site-packages "$SRC"   # system GTK/WebKit for the app window on Linux
 else
-  DATA="${XDG_DATA_HOME:-$HOME/.local/share}/dynakube"
+  DATA="${XDG_DATA_HOME:-$HOME/.local/share}/vexora"
   BIN="$HOME/.local/bin"
   say "installing into $DATA"
   rm -rf "$DATA/venv"
@@ -43,9 +43,9 @@ else
   "$DATA/venv/bin/python" -m pip install --quiet --upgrade pip >/dev/null 2>&1 || true
   "$DATA/venv/bin/python" -m pip install --quiet "$SRC"
   mkdir -p "$BIN"
-  ln -sf "$DATA/venv/bin/dynakube" "$BIN/dynakube"
-  ln -sf "$DATA/venv/bin/dynakube-ui" "$BIN/dynakube-ui"
-  for o in adheera dctl; do ln -sf "$DATA/venv/bin/dynakube" "$BIN/$o"; ln -sf "$DATA/venv/bin/dynakube-ui" "$BIN/$o-ui"; done   # old names
+  ln -sf "$DATA/venv/bin/vexora" "$BIN/vexora"
+  ln -sf "$DATA/venv/bin/vexora-ui" "$BIN/vexora-ui"
+  for o in dynakube adheera dctl; do ln -sf "$DATA/venv/bin/vexora" "$BIN/$o"; ln -sf "$DATA/venv/bin/vexora-ui" "$BIN/$o-ui"; done   # old names
   case ":$PATH:" in
     *":$BIN:"*) ;;
     *) say "add this line to your ~/.bashrc or ~/.zshrc, then open a new terminal:"
@@ -53,4 +53,4 @@ else
   esac
 fi
 
-say "done. Start the dashboard with:  dynakube-ui"
+say "done. Start the dashboard with:  vexora-ui"

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en" data-theme="__THEME__" data-accent="__ACCENT__" data-hc="__HC__"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vexora</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="alternate icon" type="image/png" href="/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/material-darker.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/yaml/yaml.min.js"></script>
+<style>
+/*@CSS@*/
+</style></head><body>
+<div class="bg"><i></i><i></i><i></i><canvas id="fx"></canvas><em></em></div>
+<header class="top">
+  <div class="brand" id="logo" title="Vexora — home"><img src="/logo.svg" alt="" class="logo-img"><span class="wm">Vex<b>ora</b></span></div>
+  <nav class="ptabs" id="ptabs"><a data-pg="docker"><span class="mi" data-i="box"></span>Docker</a><a data-pg="pm2"><span class="mi" data-i="bolt"></span>PM2</a><a data-pg="k8s"><span class="mi" data-i="k8s"></span>Kubernetes</a></nav>
+  <nav id="crumb"></nav>
+  <span class="grow"></span>
+  <button class="btn ghost sm hidden" id="toptun" title="Open port forwards (tunnels)"></button>
+  <button class="icon-btn hidden" id="toplock" title="Lock Vexora now (asks the PIN to open again)"></button>
+  <button class="icon-btn" id="topset" title="Settings"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+  <button class="btn ghost" id="toprun" title="Run a command on one or many servers"></button>
+  <button class="btn ghost hidden" id="termbtn" title="Show open terminals"><i id="tbtnic"></i><span>Terminal</span></button>
+  <button class="kbtn" id="openpal"><span id="kbtnic"></span><span>Search servers, containers, PM2, ports…</span><kbd>Ctrl K</kbd></button>
+</header>
+<nav id="wtabs" class="hidden"></nav>
+<div id="wframes" class="hidden"></div>
+
+<section id="home" class="view"></section>
+
+<section id="listv" class="view hidden">
+  <div class="lhead">
+    <button class="icon-btn" id="backhome" title="Back to servers"></button>
+    <div class="grow" style="min-width:200px"><h2 id="ltitle"></h2><div id="lsub" class="mut mono small"></div></div>
+    <div class="seg" id="mseg"><button data-m="docker" class="on"><span class="mi" data-i="box"></span>Containers <span id="m-docker">·</span></button><button data-m="pm2"><span class="mi" data-i="bolt"></span>PM2 <span id="m-pm2">·</span></button></div>
+    <div id="lmetrics" class="chips"></div>
+    <div class="tgroup" role="toolbar" aria-label="Server tools">
+      <button class="btn ghost" id="topfiles" title="Browse files, download or copy them"></button>
+      <button class="btn ghost" id="topdisk" title="See what uses disk space and clean it up"></button>
+      <button class="btn ghost" id="topsvc" title="systemd services: status, restart, logs"></button>
+      <button class="btn ghost" id="topdb" title="MySQL / MariaDB: export or import databases"></button>
+      <button class="btn ghost" id="toprun2" title="Run a command on this server"></button>
+    </div>
+    <button class="btn primary" id="topterm" title="Open a shell on this server"></button>
+    <button class="btn ghost" id="topnewtab" title="Open this server in its own tab (or Ctrl+click / middle-click a server)"></button>
+    <button class="btn ghost" id="srvopt" title="Move to group / remove this server from the page"></button>
+  </div>
+  <div id="lmon" class="lmon"></div>
+  <nav class="dtabs hidden" id="dtabs"><a data-dt="containers" class="on">Containers <span id="dt-containers">·</span></a><a data-dt="images">Images <span id="dt-images">·</span></a><a data-dt="volumes">Volumes <span id="dt-volumes">·</span></a><a data-dt="networks">Networks <span id="dt-networks">·</span></a></nav>
+  <div class="toolbar">
+    <div class="search"><span id="sic"></span><input id="q" placeholder="Filter containers, images, projects…" autocomplete="off"><kbd>/</kbd></div>
+    <div class="seg" id="fseg"><button data-f="all" class="on">All <span id="c-all">0</span></button><button data-f="run">Running <span id="c-run">0</span></button><button data-f="stop">Stopped <span id="c-stop">0</span></button></div>
+    <label class="toggle" id="lcomp"><input type="checkbox" id="fcomp"><span></span>Compose only</label>
+    <label class="toggle" id="llive" title="Refresh CPU/memory every 5s and container status every 10s (remembered)"><input type="checkbox" id="flive"><span></span>Live stats</label>
+    <button class="btn ghost hidden" id="pmlogs" title="Watch the logs of many PM2 processes together"></button>
+    <button class="btn ghost hidden" id="pmusers" title="Choose which users' PM2 to show"></button>
+    <button class="btn ghost" id="rescan"></button>
+  </div>
+  <div class="lwrap"><div id="rows"></div></div>
+</section>
+
+<section id="k8v" class="view hidden"></section>
+<div id="k8bulk" class="hidden"></div><aside id="k8d" class="hidden"></aside>
+<div id="scrim" class="hidden"></div>
+<aside id="detail" class="hidden"></aside>
+<div id="bulkbar" class="hidden"></div>
+<div id="modal" class="hidden"><div class="box" id="mbox"></div></div>
+<div id="modal2" class="hidden"><div class="box" id="mbox2"></div></div>
+<div id="pal" class="hidden"><div class="palbox"><div class="search"><span id="palic"></span><input id="palq" placeholder="Search servers, containers, PM2 processes, ports (e.g. 6015)…" autocomplete="off"></div><div id="palres"></div>
+  <div class="palfoot"><span><kbd>↑</kbd> <kbd>↓</kbd> navigate</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span></div></div></div>
+<div id="termp" class="hidden"><div class="tpbox">
+  <div class="tphead"><div id="ttabs"></div><span class="grow"></span>
+    <button class="btn ghost sm hidden" id="trecon">Reconnect</button>
+    <button class="btn ghost sm" id="tfiles" title="Browse / download files of this server">Files</button>
+    <button class="btn ghost sm" id="tsudo" title="Become root on this server (asks your sudo password in the terminal)">sudo -i</button>
+    <label class="toggle tauto" title="Selected text is copied to the clipboard automatically. Ctrl+Shift+C copies, Ctrl+Shift+V or right-click pastes."><input type="checkbox" id="tauto"><span></span>Copy on select</label>
+    <label class="toggle tauto" title="Suggest commands from your history as you type (like zsh-autosuggestions). Press → or End to accept, Ctrl+→ for one word. Nothing is installed on the server."><input type="checkbox" id="tsugg"><span></span>Suggestions</label>
+<span class="seg tsplit" id="tsplit" title="Split: see several terminals at once"><button data-sp="1" title="One terminal"><svg width="15" height="13" viewBox="0 0 15 13" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1" y="1" width="13" height="11" rx="1.5"/></svg></button><button data-sp="2" title="Two side by side"><svg width="15" height="13" viewBox="0 0 15 13" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1" y="1" width="13" height="11" rx="1.5"/><path d="M7.5 1v11"/></svg></button><button data-sp="2v" title="Two, one above the other"><svg width="15" height="13" viewBox="0 0 15 13" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1" y="1" width="13" height="11" rx="1.5"/><path d="M1 6.5h13"/></svg></button><button data-sp="4" title="Four (2 × 2)"><svg width="15" height="13" viewBox="0 0 15 13" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1" y="1" width="13" height="11" rx="1.5"/><path d="M7.5 1v11M1 6.5h13"/></svg></button></span>
+    <button class="btn ghost sm" id="tnew" title="Another session on this server">+ New</button>
+    <button class="btn ghost sm" id="tfull" title="Full screen">⤢</button>
+    <button class="btn ghost sm" id="tmin" title="Hide — sessions keep running">Minimize</button></div>
+  <div id="tbodies"></div></div></div>
+<div id="toasts"></div>
+
+<script>
+/*@JS@*/
+</script></body></html>

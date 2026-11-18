@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 750 750" role="img" aria-label="Vexora">
+<defs><linearGradient id="dkb" x1="0" y1="40" x2="0" y2="710" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#1ea7ff"/><stop offset="1" stop-color="#0a6cd6"/></linearGradient>
+<linearGradient id="dki" x1="0" y1="40" x2="0" y2="710" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#3f7cf7"/><stop offset="1" stop-color="#4b3be6"/></linearGradient></defs>
+<g stroke-linejoin="round" stroke-width="14">
+<polygon points="352,40 30,214 30,536 352,710 352,612 118,486 118,264 352,138" fill="url(#dkb)" stroke="url(#dkb)"/>
+<g fill="url(#dkb)"><rect x="240" y="272" width="50" height="46" rx="6"/><rect x="302" y="272" width="50" height="46" rx="6"/><rect x="176" y="328" width="50" height="46" rx="6"/><rect x="240" y="328" width="50" height="46" rx="6"/><rect x="302" y="328" width="50" height="46" rx="6"/><rect x="176" y="384" width="176" height="82" rx="10"/></g>
+<rect x="198" y="405" width="26" height="7" rx="3.5" fill="#fff"/>
+<path fill-rule="evenodd" d="M398,40 L720,214 L720,536 L398,710 Z M486,182 L622,254 L500,375 L622,496 L486,568 Z" fill="url(#dki)"/>
+<polygon points="398,40 720,214 720,536 398,710" fill="none" stroke="url(#dki)"/>
+</g></svg>
