@@ -57,13 +57,14 @@ function renderHome(quiet){
       <section class="gsec"><div class="thd">${g.servers.length?'Servers directly in '+esc(g.name):'Servers'} <span class="gcount">${g.servers.length}</span></div>${tiles(g.servers,g.name)}</section>`:tiles(g.servers,g.name)}`}
   else{const top=L.groups.filter(g=>!g.parent);body=`${homeWidgets(L,by)}${top.length?`<section class="gsec"><div class="thd">Groups <span class="gcount">${top.length}</span></div><div class="tgrid">${top.map(g=>gtile(g,by,++i)).join('')}</div></section>`:''}
     ${L.ungrouped.length||!L.groups.length?`<section class="gsec" data-dropg=""><div class="thd">${L.groups.length?'Servers not in a group':'Servers'} <span class="gcount">${L.ungrouped.length}</span></div>${tiles(L.ungrouped,'')}</section>`:''}`}
+  const wel=empty&&!(S.known||[]).length;
   $('#home').innerHTML=`
-  <div class="hero" style="align-items:center;margin-bottom:18px"><div>
+  <div class="hero ${wel?'hidden':''}" style="align-items:center;margin-bottom:18px"><div>
       <h1 style="font-size:24px;margin:0;letter-spacing:-.4px;display:flex;align-items:center;gap:10px">${ic(S.page==='pm2'?'bolt':'box',22)} ${PGT[S.page]} servers</h1>
       <p class="mut small" style="margin-top:4px">${S.hgroup?'Click a server to open it in its own tab':'Click a group to see its servers, or a server to open it in a tab'}${HC?(t?' · last checked '+t:''):` · <span title="Turn it on in Settings → Connections">${ic('plug',11)} status check is off — servers connect only when you open them</span>`}</p></div>
     <div class="hero-actions"><button class="btn ghost" id="hrefresh" title="${HC?'Check all servers again':'Status check is off: this checks all servers once (SSH to each)'}">${ic('restart',15)} ${HC?'Refresh':'Check all now'}</button><button class="btn ghost" id="hio" title="Export your server list to a file, or import servers from a file / pasted list">${ic('upload',15)} Import / Export</button><button class="btn ${S.sel?'primary':'ghost'}" id="hsel" title="Select several servers to move, label, connect or remove them together">${ic('check',15)} ${S.sel?'Done':'Select'}</button><button class="btn" id="hgroup">${ic('folder',15)} New group</button><button class="btn primary" id="hadd">${ic('plus',15)} Add server</button></div></div>
-  ${empty?`<div class="empty" style="border:1.5px dashed var(--line2);border-radius:var(--r)"><div class="bigic">${ic(S.page==='pm2'?'bolt':'box',22)}</div><b>No servers on the ${PGT[S.page]} page yet</b>
-      <div style="margin:6px 0 16px">Add a server from your SSH config, or a new one.</div><button class="btn primary" data-addg="">${ic('plus',15)} Add server</button></div>`
+  ${empty?(!(S.known||[]).length?welcomeHTML():`<div class="empty ecard"><div class="bigic">${ic(S.page==='pm2'?'bolt':'box',22)}</div><b>No servers on the ${PGT[S.page]} page yet</b>
+      <div class="emsg">Add one of your servers to this page, or a new one.</div><div class="eacts"><button class="btn primary" data-addg="">${ic('plus',15)} Add server</button></div></div>`)
     :`<div class="search hfilter"><span>${ic('search',15)}</span><input id="hq" placeholder="Filter servers by name or address…" autocomplete="off" value="${esc(S.hq||'')}"></div>${body}`}`;
   const hq=$('#hq');if(hq){hq.oninput=()=>{S.hq=hq.value;renderHome(true)};if(hadFocus){hq.focus();hq.setSelectionRange(caret,caret)}}
   $('#hrefresh').onclick=e=>busy(e.currentTarget,()=>loadHome(true));$('#hadd').onclick=()=>addServer(S.hgroup||'');$('#hio').onclick=openServerIO;$('#hgroup').onclick=newGroup;
@@ -71,6 +72,13 @@ function renderHome(quiet){
 }
 // servers are always shown A→Z, numbers in natural order (web-2 before web-10)
 function byName(a,b){return (byName.c||(byName.c=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'}))).compare(a,b)}
+// first start, no servers at all: a welcome page instead of an empty list
+function welcomeHTML(){const f=(i,t,d)=>`<div class="wlf"><span class="wlfi">${ic(i,18)}</span><b>${t}</b><span>${d}</span></div>`;
+  return `<div class="welcome"><img src="/logo.svg" alt="" class="wl-logo"><h2>Welcome to Dyna<b class="wmk">Kube</b></h2>
+    <p class="wl-sub">One dashboard for Docker, PM2 and Kubernetes on all your servers. Nothing to install on them — only SSH.</p>
+    <div class="wl-feats">${f('box','Docker','Containers, compose files, logs, images and volumes')}${f('bolt','PM2','Processes of every user, logs and restarts')}${f('k8s','Kubernetes','Clusters, workloads, pods, shells and files')}${f('term','And the rest','Terminal, files, databases, disk cleanup, tunnels')}</div>
+    <div class="wl-acts"><button class="btn primary lg" data-addg="">${ic('plus',16)} Add your first server</button><button class="btn ghost lg" data-wl="import">${ic('upload',16)} Import servers</button><button class="btn ghost lg" data-wl="k8s">${ic('k8s',16)} Open Kubernetes</button></div>
+    <p class="dim small" style="margin-top:18px">Hosts from <code>~/.ssh/config</code> show up here by themselves.</p></div>`}
 const subsOf=(L,n)=>L.groups.filter(g=>g.parent===n),
   gAll=(L,g,seen=new Set())=>seen.has(g.name)?[]:(seen.add(g.name),[...g.servers,...subsOf(L,g.name).flatMap(x=>gAll(L,x,seen))]),
   gPath=(L,n)=>{const out=[];while(n&&!out.includes(n)){const g=L.groups.find(x=>x.name===n);if(!g)break;out.unshift(n);n=g.parent}return out},
@@ -150,6 +158,7 @@ $('#home').addEventListener('click',async e=>{
   const kp=e.target.closest('[data-keep]');if(kp){e.stopPropagation();return toggleKeep(kp.dataset.keep)}
   const mn=e.target.closest('[data-menu]'),ga=e.target.closest('[data-gact]'),ad=e.target.closest('[data-addg]'),op=e.target.closest('[data-open]');
   if(mn){e.stopPropagation();return serverMenu(mn.dataset.menu)}
+  const wl=e.target.closest('[data-wl]');if(wl){if(wl.dataset.wl==='import')openServerIO();else document.querySelector('#ptabs [data-pg="k8s"]').click();return}
   const og=e.target.closest('[data-opg]');if(og){S.hgroup=og.dataset.opg;S.hq='';renderHome(true);window.scrollTo(0,0);return}
   const ws=e.target.closest('[data-wst]');if(ws&&!e.target.closest('[data-open]')){S.hstate=ws.dataset.wst;renderHome(true);return}
   if(e.target.closest('[data-hclr]')){S.hstate=null;renderHome(true);return}

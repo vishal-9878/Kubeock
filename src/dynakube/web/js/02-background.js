@@ -2,9 +2,9 @@
 // Runs only in the main window; server tabs (iframes) forward their mouse here. Pauses when hidden, slows down when idle.
 const FX=EMBED?null:(()=>{
   const cv=$('#fx'),bg=document.querySelector('.bg'),cx=cv&&cv.getContext('2d');
-  let COLS=['124,92,255','79,139,255','0,212,255','0,212,255','255,61,154'];
+  let COLS=['91,91,246','63,124,247','30,167,255','30,167,255','168,180,255'];
   function recolor(){const cs=getComputedStyle(document.documentElement),g=k=>cs.getPropertyValue(k).trim().replace(/\s/g,'');
-    const a=g('--a1rgb'),m=g('--amid'),b=g('--a2rgb');if(a&&m&&b){COLS=[a,m,b,b,'255,61,154'];for(const arr of [P,ST,BB,FF,FL,GX])for(const p of arr)p.c=rc();SPR={};if(mode==='flow')cx.clearRect(0,0,W,H)}}
+    const a=g('--a1rgb'),m=g('--amid'),b=g('--a2rgb');if(a&&m&&b){COLS=[a,m,b,b,'168,180,255'];for(const arr of [P,ST,BB,FF,FL,GX])for(const p of arr)p.c=rc();SPR={};if(mode==='flow')cx.clearRect(0,0,W,H)}}
   const rc=()=>COLS[Math.random()*COLS.length|0];
   const MODES=['network','stars','bubbles','aurora','fireflies','flow','galaxy','solar','planet'];
   let mode=(()=>{try{const v=localStorage.getItem('dynakube.fxs');return MODES.includes(v)?v:'network'}catch(_){return 'network'}})();
@@ -16,7 +16,7 @@ const FX=EMBED?null:(()=>{
   function size(){dpr=Math.min(devicePixelRatio||1,mode==='planet'?2:1.5);W=innerWidth;H=innerHeight;cv.width=W*dpr;cv.height=H*dpr;cx.setTransform(dpr,0,0,dpr,0,0);
     init();if(!raf)draw(performance.now(),true)}
   function init(){
-    if(mode==='network'){const n=Math.max(40,Math.min(150,Math.round(W*H/12000)));
+    if(mode==='network'){const n=Math.max(30,Math.min(100,Math.round(W*H/18000)));
       while(P.length<n){const a=Math.random()*6.283,v=.08+Math.random()*.22;
         P.push({x:Math.random()*W,y:Math.random()*H,vx:0,vy:0,bx:Math.cos(a)*v,by:Math.sin(a)*v,r:.7+Math.random()*1.6,c:rc(),tw:Math.random()*6.283})}
       P.length=n}

@@ -47,7 +47,11 @@ function renderK8Home(){
     <div class="toolbar" style="padding:0 0 14px"><div class="search"><span>${ic('search',15)}</span><input id="k8cq" placeholder="Filter clusters…" value="${esc(K.cfilter)}" autocomplete="off"></div>
       ${hid?`<label class="toggle"><input type="checkbox" id="k8sh" ${K.showHidden?'checked':''}><span></span>Show hidden (${hid})</label>`:''}
       <button class="btn ghost" id="k8rel">${ic('restart',15)} Refresh</button></div>
-    <div class="grid">${vis.map((c,i)=>kCard(c,i)).join('')||`<div class="empty">No clusters${f?' match':''}. ${K.kubectl?'Your kubeconfig has no contexts.':''}</div>`}</div></div>`;
+    <div class="grid">${vis.map((c,i)=>kCard(c,i)).join('')||(f?`<div class="empty ecard"><div class="bigic">${ic('search',22)}</div><b>No clusters match “${esc(f)}”</b><div>Try a different filter.</div></div>`
+      :`<div class="empty ecard"><div class="bigic">${ic('k8s',22)}</div><b>No Kubernetes clusters yet</b>
+        <div class="emsg">DynaKube shows every context of your kubeconfig (<code>~/.kube/config</code>) here. A server that runs kubectl, k3s or microk8s can be added too — DynaKube talks to it over SSH.</div>
+        <div class="eacts"><button class="btn primary" data-k8e="add">${ic('plus',15)} Add cluster from a server</button><button class="btn ghost" data-k8e="rel">${ic('restart',15)} Check kubeconfig again</button></div></div>`)}</div></div>`;
+  document.querySelectorAll('[data-k8e]').forEach(b=>b.onclick=()=>{if(b.dataset.k8e==='add')k8AddSsh();else{K.info={};k8Home()}});
   $('#k8add').onclick=k8AddSsh;$('#k8rel').onclick=()=>{K.info={};k8Home()};
   $('#k8cq').oninput=e=>{K.cfilter=e.target.value;const p=e.target.selectionStart;renderK8Home();const i=$('#k8cq');i.focus();i.setSelectionRange(p,p)};
   $('#k8sh')&&($('#k8sh').onchange=e=>{K.showHidden=e.target.checked;renderK8Home();k8Infos()});

@@ -71,8 +71,16 @@ class H(BaseHTTPRequestHandler):
         if not self._host_ok():
             return self._send(403, "forbidden", "text/plain")
         if urlparse(self.path).path in ("/", "/index.html"):        # "/?embed=1&server=…" = a server tab
-            return self._send(200, HTML.replace("__TOKEN__", TOKEN).replace("__THEME__", SETTINGS["theme"]).replace("__ACCENT__", SETTINGS["accent"]).replace("__HC__", "1" if SETTINGS["homecheck"] else "0").replace("__NOPTY__", "true" if IS_WIN else "false").replace("__DANGER__", DANGER_JSON), "text/html; charset=utf-8")
+            return self._send(200, page().replace("__TOKEN__", TOKEN).replace("__THEME__", SETTINGS["theme"]).replace("__ACCENT__", SETTINGS["accent"]).replace("__HC__", "1" if SETTINGS["homecheck"] else "0").replace("__NOPTY__", "true" if IS_WIN else "false").replace("__DANGER__", DANGER_JSON), "text/html; charset=utf-8")
         u = urlparse(self.path)
+        if u.path in ("/logo.svg", "/favicon.svg"):
+            try:
+                data = open(os.path.join(WEB, u.path[1:]), "rb").read()
+            except OSError:
+                return self._send(404, "no logo", "text/plain")
+            self.send_response(200); self.send_header("Content-Type", "image/svg+xml")
+            self.send_header("Cache-Control", "max-age=86400"); self.send_header("Content-Length", str(len(data)))
+            self.end_headers(); self.wfile.write(data); return
         if u.path in ("/icon.png", "/favicon.ico"):
             try:
                 data = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "icon.png"), "rb").read()
@@ -202,7 +210,16 @@ def build_page():
     return rd("index.html").replace("/*@CSS@*/", css).replace("/*@JS@*/", js)
 
 
-HTML = build_page()
+
+_PAGE = {"key": None, "html": ""}
+
+
+def page():
+    """The built page, rebuilt only when a file in web/ changed (so editing the UI needs no restart)."""
+    key = tuple(sorted((r, f, os.stat(os.path.join(r, f)).st_mtime_ns) for r, _, fs in os.walk(WEB) for f in fs))
+    if key != _PAGE["key"]:
+        _PAGE.update(key=key, html=build_page())
+    return _PAGE["html"]
 
 from dynakube import k8s as K8S          # Kubernetes page (Lens-like)
 from dynakube import (core as _m1, servers as _m2, docker as _m3, files as _m4, pm2 as _m5, tools as _m6,

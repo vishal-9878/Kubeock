@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en" data-theme="__THEME__" data-accent="__ACCENT__" data-hc="__HC__"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>DynaKube</title>
-<link rel="icon" type="image/png" href="/icon.png">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="alternate icon" type="image/png" href="/icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
@@ -13,7 +13,7 @@
 </style></head><body>
 <div class="bg"><i></i><i></i><i></i><canvas id="fx"></canvas><em></em></div>
 <header class="top">
-  <div class="brand" id="logo"><img src="/icon.png" alt="" class="logo-img"><span>DynaKube</span></div>
+  <div class="brand" id="logo" title="DynaKube — home"><img src="/logo.svg" alt="" class="logo-img"><span class="wm">Dyna<b>Kube</b></span></div>
   <nav class="ptabs" id="ptabs"><a data-pg="docker"><span class="mi" data-i="box"></span>Docker</a><a data-pg="pm2"><span class="mi" data-i="bolt"></span>PM2</a><a data-pg="k8s"><span class="mi" data-i="k8s"></span>Kubernetes</a></nav>
   <nav id="crumb"></nav>
   <span class="grow"></span>
@@ -35,11 +35,13 @@
     <div class="grow" style="min-width:200px"><h2 id="ltitle"></h2><div id="lsub" class="mut mono small"></div></div>
     <div class="seg" id="mseg"><button data-m="docker" class="on"><span class="mi" data-i="box"></span>Containers <span id="m-docker">·</span></button><button data-m="pm2"><span class="mi" data-i="bolt"></span>PM2 <span id="m-pm2">·</span></button></div>
     <div id="lmetrics" class="chips"></div>
-    <button class="btn ghost" id="topfiles" title="Browse files, download or copy them"></button>
-    <button class="btn ghost" id="topdisk" title="See what uses disk space and clean it up"></button>
-    <button class="btn ghost" id="topsvc" title="systemd services: status, restart, logs"></button>
-    <button class="btn ghost" id="topdb" title="MySQL / MariaDB: export or import databases"></button>
-    <button class="btn ghost" id="toprun2" title="Run a command on this server"></button>
+    <div class="tgroup" role="toolbar" aria-label="Server tools">
+      <button class="btn ghost" id="topfiles" title="Browse files, download or copy them"></button>
+      <button class="btn ghost" id="topdisk" title="See what uses disk space and clean it up"></button>
+      <button class="btn ghost" id="topsvc" title="systemd services: status, restart, logs"></button>
+      <button class="btn ghost" id="topdb" title="MySQL / MariaDB: export or import databases"></button>
+      <button class="btn ghost" id="toprun2" title="Run a command on this server"></button>
+    </div>
     <button class="btn primary" id="topterm" title="Open a shell on this server"></button>
     <button class="btn ghost" id="topnewtab" title="Open this server in its own tab (or Ctrl+click / middle-click a server)"></button>
     <button class="btn ghost" id="srvopt" title="Move to group / remove this server from the page"></button>

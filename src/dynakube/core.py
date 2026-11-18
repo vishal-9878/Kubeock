@@ -112,8 +112,8 @@ def save_keep():
 
 SETTINGS_JSON = os.path.join(CONF, "settings.json")
 THEMES = ("dark", "light", "system", "nord", "dracula", "tokyo", "catppuccin", "gruvbox", "solarized", "solarized-light")
-ACCENTS = ("violet", "blue", "green", "orange", "pink", "teal", "theme")
-SETTINGS_DEF = {"theme": "dark", "accent": "violet", "idle": 20, "homecheck": True}
+ACCENTS = ("brand", "violet", "blue", "green", "orange", "pink", "teal", "theme")
+SETTINGS_DEF = {"theme": "dark", "accent": "brand", "idle": 20, "homecheck": True, "v": 1}
 
 
 def load_settings():
@@ -124,6 +124,8 @@ def load_settings():
             st["theme"] = v["theme"]
         if v.get("accent") in ACCENTS:
             st["accent"] = v["accent"]
+        if not v.get("v") and st["accent"] == "violet":   # violet was the default before DynaKube 1.0: move to the brand colours once
+            st["accent"] = "brand"
         if isinstance(v.get("idle"), int) and 5 <= v["idle"] <= 3600:
             st["idle"] = v["idle"]
         if isinstance(v.get("homecheck"), bool):

@@ -3,7 +3,7 @@ function showLock(){
   if(EMBED){LOCKHIT=true;try{parent.showLock()}catch(_){}return}
   if(LOCKUI)return;LOCKUI=true;document.body.classList.add('locked');
   let el=$('#lockscr');if(!el){el=document.createElement('div');el.id='lockscr';document.body.appendChild(el)}
-  el.innerHTML=`<div class="lkbox"><div class="lkic">${ic('lock',26)}</div><h2>DynaKube is locked</h2><p class="mut small" style="margin:2px 0 16px">Enter your PIN to continue</p>
+  el.innerHTML=`<div class="lkbox"><div class="lklogo"><img src="/logo.svg" alt=""><span class="lkbadge">${ic('lock',13)}</span></div><h2>DynaKube is locked</h2><p class="mut small" style="margin:2px 0 16px">Enter your PIN to continue</p>
     <input id="lkpin" type="password" autocomplete="off" placeholder="PIN" style="width:100%;box-sizing:border-box;text-align:center;letter-spacing:4px;font-size:16px"><div id="lkerr" class="err" style="min-height:18px;margin:8px 0"></div>
     <button class="btn primary" id="lkgo" style="width:100%;justify-content:center">${ic('lock',14)} Unlock</button>
     <p class="dim small" style="margin-top:16px">Forgot the PIN? Quit DynaKube, delete <code>lock.json</code> in <code>~/.config/dynakube</code> and start it again.</p></div>`;
@@ -122,7 +122,7 @@ function openKeys(){const km=keymap(),K=k=>`<kbd>${esc(k)}</kbd>`;
 
 // ---------- what's new ----------
 const WHATSNEW=[
-  {v:'1.0.0',items:['<b>Adheera is now DynaKube</b> — new name, new logo, same app. Your servers, groups, settings, tabs, shortcuts and database backups carry over automatically','The <code>dynakube</code> and <code>dynakube-ui</code> commands replace <code>adheera</code> / <code>adheera-ui</code>; the old commands and <code>ADHEERA_*</code> variables still work','New home: <b>github.com/vishal-9878/dynakube</b>']},
+  {v:'1.0.0',items:['<b>Adheera is now DynaKube</b> — new name, new logo, same app. Your servers, groups, settings, tabs, shortcuts and database backups carry over automatically','A cleaner look: the DynaKube colours, a calmer background, grouped server tools, one style for empty pages, a welcome page on first start, and section links in Settings','The <code>dynakube</code> and <code>dynakube-ui</code> commands replace <code>adheera</code> / <code>adheera-ui</code>; the old commands and <code>ADHEERA_*</code> variables still work','New home: <b>github.com/vishal-9878/dynakube</b>']},
   {v:'0.6.9',items:['<b>Move a group</b> into another group (or back to the top level): open the group → <b>Move to…</b>. Its servers and subgroups go with it']},
   {v:'0.6.8',items:['Kubernetes <b>node shell</b> fixed: it no longer fails with “container … is not available” (the helper pod now starts first, then the shell connects to it, like Lens)']},
   {v:'0.6.7',items:['Servers are <b>sorted by name</b> automatically (A→Z, web-2 before web-10)']},
@@ -159,6 +159,7 @@ function openWhatsNew(list,manual){if(!list.length)return;
   $('#mno').onclick=closeModal;try{localStorage.setItem('dynakube.seen',WHATSNEW[0].v)}catch(_){}}
 if(!EMBED)setTimeout(function wn(){let seen;try{seen=localStorage.getItem('dynakube.seen')}catch(_){return}
   if(seen===WHATSNEW[0].v)return;
+  if(seen===null){try{localStorage.setItem('dynakube.seen',WHATSNEW[0].v)}catch(_){}return}   // first start: nothing is "new" yet
   if(LOCKUI||!$('#modal').classList.contains('hidden')){setTimeout(wn,3000);return}
   const i=WHATSNEW.findIndex(r=>r.v===seen);openWhatsNew(WHATSNEW.slice(0,i<0?1:Math.min(i,4)))},2500);
 const WT={tabs:[],cur:null,n:0};

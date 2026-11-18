@@ -1,6 +1,6 @@
 // ---------- settings ----------
 const THEMES=[{"id": "dark", "name": "Dark", "light": false, "bg": "#06070c", "pn": "#141724", "fg": "#eceef6", "a1": "#7c5cff", "a2": "#00d4ff", "pal": false}, {"id": "light", "name": "Light", "light": true, "bg": "#eef0f6", "pn": "#ffffff", "fg": "#161925", "a1": "#7c5cff", "a2": "#00d4ff", "pal": false}, {"id": "system", "name": "Same as system", "light": false, "bg": "#06070c", "pn": "#eef0f6", "fg": "#8a8fa8", "a1": "#7c5cff", "a2": "#00d4ff", "pal": false}, {"id": "nord", "name": "Nord", "light": false, "bg": "#242933", "pn": "#2e3440", "fg": "#eceff4", "a1": "#88c0d0", "a2": "#81a1c1", "pal": true}, {"id": "dracula", "name": "Dracula", "light": false, "bg": "#1d1e26", "pn": "#282a36", "fg": "#f8f8f2", "a1": "#bd93f9", "a2": "#ff79c6", "pal": true}, {"id": "tokyo", "name": "Tokyo Night", "light": false, "bg": "#13131a", "pn": "#1a1b26", "fg": "#c0caf5", "a1": "#7aa2f7", "a2": "#bb9af7", "pal": true}, {"id": "catppuccin", "name": "Catppuccin", "light": false, "bg": "#11111b", "pn": "#1e1e2e", "fg": "#cdd6f4", "a1": "#cba6f7", "a2": "#89b4fa", "pal": true}, {"id": "gruvbox", "name": "Gruvbox", "light": false, "bg": "#1d2021", "pn": "#282828", "fg": "#ebdbb2", "a1": "#fe8019", "a2": "#fabd2f", "pal": true}, {"id": "solarized", "name": "Solarized Dark", "light": false, "bg": "#00212b", "pn": "#002b36", "fg": "#e4ddc8", "a1": "#268bd2", "a2": "#2aa198", "pal": true}, {"id": "solarized-light", "name": "Solarized Light", "light": true, "bg": "#f4ecd6", "pn": "#fdf6e3", "fg": "#073642", "a1": "#268bd2", "a2": "#2aa198", "pal": true}];
-const ACCC={violet:'#7c5cff',blue:'#3b82f6',green:'#10b981',orange:'#f97316',pink:'#ec4899',teal:'#14b8a6'};
+const ACCC={brand:'linear-gradient(135deg,#4b3be6,#1ea7ff)',violet:'#7c5cff',blue:'#3b82f6',green:'#10b981',orange:'#f97316',pink:'#ec4899',teal:'#14b8a6'};
 function applyLook(theme,accent){const R=document.documentElement;if(theme)R.dataset.theme=theme;if(accent)R.dataset.accent=accent;
   document.querySelectorAll('iframe').forEach(f=>{try{const d=f.contentDocument.documentElement;if(theme)d.dataset.theme=theme;if(accent)d.dataset.accent=accent}catch(_){}});
   if(window.FX&&FX.recolor)setTimeout(()=>FX.recolor(),30)}
@@ -28,6 +28,15 @@ async function lockSettings(){const el=$('#st_lock');if(!el)return;
   $('#lk_off').onclick=async()=>{$('#lk_err').textContent='';if(!$('#lk_old').value){$('#lk_err').textContent='Type the current PIN to turn it off';$('#lk_old').focus();return}
     try{LOCKCFG=await api('/api/lock',{op:'off',old:$('#lk_old').value});toast('App lock is off','ok');lockSettings()}catch(e){$('#lk_err').textContent=e.message}};
   $('#lk_now').onclick=()=>{closeModal();lockNow()}}
+// a sticky row of section links at the top of a long dialog (Settings): click to jump, the visible one is highlighted
+function setNav(box){const secs=[...box.querySelectorAll('.sset')].filter(x=>x.querySelector('h4'));if(secs.length<3)return;
+  const nav=document.createElement('nav');nav.className='snav';
+  nav.innerHTML=secs.map((x,i)=>{const h=x.querySelector('h4'),t=h.textContent.trim();return `<button data-sn="${i}" title="${esc(t)}">${(h.querySelector('svg')||{}).outerHTML||''}${esc(t.length>12?t.split(' ')[0]:t)}</button>`}).join('');
+  secs[0].before(nav);const sc=box;
+  nav.onclick=e=>{const b=e.target.closest('[data-sn]');if(!b)return;const t=secs[+b.dataset.sn];sc.scrollTo({top:t.offsetTop-nav.offsetHeight-14,behavior:'smooth'})};
+  const mark=()=>{let cur=0;secs.forEach((x,i)=>{if(x.offsetTop-nav.offsetHeight-30<=sc.scrollTop)cur=i});if(sc.scrollTop+sc.clientHeight>=sc.scrollHeight-4)cur=secs.length-1;
+    nav.querySelectorAll('[data-sn]').forEach((b,i)=>b.classList.toggle('on',i===cur))};
+  sc.addEventListener('scroll',mark,{passive:true});mark()}
 async function openSettings(){
   let j,df;try{[j,df]=await Promise.all([api('/api/settings',{}),api('/api/defaults',{})])}catch(e){toast(esc(e.message),'bad');return}
   const st=j.settings,d=df.defaults||{},keep=new Set(j.keep);
@@ -40,7 +49,7 @@ async function openSettings(){
       <div class="thgal" id="st_theme">${THEMES.map(t=>`<button class="thc ${t.id===st.theme?'on':''}" data-v="${t.id}" title="${esc(t.name)}">
         <span class="thp" style="background:${t.id==='system'?`linear-gradient(135deg,${t.bg} 50%,${t.pn} 50%)`:t.bg}"><i style="background:${t.id==='system'?'transparent':t.pn}"><b style="background:${t.fg}"></b><b style="background:${t.fg};width:40%;opacity:.5"></b><em style="background:linear-gradient(90deg,${t.a1},${t.a2})"></em></i></span>
         <span class="thn">${esc(t.name)}</span></button>`).join('')}</div>
-      <div class="srow"><span>Accent colour</span><div class="swrow" id="st_acc"><button class="sw thsw ${st.accent==='theme'?'on':''} ${(THEMES.find(t=>t.id===st.theme)||{}).pal?'':'hidden'}" data-acc="theme" title="The theme's own colours" style="--tg:linear-gradient(135deg,${(THEMES.find(t=>t.id===st.theme)||THEMES[0]).a1},${(THEMES.find(t=>t.id===st.theme)||THEMES[0]).a2})"></button>${Object.entries(ACCC).map(([k,c])=>`<button class="sw ${k===st.accent?'on':''}" data-acc="${k}" style="--tg:${c}" title="${k}"></button>`).join('')}</div></div>
+      <div class="srow"><span>Accent colour</span><div class="swrow" id="st_acc"><button class="sw thsw ${st.accent==='theme'?'on':''} ${(THEMES.find(t=>t.id===st.theme)||{}).pal?'':'hidden'}" data-acc="theme" title="The theme's own colours" style="--tg:linear-gradient(135deg,${(THEMES.find(t=>t.id===st.theme)||THEMES[0]).a1},${(THEMES.find(t=>t.id===st.theme)||THEMES[0]).a2})"></button>${Object.entries(ACCC).map(([k,c])=>`<button class="sw ${k===st.accent?'on':''}" data-acc="${k}" style="--tg:${c}" title="${k==="brand"?"DynaKube":k}"></button>`).join('')}</div></div>
       <div class="srow"><span>Background animation</span>${seg('st_fx',window.FX&&FX.on?FX.mode:'off',[['off','Off'],['network','Network'],['stars','Starfield'],['bubbles','Bubbles'],['aurora','Aurora'],['fireflies','Fireflies'],['flow','Flow'],['galaxy','Galaxy'],['solar','Solar system'],['planet','Space journey']])}</div>
       <div class="dim small" style="margin-top:4px">All of them react to the mouse; click anywhere for a ripple.</div>
       <div class="srow"><span>Home widgets</span><label class="toggle"><input type="checkbox" id="st_wg" ${widgetsOn()?'checked':''}><span></span>servers online, problems, containers and the busiest servers at the top of the home page</label></div></div>
@@ -57,12 +66,16 @@ async function openSettings(){
         <a class="small" id="st_kall" style="cursor:pointer;color:var(--at)">All</a><a class="small" id="st_knone" style="cursor:pointer;color:var(--at)">None</a></div>
       <div class="kplist" id="st_keep">${names.map(n=>`<label><input type="checkbox" data-kp="${esc(n)}" ${keep.has(n)?'checked':''}> <b>${esc(n)}</b>${tagChip(fleetTag(n))}</label>`).join('')||'<div class="dim small" style="padding:10px">No servers yet</div>'}</div></div>
     <div class="sset"><h4>${ic('lock',15)} App lock</h4><div id="st_lock"></div></div>
-    <div class="sset"><h4>${ic('info',15)} About</h4><div class="small">DynaKube <b>${esc(j.version||'')}</b> · settings in <code>${esc(j.conf)}</code></div>
-      <div class="row" style="gap:8px;margin-top:8px"><button class="btn sm" id="st_new">${ic('bolt',13)} What's new</button><button class="btn sm" id="st_keys"><kbd style="font-size:11px">?</kbd> Keyboard shortcuts</button></div></div>
+    <div class="sset"><h4>${ic('info',15)} About</h4>
+      <div class="about"><img src="/logo.svg" alt=""><div><div class="about-n">Dyna<b class="wmk">Kube</b> <span class="about-v">v${esc(j.version||'')}</span></div>
+        <div class="small mut">Docker, PM2 &amp; Kubernetes on all your servers — agentless, over SSH.</div>
+        <div class="small dim" style="margin-top:2px">Settings in <code>${esc(j.conf)}</code></div></div></div>
+      <div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap"><a class="btn sm" href="https://github.com/vishal-9878/dynakube" target="_blank" rel="noopener" style="text-decoration:none">${ic('link',13)} GitHub</a><a class="btn sm" href="https://github.com/vishal-9878/dynakube/issues" target="_blank" rel="noopener" style="text-decoration:none">${ic('alert',13)} Report a problem</a><button class="btn sm" id="st_new">${ic('bolt',13)} What's new</button><button class="btn sm" id="st_keys"><kbd style="font-size:11px">?</kbd> Keyboard shortcuts</button></div></div>
     <div class="row end" style="margin-top:14px"><button class="btn primary" id="mno">Done</button></div></div>`,'stall');
+  setNav($('#mbox'));
   const save=async(set)=>{try{await api('/api/settings',{set})}catch(e){toast(esc(e.message),'bad')}};
   $$('#st_theme [data-v]').forEach(b=>b.onclick=()=>{$$('#st_theme [data-v]').forEach(x=>x.classList.toggle('on',x===b));const t=THEMES.find(x=>x.id===b.dataset.v),cur=document.documentElement.dataset.accent;
-    const acc=t.pal?'theme':(cur==='theme'?'violet':null),tsw=$('#st_acc .thsw');tsw.classList.toggle('hidden',!t.pal);if(t.pal)tsw.style.setProperty('--tg',`linear-gradient(135deg,${t.a1},${t.a2})`);
+    const acc=t.pal?'theme':(cur==='theme'?'brand':null),tsw=$('#st_acc .thsw');tsw.classList.toggle('hidden',!t.pal);if(t.pal)tsw.style.setProperty('--tg',`linear-gradient(135deg,${t.a1},${t.a2})`);
     if(acc)$$('#st_acc [data-acc]').forEach(x=>x.classList.toggle('on',x.dataset.acc===acc));
     applyLook(b.dataset.v,acc);save(acc?{theme:b.dataset.v,accent:acc}:{theme:b.dataset.v})});
   $$('#st_acc [data-acc]').forEach(b=>b.onclick=()=>{$$('#st_acc [data-acc]').forEach(x=>x.classList.toggle('on',x===b));applyLook(null,b.dataset.acc);save({accent:b.dataset.acc})});
