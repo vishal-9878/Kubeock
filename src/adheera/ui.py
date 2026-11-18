@@ -792,6 +792,20 @@ def r_layout(d):
                 P["groups"].insert(P["groups"].index(b), g)
             else:
                 P["groups"].append(g)
+        elif op == "group_parent":                     # move a group (with its subgroups) into another group, or to the top level
+            g = _group(P, grp); to = (d.get("parent") or "").strip()
+            if to:
+                _group(P, to)
+                if to == grp or grp in _gpath(P, to):
+                    raise RemoteError("a group can't go inside itself or one of its own subgroups")
+                def height(n, seen=()):
+                    return 1 + max([height(c["name"], seen + (n,)) for c in P["groups"] if c.get("parent") == n and c["name"] not in seen] or [0])
+                if len(_gpath(P, to)) + height(grp) > GROUP_DEPTH:
+                    raise RemoteError(f"groups can be nested at most {GROUP_DEPTH} levels deep")
+                g["parent"] = to
+            else:
+                g.pop("parent", None)
+            P["groups"].remove(g); P["groups"].append(g)      # last among its new siblings
         elif op == "remove":
             _detach(P, srv)
         elif op == "group_add":
@@ -4910,6 +4924,7 @@ function openKeys(){const km=keymap(),K=k=>`<kbd>${esc(k)}</kbd>`;
 
 // ---------- what's new ----------
 const WHATSNEW=[
+  {v:'0.6.9',items:['<b>Move a group</b> into another group (or back to the top level): open the group → <b>Move to…</b>. Its servers and subgroups go with it']},
   {v:'0.6.8',items:['Kubernetes <b>node shell</b> fixed: it no longer fails with “container … is not available” (the helper pod now starts first, then the shell connects to it, like Lens)']},
   {v:'0.6.7',items:['Servers are <b>sorted by name</b> automatically (A→Z, web-2 before web-10)']},
   {v:'0.6.6',items:['<b>Subgroups inside subgroups</b>: nest groups up to 10 levels deep (Production › India › Mumbai …); the header shows the full path and Move to… shows the whole tree','Server tiles show the <b>full server name</b> (long names wrap instead of being cut off); the ⋯ menu now appears on the tile corner']},
@@ -5069,6 +5084,7 @@ function renderHome(quiet){
       <h2><span class="gico" ${g.color?`style="background:color-mix(in srgb,${TAGC[g.color]} 18%,transparent);color:${TAGC[g.color]}"`:''}>${g.icon?`<span class="gemo">${esc(g.icon)}</span>`:ic('folder',16)}</span>${gPath(L,g.parent).map(p=>`<span class="gpar" data-opg="${esc(p)}" title="Open ${esc(p)}">${esc(p)}</span><span class="gsep">›</span>`).join('')}<span class="gnm">${esc(g.name)}</span></h2><span class="gcount"><span style="color:var(--ok)">●</span> ${online(all)}/${all.length} online</span><span class="grow"></span>
       <span class="gacts">${first?'':`<button class="btn ghost sm" data-gact="up" data-g="${esc(g.name)}" title="Show this group earlier in the list">${ic('up',13)} Move up</button>`}
       ${gPath(L,g.name).length>=GDEPTH?'':`<button class="btn ghost sm" data-gact="sub" data-g="${esc(g.name)}" title="Make a group inside ${esc(g.name)}">${ic('folder',13)} New subgroup</button>`}
+      <button class="btn ghost sm" data-gact="gmove" data-g="${esc(g.name)}" title="Put ${esc(g.name)} (with its servers and subgroups) inside another group, or make it a top-level group">${ic('folder',13)} Move to…</button>
       <button class="btn ghost sm" data-gact="run" data-g="${esc(g.name)}" title="Run a command on all servers of this group${subs.length?' and its subgroups':''}">${ic('play',12)} Run on all</button>
       <button class="btn ghost sm" data-gact="style" data-g="${esc(g.name)}" title="Colour and icon of this group">${ic('tagi',13)} Colour & icon</button>
       <button class="btn ghost sm" data-gact="ren" data-g="${esc(g.name)}">${ic('edit',13)} Rename</button>
@@ -5180,6 +5196,7 @@ $('#home').addEventListener('click',async e=>{
     else if(a==='add')addServer(g);
     else if(a==='run'){const G=S.layout.groups.find(x=>x.name===g);openRun(G?gAll(S.layout,G):[])}
     else if(a==='sub')newGroup(g);
+    else if(a==='gmove')groupMoveMenu(ga,g);
     else if(a==='style')styleGroup(g);
     else if(a==='ren')renameGroup(g);
     else if(a==='del'){const G=S.layout.groups.find(x=>x.name===g)||{},ns=subsOf(S.layout,g).length;
@@ -5266,18 +5283,24 @@ function selBar(){let b=$('#selbar');if(EMBED||!S.sel||S.view!=='home'){if(b)b.r
     try{await layoutOp('remove_many',{servers:names});S.sel.clear();after(`${names.length} server${names.length==1?'':'s'} removed from the ${PGT[S.page]} page`)}catch(_){}}}
 // a real menu (not a native <select>): the bar is rebuilt on every refresh, which broke an open dropdown
 // and picked whatever group the mouse was over
-function sbMoveMenu(btn){if($('#sbmm')){$('#sbmm')._close();return}const L=S.layout||{groups:[]};
+function sbMoveMenu(btn){treeMenu(btn,'Ungrouped',null,async g=>{const names=[...(S.sel||[])];if(!names.length)return;
+  try{await layoutOp('move_many',{servers:names,group:g});S.sel&&S.sel.clear();renderHome(true);toast(`${names.length} server${names.length==1?'':'s'} → <b>${esc(g||'Ungrouped')}</b>`,'ok')}catch(_){}})}
+// "Move to…" of a group: every group except itself and its own subgroups
+function groupMoveMenu(btn,name){const L=S.layout||{groups:[]},cur=(L.groups.find(x=>x.name===name)||{}).parent||'';
+  treeMenu(btn,'Top level (no parent group)',g=>g.name!==name&&!gPath(L,g.name).includes(name),async to=>{if(to===cur)return;
+    try{await layoutOp('group_parent',{group:name,parent:to});S.hgroup=name;renderHome(true);toast(`<b>${esc(name)}</b> → ${to?`inside <b>${esc(gPath(S.layout,to).join(' › '))}</b>`:'top level'}`,'ok')}catch(_){}},cur)}
+function treeMenu(btn,rootLabel,filt,pick,cur){if($('#sbmm')){$('#sbmm')._close();return}const L=S.layout||{groups:[]};
   const m=document.createElement('div');m.className='wtmenu';m.id='sbmm';m.style.cssText='max-height:min(60vh,420px);overflow:auto';
-  const o=(v,t,d)=>`<button data-g="${esc(v)}" style="padding-left:${10+(d||0)*16}px" title="${esc(gPath(L,v).join(' › ')||'Ungrouped')}">${ic('folder',13)} ${t}</button>`;
-  m.innerHTML=o('','Ungrouped')+(L.groups.length?'<div class="wtsep"></div>':'')+gTree(L).map(({g,depth})=>o(g.name,esc(g.name),depth)).join('');
+  const o=(v,t,d)=>`<button data-g="${esc(v)}" style="padding-left:${10+(d||0)*16}px${cur!=null&&v===cur?';color:var(--at);font-weight:650':''}" title="${esc(gPath(L,v).join(' › ')||rootLabel)}">${ic('folder',13)} ${t}${cur!=null&&v===cur?' <span class="dim small" style="margin-left:auto">current</span>':''}</button>`;
+  const tr=gTree(L).filter(({g})=>!filt||filt(g));
+  m.innerHTML=o('',rootLabel)+(tr.length?'<div class="wtsep"></div>':'')+tr.map(({g,depth})=>o(g.name,esc(g.name),depth)).join('');
   document.body.appendChild(m);const r=btn.getBoundingClientRect(),mr=m.getBoundingClientRect();
-  m.style.left=Math.max(8,Math.min(r.left,innerWidth-mr.width-8))+'px';m.style.top=Math.max(8,r.top-mr.height-6)+'px';
+  m.style.left=Math.max(8,Math.min(r.left,innerWidth-mr.width-8))+'px';m.style.top=(r.top-mr.height-6>=8?r.top-mr.height-6:Math.min(r.bottom+6,innerHeight-mr.height-8))+'px';
   const close=()=>{m.remove();removeEventListener('pointerdown',off,true);removeEventListener('keydown',esc_,true)};
-  m._close=close;const off=e=>{if(!m.contains(e.target)&&!e.target.closest('#sb_move'))close()};
+  m._close=close;const off=e=>{if(!m.contains(e.target)&&!btn.contains(e.target))close()};
   const esc_=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close()}};
   setTimeout(()=>{addEventListener('pointerdown',off,true);addEventListener('keydown',esc_,true)});
-  m.onclick=async e=>{const b=e.target.closest('[data-g]');if(!b)return;close();const g=b.dataset.g,names=[...(S.sel||[])];if(!names.length)return;
-    try{await layoutOp('move_many',{servers:names,group:g});S.sel&&S.sel.clear();renderHome(true);toast(`${names.length} server${names.length==1?'':'s'} → <b>${esc(g||'Ungrouped')}</b>`,'ok')}catch(_){}}}
+  m.onclick=e=>{const b=e.target.closest('[data-g]');if(!b)return;close();pick(b.dataset.g)}}
 async function layoutOp(op,extra){
   try{const j=await api('/api/layout',{page:S.page,op,...extra});applyPage(j);renderHome(true);return j}
   catch(e){toast(esc(e.message),'bad');throw e}}
