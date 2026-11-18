@@ -1126,27 +1126,36 @@ NODE_SHELL = "command -v bash >/dev/null && exec bash -l || exec sh -l"
 
 
 def node_shell_argv(cid, node, confirm=""):
-    """Root shell on a node, like Lens: a privileged pod on that node (host PID / network / IPC) that enters the
-    node's namespaces with nsenter. `kubectl run --rm` deletes it when the shell ends; the trap also deletes it
-    when the terminal is closed (SIGHUP)."""
+    """Root shell on a node, like Lens: a privileged helper pod on that node (host PID / network / IPC) that just
+    sleeps; once it is Ready we `kubectl exec` into it and enter the node's namespaces with nsenter. (Attaching to
+    a pod that runs nsenter itself - `kubectl run -it` - raced: the container could end before kubectl attached,
+    "container ... is not available".) The trap deletes the pod when the shell ends or the terminal is closed."""
     kind, name = parse_cid(cid)
     node = chk_name(node)
     U.guard({"confirm_server": confirm or ""}, name, f"open a root shell on node {node}")
     pod = "adheera-node-shell-" + secrets.token_hex(3)
-    ov = json.dumps({"apiVersion": "v1", "spec": {
-        "nodeName": node, "hostPID": True, "hostNetwork": True, "hostIPC": True, "restartPolicy": "Never",
-        "terminationGracePeriodSeconds": 0, "tolerations": [{"operator": "Exists"}],
-        "containers": [{"name": pod, "image": NODE_IMG, "stdin": True, "stdinOnce": True, "tty": True,
-                        "securityContext": {"privileged": True},
-                        "command": ["nsenter", "-t", "1", "-m", "-u", "-i", "-n", "-p", "--", "sh", "-c", NODE_SHELL]}]}},
-        separators=(",", ":"))
-    run = ["run", pod, "-n", "kube-system", "--rm", "-it", "--restart=Never", "--image", NODE_IMG,
-           "--overrides", ov, "--pod-running-timeout=2m"]
+    man = json.dumps({"apiVersion": "v1", "kind": "Pod", "metadata": {"name": pod, "namespace": "kube-system",
+                      "labels": {"app.kubernetes.io/managed-by": "adheera"}},
+                      "spec": {"nodeName": node, "hostPID": True, "hostNetwork": True, "hostIPC": True,
+                               "restartPolicy": "Never", "terminationGracePeriodSeconds": 0,
+                               "activeDeadlineSeconds": 12 * 3600, "tolerations": [{"operator": "Exists"}],
+                               "containers": [{"name": "shell", "image": NODE_IMG, "command": ["sleep", str(12 * 3600)],
+                                               "securityContext": {"privileged": True}}]}}, separators=(",", ":"))
+    create = ["create", "-f", "-"]
+    wait = ["wait", "--for=condition=Ready", "pod/" + pod, "-n", "kube-system", "--timeout=180s"]
+    why = ["get", "pod", pod, "-n", "kube-system", "-o",
+           "jsonpath={.status.phase} {.status.containerStatuses[0].state.waiting.reason} {.status.containerStatuses[0].state.waiting.message}"
+           "{.status.containerStatuses[0].state.terminated.reason} {.status.conditions[?(@.type==\"PodScheduled\")].message}"]
+    ex = ["exec", "-it", "-n", "kube-system", pod, "-c", "shell", "--",
+          "nsenter", "-t", "1", "-m", "-u", "-i", "-n", "-p", "--", "sh", "-c", NODE_SHELL]
     rm = ["delete", "pod", pod, "-n", "kube-system", "--wait=false", "--ignore-not-found"]
     msg = q("Starting a shell pod on node " + node + " (it is deleted when you exit)…")
 
     def script(kc):               # closing the terminal sends SIGHUP to the whole session: kubectl ends, then the trap deletes the pod
-        return f"trap {q(kc(rm) + ' >/dev/null 2>&1')} EXIT; trap 'exit 129' HUP INT TERM; echo {msg}; {kc(run)}"
+        return (f"trap {q(kc(rm) + ' >/dev/null 2>&1')} EXIT; trap 'exit 129' HUP INT TERM; echo {msg}; "
+                f"printf %s {q(man)} | {kc(create)} >/dev/null || exit 1; "
+                f"if ! {kc(wait)} >/dev/null; then echo; echo 'The shell pod did not start:'; {kc(why)}; echo; exit 1; fi; "
+                f"{kc(ex)}")
     if kind == "ctx":
         kb = kubectl_bin()
         if not kb:

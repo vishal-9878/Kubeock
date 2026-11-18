@@ -4910,6 +4910,7 @@ function openKeys(){const km=keymap(),K=k=>`<kbd>${esc(k)}</kbd>`;
 
 // ---------- what's new ----------
 const WHATSNEW=[
+  {v:'0.6.8',items:['Kubernetes <b>node shell</b> fixed: it no longer fails with “container … is not available” (the helper pod now starts first, then the shell connects to it, like Lens)']},
   {v:'0.6.7',items:['Servers are <b>sorted by name</b> automatically (A→Z, web-2 before web-10)']},
   {v:'0.6.6',items:['<b>Subgroups inside subgroups</b>: nest groups up to 10 levels deep (Production › India › Mumbai …); the header shows the full path and Move to… shows the whole tree','Server tiles show the <b>full server name</b> (long names wrap instead of being cut off); the ⋯ menu now appears on the tile corner']},
   {v:'0.6.5',items:['Select servers → <b>Move to…</b> is now a proper menu: it no longer jumps into whatever group the mouse passes over (the page refresh used to break the open dropdown)']},
