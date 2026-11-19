@@ -91,7 +91,8 @@ jobs:
 
   release:
     name: Publish release
-    if: ${{ startsWith(github.ref, 'refs/tags/v') && !cancelled() }}
+    # only when every build passed: a half-built release (one installer missing) is worse than none
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && success() }}
     needs: [deb, windows, macos]
     runs-on: ubuntu-latest
     permissions:
