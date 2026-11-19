@@ -8,6 +8,8 @@ function loadTermLib(){if(T.lib)return T.lib;
 async function openTerm(server,opts){opts=opts||{};
   if(NOPTY){toast('The web terminal needs Linux, macOS or WSL. Everything else works on Windows.','bad',6000);return}
   try{await loadTermLib()}catch(e){toast(esc(e.message),'bad');return}
+  // measure with the real font: a fit made with the fallback font gives the wrong number of columns
+  try{await Promise.race([document.fonts.load('13px "JetBrains Mono"'),new Promise(r=>setTimeout(r,1500))])}catch(_){}
   const id=++T.seq,el=document.createElement('div');el.className='tbody';$('#tbodies').appendChild(el);
   const term=new Terminal({cursorBlink:true,fontFamily:'"JetBrains Mono",ui-monospace,monospace',fontSize:13,lineHeight:1.15,scrollback:10000,allowProposedApi:true,
     theme:{background:'#05060a',foreground:'#d7dbea',cursor:'#9d8bff',selectionBackground:'rgba(124,92,255,.35)',black:'#1b1e2b',brightBlack:'#5c6378',
@@ -36,6 +38,9 @@ async function openTerm(server,opts){opts=opts||{};
   el.addEventListener('mouseup',e=>{if(e.button===0&&termAuto())setTimeout(()=>{if(term.hasSelection())termCopy(term,true)},0)});
   el.addEventListener('contextmenu',e=>{e.preventDefault();if(term.hasSelection()){termCopy(term);term.clearSelection()}else termPaste(term)});
   term.onResize(({cols,rows})=>{if(tab.ws&&tab.ws.readyState===1)tab.ws.send('\x01'+JSON.stringify({c:cols,r:rows}))});
+  // refit whenever the terminal's box changes size (sidebar collapsed / dragged, full screen, split, panel shown),
+  // not only on a window resize: otherwise the server keeps the old width and long lines wrap too early
+  if(window.ResizeObserver){tab.ro=new ResizeObserver(()=>{clearTimeout(tab.rt);tab.rt=setTimeout(()=>{if(el.isConnected&&el.offsetWidth&&el.offsetHeight)try{fit.fit()}catch(_){}},50)});tab.ro.observe(el)}
 }
 function connectTerm(tab){
   tab.term.write(`\x1b[2mConnecting to ${tab.server}${tab.container?' › container '+tab.container:''}${tab.db?' › '+tab.dbl+(tab.dbn?' › '+tab.dbn:''):''}…\x1b[0m\r\n`);tab.state='connecting';renderTermTabs();
@@ -146,7 +151,7 @@ function renderTermTabs(){
   const t=curTab();$('#trecon').classList.toggle('hidden',!t||t.state!=='closed');$('#tsudo').classList.toggle('hidden',!!(t&&(t.db||t.k8s)));$('#tfiles').classList.toggle('hidden',!!(t&&t.k8s))}
 function showTermPanel(){$('#termp').classList.remove('hidden');layoutTerms(true);const t=curTab();if(t)requestAnimationFrame(()=>t.term.focus())}
 function hideTermPanel(){$('#termp').classList.add('hidden')}
-function closeTerm(id){const t=T.tabs.find(x=>x.id===id);if(!t)return;const ws=t.ws;t.ws=null;try{ws&&ws.close()}catch(_){}t.term.dispose();t.el.remove();
+function closeTerm(id){const t=T.tabs.find(x=>x.id===id);if(!t)return;try{t.ro&&t.ro.disconnect()}catch(_){}clearTimeout(t.rt);const ws=t.ws;t.ws=null;try{ws&&ws.close()}catch(_){}t.term.dispose();t.el.remove();
   T.tabs=T.tabs.filter(x=>x!==t);T.panes=T.panes.map(x=>x===id?null:x);
   if(T.cur===id)T.cur=(T.split>1?T.panes.find(x=>x!=null):undefined)??(T.tabs.length?T.tabs[T.tabs.length-1].id:null);
   if(!T.tabs.length)hideTermPanel();else activateTerm(T.cur);renderTermTabs()}
