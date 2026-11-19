@@ -45,8 +45,9 @@ const DH=(()=>{try{return JSON.parse(localStorage.getItem('vexora.dhist')||'[]')
 function dhPush(x){const last=DH[DH.length-1];if(last&&Date.now()-last.t<30000)DH[DH.length-1]={...x,t:last.t};else DH.push({...x,t:Date.now()});
   while(DH.length>240||(DH.length&&Date.now()-DH[0].t>6*3600e3))DH.shift();try{localStorage.setItem('vexora.dhist',JSON.stringify(DH))}catch(_){}}
 const ago=t=>{const s=Math.max(1,Math.round((Date.now()-t)/1000));return s<60?s+'s ago':s<3600?Math.round(s/60)+'m ago':s<86400?Math.round(s/3600)+'h ago':Math.round(s/86400)+'d ago'};
+let SPK=0;
 function spark(vals,col){vals=vals.filter(v=>v!=null);if(vals.length<2)vals=[vals[0]||0,vals[0]||0];const W=120,H=38,mx=Math.max(...vals),mn=Math.min(...vals),r=mx-mn||1;
-  const pts=vals.map((v,i)=>[i/(vals.length-1)*W,H-4-(v-mn)/r*(H-10)]),d=pts.map((p,i)=>(i?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' '),id='sg'+Math.random().toString(36).slice(2,8);
+  const pts=vals.map((v,i)=>[i/(vals.length-1)*W,H-4-(v-mn)/r*(H-10)]),d=pts.map((p,i)=>(i?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' '),id='sg'+(SPK++);
   return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".35"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs><path d="${d} L${W} ${H} L0 ${H} Z" fill="url(#${id})"/><path d="${d}" fill="none" stroke="${col}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`}
 function dRing(p,label,col,sub){const v=p==null?null:clamp(p),R=34,C=2*Math.PI*R;
   return `<div class="dring" title="${label}${v==null?'':' '+v+'%'}"><svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="${R}" class="rt"/><circle cx="40" cy="40" r="${R}" class="rv" style="stroke:${col};stroke-dasharray:${C};stroke-dashoffset:${v==null?C:C*(1-v/100)}"/></svg>
@@ -83,7 +84,7 @@ function dashAlerts(x){const A=[],add=(lv,t,s,go)=>A.push({lv,t,s,go});
 
 // ---- render ----
 const hello=()=>{const h=new Date().getHours();return h<5?'Good night':h<12?'Good morning':h<17?'Good afternoon':'Good evening'};
-function renderDash(){const el=$('#dash');if(!el||S.view!=='dash')return;const x=dashData(),A=dashAlerts(x);D.alerts=A;bell(A);
+function renderDash(){const el=$('#dash');if(!el||S.view!=='dash')return;SPK=0;const x=dashData(),A=dashAlerts(x);D.alerts=A;bell(A);
   if(D.idx&&!x.sv.length&&!x.kc.length){el.innerHTML=welcomeHTML();return}
   const hist=k=>DH.slice(-40).map(h=>h[k]),first=k=>{const o=DH.find(h=>Date.now()-h.t<3600e3);return o?o[k]:null};
   const delta=(k,cur)=>{const f=first(k);if(f==null||cur==null||f===cur)return '';const d=cur-f;return `<span class="dd ${d>0?'up':'down'}">${d>0?'↑':'↓'} ${Math.abs(d)}</span>`};
@@ -104,7 +105,7 @@ function renderDash(){const el=$('#dash');if(!el||S.view!=='dash')return;const x
   const byServer=(list,key)=>{const m={};list.forEach(i=>{m[i.server]=m[i.server]||[0,0];m[i.server][1]++;if(key(i))m[i.server][0]++});return Object.entries(m).sort((a,b)=>b[1][1]-a[1][1]).slice(0,8)};
   const pmBars=byServer(x.pm,p=>p.status==='online'),dkBars=byServer(x.cs,c=>c.running);
   const bars=(list,col)=>list.length?`<div class="dbars">${list.map(([n,[a,t]])=>`<div class="dbar" title="${esc(n)}: ${a} of ${t}"><i style="height:${Math.max(8,t/Math.max(...list.map(l=>l[1][1]))*100)}%"><b style="height:${t?a/t*100:0}%;background:${col}"></b></i><span>${esc(n)}</span></div>`).join('')}</div>`:'';
-  el.innerHTML=`<div class="dwrap">
+  const html=`<div class="dwrap ${D.shown?'':'first'}">
   <div class="dhead"><div><h1>${hello()}${D.me&&D.me.user?', '+esc(D.me.user.split(' ')[0]):''}</h1><p>Your infrastructure at a glance — ${x.sv.length} server${x.sv.length==1?'':'s'}, ${x.kc.length} cluster${x.kc.length==1?'':'s'}.</p></div>
     <div class="dhr">${status}<span class="dupd">${D.t?'Updated '+D.t.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):''}</span><button class="icon-btn" id="drel" title="Check again">${ic('restart',16)}</button></div></div>
   <div class="dkpis">
@@ -132,6 +133,8 @@ function renderDash(){const el=$('#dash');if(!el||S.view!=='dash')return;const x
       <div class="dstats"><div><b>${x.pm.length}</b><span>processes</span></div><div class="ok"><b>${x.pon}</b><span>online</span></div><div class="mut"><b>${x.pm.length-x.pon-x.perr}</b><span>stopped</span></div><div class="bad"><b>${x.perr}</b><span>errored</span></div></div>
       ${bars(pmBars,'var(--ok)')||'<div class="dempty">No PM2 processes seen yet.</div>'}</div>
   </div></div>`;
+  if(html===D.html&&el.firstElementChild)return;      // same data: leave the page alone (no flicker)
+  const sy=el.scrollTop;el.innerHTML=html;el.scrollTop=sy;D.html=html;D.shown=true;
   $('#drel').onclick=()=>dashLoad(true);
   el.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{const t=document.querySelector(`#ptabs [data-pg="${b.dataset.go}"]`);t&&t.click()});
   el.querySelectorAll('[data-term]').forEach(b=>b.onclick=e=>{e.stopPropagation();openTerm(b.dataset.term)});
@@ -144,14 +147,22 @@ function srvPage(n){const p=(D.idx||{}).pages||{};return (p.docker||[]).includes
 function bell(A){const b=$('#bellc');if(!b)return;const n=A.length;b.textContent=n>9?'9+':n;b.classList.toggle('hidden',!n);b.classList.toggle('bad',A.some(a=>a.lv==='bad'))}
 
 // ---- load ----
+// cluster answers for the dashboard: missing ones (or all on Refresh), 4 at a time; each answer replaces
+// the old one only when it arrives, and the page is redrawn at most every 1.5 s while they come in
+async function dashK8s(force){if(K.kubectl===false)return;const list=K.clusters.filter(c=>!c.hidden&&(force||!K.info[c.id]));if(!list.length)return;
+  let i=0,dirty=false;const tick=setInterval(()=>{if(dirty){dirty=false;renderDash()}},1500);
+  const work=async()=>{while(i<list.length){const c=list[i++];let r;
+      try{const j=await raw('/api/k8s_info',{cid:c.id});r=j.need_sudo?{locked:true}:j.ok?j:{error:j.error}}catch(e){r={error:e.message}}
+      K.info[c.id]=r;dirty=true}};
+  try{await Promise.all([work(),work(),work(),work()])}finally{clearInterval(tick)}}
 async function dashLoad(force){if(D.loading)return;D.loading=true;
   try{const [j]=await Promise.all([api('/api/index',{force:!!force}),
       !K.clusters.length||force?api('/api/k8s_clusters').then(k=>Object.assign(K,{clusters:k.clusters,kubectl:k.kubectl,helm:k.helm,known:k.known})).catch(()=>{}):null]);
-    D.idx=j;D.t=new Date();if(force)K.info={};
+    D.idx=j;D.t=new Date();
     $('#sbc-docker').textContent=(j.pages.docker||[]).length||'';$('#sbc-pm2').textContent=(j.pages.pm2||[]).length||'';$('#sbc-k8s').textContent=K.clusters.filter(c=>!c.hidden).length||'';
   }catch(e){toast(esc(e.message),'bad')}finally{D.loading=false}
   renderDash();
-  if(K.kubectl!==false&&K.clusters.some(c=>!c.hidden&&!K.info[c.id])){const kick=setInterval(renderDash,1500);try{await k8Infos()}catch(_){}clearInterval(kick)}
+  await dashK8s(force);
   const x=dashData();dhPush({so:x.on.length,cr:x.cr,ko:x.kok,po:x.pon,cpu:x.cpu==null?null:Math.round(x.cpu),mem:x.mem==null?null:Math.round(x.mem)});renderDash()}
 async function openDash(){if(!EMBED&&WT.cur)wtShow(null);if(!await closeDetail())return;if(S.view==='k8s'&&window.k8CloseD&&!await k8CloseD())return;
   setView('dash');if(!D.idx)$('#dash').innerHTML=`<div class="dwrap"><div class="dhead"><div><h1>${hello()}</h1><p><span class="spin"></span> Loading your servers and clusters…</p></div></div><div class="dkpis">${'<div class="sk" style="height:96px"></div>'.repeat(4)}</div></div>`;

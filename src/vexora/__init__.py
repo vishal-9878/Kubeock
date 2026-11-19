@@ -2,7 +2,7 @@
 servers, over SSH."""
 import os as _os
 
-__version__ = "1.0.1"
+__version__ = "1.0.2"
 
 OLD_NAMES = ("dynakube", "adheera", "dctl")      # newest first
 

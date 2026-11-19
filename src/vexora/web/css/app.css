@@ -674,3 +674,5 @@ a.btn{color:var(--fg)}
 .ksc:hover,.ksc.on{border-color:color-mix(in srgb,var(--c) 60%,transparent);background:color-mix(in srgb,var(--c) 12%,transparent)}
 .ksc.wait{cursor:default}
 :root[data-theme=light] .kc-tag.ssh{color:#1f6fd1}
+
+.kc.na{animation:none}

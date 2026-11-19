@@ -97,7 +97,7 @@ function kCard(c,i){const inf=K.info[c.id],st=kState(inf),pv=kProv(c,inf),sub=kS
 async function k8Infos(){const list=K.clusters.filter(c=>(K.showHidden||!c.hidden)&&!K.info[c.id]);let i=0;
   const work=async()=>{while(i<list.length){const c=list[i++];let r;
       try{const j=await raw('/api/k8s_info',{cid:c.id});r=j.need_sudo?{locked:true}:j.ok?j:{error:j.error}}catch(e){r={error:e.message}}
-      K.info[c.id]=r;if(S.view==='k8s'&&!K.cid){const el=$(`#k8v .kc[data-cid="${CSS.escape(c.id)}"]`);if(el){const idx=[...el.parentNode.children].indexOf(el);el.outerHTML=kCard(c,idx);renderK8HomeWire();kSummary()}}}};
+      K.info[c.id]=r;if(S.view==='k8s'&&!K.cid){const el=$(`#k8v .kc[data-cid="${CSS.escape(c.id)}"]`);if(el){const idx=[...el.parentNode.children].indexOf(el);el.outerHTML=kCard(c,idx);const nel=$(`#k8v .kc[data-cid="${CSS.escape(c.id)}"]`);if(nel)nel.classList.add('na');renderK8HomeWire();kSummary()}}}};
   await Promise.all([work(),work(),work(),work()])}
 function renderK8HomeWire(){$$('#k8v .kc').forEach(el=>{const c=K.clusters.find(x=>x.id===el.dataset.cid);
     el.onclick=e=>{if(e.target.closest('[data-kmenu]'))return k8CMenu(c);if(e.target.closest('[data-kunlock]'))return k8Unlock(c);
