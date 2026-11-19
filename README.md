@@ -11,7 +11,7 @@
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-4b3be6"></a>
 </p>
 
-<p align="center"><img src="docs/screenshots/home.png" alt="Vexora home page: servers, groups and live health" width="900"></p>
+<p align="center"><img src="docs/screenshots/dashboard.png" alt="Vexora dashboard: servers, containers, clusters and PM2 at a glance" width="900"></p>
 
 Vexora runs on *your* machine. The servers need nothing new: no agent, no daemon, no open ports, no package to install. If you can `ssh` into a server and it has Docker, PM2 or Kubernetes, Vexora can manage it.
 
@@ -26,6 +26,7 @@ Vexora runs on *your* machine. The servers need nothing new: no agent, no daemon
 | **Kubernetes** | Lens-like cluster view: workloads, pods, logs, shells, node shells, files in pods, Helm, port forwards, several namespaces at once |
 | **Servers** | Groups and nested subgroups, tags, protected servers, server tabs, a web terminal with split view, file browser, server-to-server copy, tunnels |
 | **Databases & tools** | MySQL / MariaDB export / import and a read-only SQL runner, disk cleanup, systemd services, run a command on many servers |
+| **Dashboard** | Everything at a glance: trends, CPU / RAM / disk across servers, busiest servers, recent actions, alerts |
 | **Safe by default** | Listens on 127.0.0.1 only, passwords kept in memory only, typed confirmation for destructive actions, optional PIN lock |
 
 It is a good fit when:

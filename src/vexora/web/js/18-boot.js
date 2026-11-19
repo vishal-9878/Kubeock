@@ -17,4 +17,4 @@ else if(EMBED){document.body.classList.add('embed');const P=new URLSearchParams(
     try{const j=await ld(S.page);if(!j.servers.some(x=>x.name===srv)){const e=(await ld(S.page==='pm2'?'docker':'pm2')).servers.find(x=>x.name===srv);if(e)j.servers.push(e)}
       if(P.get('pu'))S.pendingP={user:P.get('pu'),name:P.get('pn')};
       applyPage(j);openServer(srv);if(P.get('c'))wtGoto({c:P.get('c')})}catch(e){toast(esc(e.message),'bad')}})();
-}else{loadHome().then(()=>wtRender());wtRestore()}
+}else{(()=>{let v='dash';try{v=localStorage.getItem('vexora.view')||'dash'}catch(_){}return v==='dash'?openDash():loadHome()})().then(()=>wtRender());wtRestore()}

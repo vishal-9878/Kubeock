@@ -19,7 +19,7 @@ function unlocked(){LOCKUI=false;lastAct=Date.now();lockBtn();document.body.clas
   document.querySelectorAll('iframe').forEach(f=>{try{f.contentWindow.__vexoraUnlocked&&f.contentWindow.__vexoraUnlocked()}catch(_){}});
   if(S.view==='home')loadHome();else if($('#rescan'))$('#rescan').click();tunRefresh()}
 async function lockNow(){try{await api('/api/lock',{op:'lock'})}catch(_){}showLock()}
-function lockBtn(){const b=$('#toplock');if(b){b.innerHTML=ic('lock',16);b.classList.toggle('hidden',!LOCKCFG.enabled);b.onclick=lockNow}}
+function lockBtn(){const b=$('#toplock');if(b){b.innerHTML=ic('lock',16)+'<span class="sb-l">Lock now</span>';b.classList.toggle('hidden',!LOCKCFG.enabled);b.onclick=lockNow}}
 if(EMBED){window.__vexoraUnlocked=()=>{if(LOCKHIT)location.reload()};
   let t=0;['mousemove','keydown','pointerdown','wheel'].forEach(ev=>addEventListener(ev,()=>{const n=Date.now();if(n-t>2000){t=n;try{parent.__vexoraAct&&parent.__vexoraAct()}catch(_){}}},{passive:true,capture:true}))}
 else{window.__vexoraAct=()=>{lastAct=Date.now()};
@@ -31,7 +31,7 @@ else{window.__vexoraAct=()=>{lastAct=Date.now()};
 let TUN=[];
 async function tunRefresh(){if(EMBED)return;try{TUN=(await api('/api/tunnel',{op:'list'})).tunnels}catch(_){return}tunBtn()}
 function tunBtn(){const b=$('#toptun');if(!b)return;const on=TUN.filter(t=>t.alive).length;
-  b.innerHTML=`${ic('link',14)} ${on} tunnel${on==1?'':'s'}`;b.classList.toggle('hidden',!TUN.length);b.classList.toggle('dead',TUN.length>on);b.onclick=()=>openTunnel(null)}
+  b.innerHTML=`${ic('link',15)}<span class="sb-l">Tunnels</span><em>${on}</em>`;b.classList.toggle('hidden',!TUN.length);b.classList.toggle('dead',TUN.length>on);b.onclick=()=>openTunnel(null)}
 if(!EMBED)setInterval(()=>{if(TUN.length&&!LOCKUI)tunRefresh()},15000);
 function tunRows(server){const ls=TUN.filter(t=>!server||t.server===server);
   if(!ls.length)return `<div class="dim small" style="padding:10px 2px">No tunnels${server?' for this server':''} yet.</div>`;
@@ -122,7 +122,7 @@ function openKeys(){const km=keymap(),K=k=>`<kbd>${esc(k)}</kbd>`;
 
 // ---------- what's new ----------
 const WHATSNEW=[
-  {v:'1.0.1',items:['<b>Kubernetes clusters</b> redesigned: provider badge (EKS, GKE, AKS, RKE2, K3s…), short cluster names instead of long ARNs, a nodes bar, and a short status (Limited access, Timed out, Unreachable — the full message on hover) instead of a red paragraph; a summary above the cards filters by status','Clusters where you may not list nodes show as <b>Limited access</b> with their version, not as an error','Home page: one header style on every page, group avatars with a health bar, a clear banner when the status check is off, and server addresses instead of “Not checked” on every tile','Clearer empty pages (e.g. a server with no containers)']},
+  {v:'1.0.1',items:['New <b>Dashboard</b>: servers, containers, clusters and PM2 at a glance with trends, a system overview (CPU / RAM / disk across your servers), the busiest servers, your recent actions, and alerts (offline servers, full disks, unreachable clusters, errored PM2 processes)','New <b>sidebar</b> navigation (collapse it to icons with the button at the bottom), a bigger search, an alerts bell, a dark / light switch and full screen in the top bar','<b>Kubernetes clusters</b> redesigned: provider badge (EKS, GKE, AKS, RKE2, K3s…), short cluster names instead of long ARNs, a nodes bar, and a short status (Limited access, Timed out, Unreachable — the full message on hover) instead of a red paragraph; a summary above the cards filters by status','Clusters where you may not list nodes show as <b>Limited access</b> with their version, not as an error','Home page: one header style on every page, group avatars with a health bar, a clear banner when the status check is off, and server addresses instead of “Not checked” on every tile','Clearer empty pages (e.g. a server with no containers)']},
   {v:'1.0.0',items:['<b>Adheera is now Vexora</b> — new name, new logo, same app. Your servers, groups, settings, tabs, shortcuts and database backups carry over automatically','A cleaner look: the Vexora colours, a calmer background, grouped server tools, one style for empty pages, a welcome page on first start, and section links in Settings','The <code>vexora</code> and <code>vexora-ui</code> commands replace <code>adheera</code> / <code>adheera-ui</code>; the old commands and <code>ADHEERA_*</code> variables still work','New home: <b>github.com/vishal-9878/vexora</b>']},
   {v:'0.6.9',items:['<b>Move a group</b> into another group (or back to the top level): open the group → <b>Move to…</b>. Its servers and subgroups go with it']},
   {v:'0.6.8',items:['Kubernetes <b>node shell</b> fixed: it no longer fails with “container … is not available” (the helper pod now starts first, then the shell connects to it, like Lens)']},

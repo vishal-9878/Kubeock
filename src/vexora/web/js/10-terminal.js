@@ -142,7 +142,7 @@ function layoutTerms(refit){const B=$('#tbodies');B.className=T.split>1?'split l
   if(refit)requestAnimationFrame(()=>T.tabs.forEach(t=>{if(t.el.isConnected&&t.el.classList.contains('on')&&t.el.offsetWidth)try{t.fit.fit()}catch(_){}}))}
 function renderTermTabs(){
   $('#ttabs').innerHTML=T.tabs.map(t=>`<a class="ttab ${t.id===T.cur?'on':''}" data-tid="${t.id}"><i class="tdot ${t.state}"></i>${esc(t.server)}${t.container?` <span class="dim">›</span> ${esc(t.container)}`:''}${t.db?` <span class="dim">›</span> ${ic('disk',12)} ${esc(t.dbn||t.dbl)}`:''}<span class="tx" data-tclose="${t.id}" title="Close session">${ic('x',12)}</span></a>`).join('');
-  const n=T.tabs.length;$('#termbtn').classList.toggle('hidden',!n);$('#termbtn span').textContent=n>1?`Terminal · ${n}`:'Terminal';
+  const n=T.tabs.length;$('#termbtn').classList.toggle('hidden',!n);$('#termbtn span').innerHTML=`Terminal<em>${n}</em>`;
   const t=curTab();$('#trecon').classList.toggle('hidden',!t||t.state!=='closed');$('#tsudo').classList.toggle('hidden',!!(t&&(t.db||t.k8s)));$('#tfiles').classList.toggle('hidden',!!(t&&t.k8s))}
 function showTermPanel(){$('#termp').classList.remove('hidden');layoutTerms(true);const t=curTab();if(t)requestAnimationFrame(()=>t.term.focus())}
 function hideTermPanel(){$('#termp').classList.add('hidden')}
@@ -165,7 +165,7 @@ $('#tfull').onclick=()=>{$('#termp').classList.toggle('full');setTimeout(()=>lay
 window.addEventListener('resize',()=>{if(!$('#termp').classList.contains('hidden'))layoutTerms(true)});
 $$('#tsplit [data-sp]').forEach(b=>b.onclick=()=>setSplit(b.dataset.sp));
 window.addEventListener('beforeunload',e=>{if(T.tabs.some(t=>t.state==='open')){e.preventDefault();e.returnValue=''}});
-$('#tbtnic').innerHTML=ic('term',15);$('#toprun').innerHTML=ic('play',13)+' Run';$('#toprun').onclick=()=>openRun();
+$('#tbtnic').innerHTML=ic('term',15);$('#toprun').innerHTML=ic('play',15)+'<span class="sb-l">Run command</span>';$('#toprun').onclick=()=>openRun();
 $('#topfiles').innerHTML=ic('folder',15)+' Files';$('#topfiles').onclick=()=>S.fserver&&openFiles(S.fserver);
 $('#topdisk').innerHTML=ic('disk',15)+' Disk';$('#topdisk').onclick=()=>S.fserver&&openDisk(S.fserver);
 $('#toprun2').innerHTML=ic('play',13)+' Run';$('#toprun2').onclick=()=>S.fserver&&openRun([S.fserver]);$('#topterm').innerHTML=ic('term',16)+' Terminal';$('#topterm').onclick=()=>S.fserver&&openTerm(S.fserver);

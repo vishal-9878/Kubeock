@@ -160,7 +160,22 @@ def r_settings(d):
         IDLE_CLOSE = SETTINGS["idle"]
         _write_json(SETTINGS_JSON, SETTINGS)
     return {"settings": SETTINGS, "keep": sorted(KEEP), "conf": CONF,
-            "version": getattr(__import__("vexora"), "__version__", "")}
+            "version": getattr(__import__("vexora"), "__version__", ""), "user": _me(), "host": socket.gethostname()}
+
+
+def _me():
+    """The name to greet: the full name of this computer's user account if it has one, else the login."""
+    try:
+        import getpass
+        login = getpass.getuser()
+    except Exception:
+        login = ""
+    try:
+        import pwd
+        full = (pwd.getpwnam(login).pw_gecos or "").split(",")[0].strip()
+    except Exception:
+        full = ""
+    return full or login.split("@")[0].split(".")[0].capitalize()
 
 
 TAGS_JSON = os.path.join(CONF, "tags.json")       # server -> {"c": colour, "l": short label}

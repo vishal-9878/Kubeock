@@ -12,21 +12,43 @@
 /*@CSS@*/
 </style></head><body>
 <div class="bg"><i></i><i></i><i></i><canvas id="fx"></canvas><em></em></div>
+<aside class="sb" id="sb">
+  <div class="brand sb-brand" id="logo" title="Vexora — dashboard"><img src="/logo.svg" alt="" class="logo-img"><span class="sb-l"><span class="wm">Vex<b>ora</b></span><small>Infrastructure console</small></span></div>
+  <nav class="sb-nav" id="sbnav">
+    <a data-nav="dash"><span class="mi" data-i="grid"></span><span class="sb-l">Dashboard</span></a>
+    <a data-nav="docker"><span class="mi" data-i="box"></span><span class="sb-l">Docker</span><em id="sbc-docker"></em></a>
+    <a data-nav="pm2"><span class="mi" data-i="bolt"></span><span class="sb-l">PM2</span><em id="sbc-pm2"></em></a>
+    <a data-nav="k8s"><span class="mi" data-i="k8s"></span><span class="sb-l">Kubernetes</span><em id="sbc-k8s"></em></a>
+  </nav>
+  <div class="sb-sec sb-l">Tools</div>
+  <nav class="sb-nav sb-tools">
+    <button class="btn ghost" id="toprun" title="Run a command on one or many servers"></button>
+    <button class="btn ghost hidden" id="termbtn" title="Show open terminals"><i id="tbtnic"></i><span class="sb-l">Terminal</span></button>
+    <button class="btn ghost sm hidden" id="toptun" title="Open port forwards (tunnels)"></button>
+    <a data-nav="keys"><span class="mi" data-i="keyb"></span><span class="sb-l">Shortcuts</span></a>
+    <a data-nav="new"><span class="mi" data-i="gift"></span><span class="sb-l">What's new</span></a>
+  </nav>
+  <span class="grow"></span>
+  <nav class="sb-nav">
+    <button class="icon-btn" id="topset" title="Settings"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="sb-l">Settings</span></button>
+    <button class="icon-btn hidden" id="toplock" title="Lock Vexora now (asks the PIN to open again)"></button>
+  </nav>
+  <div class="sb-me" id="sbme" title="Settings"><span class="sb-av" id="sbav">·</span><span class="sb-l"><b id="sbname">&nbsp;</b><small id="sbhost">&nbsp;</small></span></div>
+  <button class="sb-min" id="sbmin" title="Collapse the sidebar"></button>
+</aside>
 <header class="top">
-  <div class="brand" id="logo" title="Vexora — home"><img src="/logo.svg" alt="" class="logo-img"><span class="wm">Vex<b>ora</b></span></div>
   <nav class="ptabs" id="ptabs"><a data-pg="docker"><span class="mi" data-i="box"></span>Docker</a><a data-pg="pm2"><span class="mi" data-i="bolt"></span>PM2</a><a data-pg="k8s"><span class="mi" data-i="k8s"></span>Kubernetes</a></nav>
   <nav id="crumb"></nav>
+  <button class="kbtn" id="openpal"><span id="kbtnic"></span><span>Search servers, containers, clusters, PM2, ports…</span><kbd>Ctrl K</kbd></button>
   <span class="grow"></span>
-  <button class="btn ghost sm hidden" id="toptun" title="Open port forwards (tunnels)"></button>
-  <button class="icon-btn hidden" id="toplock" title="Lock Vexora now (asks the PIN to open again)"></button>
-  <button class="icon-btn" id="topset" title="Settings"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
-  <button class="btn ghost" id="toprun" title="Run a command on one or many servers"></button>
-  <button class="btn ghost hidden" id="termbtn" title="Show open terminals"><i id="tbtnic"></i><span>Terminal</span></button>
-  <button class="kbtn" id="openpal"><span id="kbtnic"></span><span>Search servers, containers, PM2, ports…</span><kbd>Ctrl K</kbd></button>
+  <button class="icon-btn tb" id="topbell" title="Alerts"><span class="mi" data-i="bell"></span><em id="bellc" class="hidden"></em></button>
+  <button class="icon-btn tb" id="toptheme" title="Switch between dark and light"><span class="mi" data-i="sun"></span></button>
+  <button class="icon-btn tb" id="topfull" title="Full screen"><span class="mi" data-i="max"></span></button>
 </header>
 <nav id="wtabs" class="hidden"></nav>
 <div id="wframes" class="hidden"></div>
 
+<section id="dash" class="view hidden"></section>
 <section id="home" class="view"></section>
 
 <section id="listv" class="view hidden">

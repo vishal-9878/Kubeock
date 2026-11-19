@@ -1,0 +1,159 @@
+// ---------- app shell: sidebar, top bar, dashboard ----------
+// The sidebar drives the same page switch as before (the hidden #ptabs), plus the dashboard view.
+// The dashboard only shows real data: /api/index (servers, containers, PM2), the cluster info the
+// Kubernetes page already uses, a small history kept in this browser (sparklines, the CPU chart),
+// what you did in Vexora (activity) and alerts worked out from all of it.
+const D={idx:null,me:null,loading:false,t:null,alerts:[]};
+$$('#sb .mi,.top .mi').forEach(x=>x.innerHTML=ic(x.dataset.i,x.closest('.top')?17:18));
+
+// ---- sidebar ----
+function sbSync(){const cur=!EMBED&&WT.cur?null:S.view==='dash'?'dash':S.page;$$('#sbnav [data-nav]').forEach(a=>a.classList.toggle('on',a.dataset.nav===cur))}
+function sbMin(on){document.body.classList.toggle('sbmin',on);try{localStorage.setItem('vexora.sbmin',on?'1':'0')}catch(_){}
+  $('#sbmin').innerHTML=ic('side',16)+'<span class="sb-l">Collapse</span>';$('#sbmin').title=on?'Expand the sidebar':'Collapse the sidebar'}
+if(!EMBED){
+  sbMin((()=>{try{const v=localStorage.getItem('vexora.sbmin');return v?v==='1':innerWidth<1100}catch(_){return false}})());
+  $('#sbmin').onclick=()=>sbMin(!document.body.classList.contains('sbmin'));
+  $('#sb').addEventListener('click',e=>{const a=e.target.closest('[data-nav]');if(!a)return;const n=a.dataset.nav;
+    if(n==='dash')return openDash();if(n==='keys')return openKeys();if(n==='new')return openWhatsNew(WHATSNEW.slice(0,4),true);
+    if(!EMBED&&WT.cur)wtShow(null);const t=document.querySelector(`#ptabs [data-pg="${n}"]`);if(t)t.click()});
+  $('#logo').onclick=()=>openDash();
+  $('#sbme').onclick=openSettings;
+  $('#topbell').onclick=()=>openDash().then(()=>{const a=$('#dalerts');if(a)a.scrollIntoView({behavior:'smooth',block:'center'})});
+  $('#toptheme').onclick=async()=>{const cur=document.documentElement.dataset.theme,light=/light/.test(cur)||cur==='system'&&matchMedia('(prefers-color-scheme: light)').matches;
+    const nt=light?'dark':'light';applyLook(nt);themeIcon();try{await api('/api/settings',{set:{theme:nt}})}catch(_){}};
+  $('#topfull').onclick=()=>{try{document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()}catch(_){}};
+  api('/api/settings',{}).then(j=>{D.me=j;$('#sbname').textContent=j.user||'You';$('#sbhost').textContent=(j.host||'')+' · v'+(j.version||'');$('#sbav').textContent=initials(j.user||'?');
+    $('#sbav').style.setProperty('--av',avColor(j.user||'x'))}).catch(()=>{});
+}
+function themeIcon(){const t=document.documentElement.dataset.theme;$('#toptheme').innerHTML=ic(/light/.test(t)?'moon':'sun',17)}
+themeIcon();
+// keep the sidebar in step with every page / view change
+{const sv=setView;setView=v=>{sv(v);$('#dash').classList.toggle('hidden',v!=='dash');sbSync();if(!EMBED)try{localStorage.setItem('vexora.view',v==='dash'?'dash':'page')}catch(_){}};
+ const rp=renderPTabs;renderPTabs=()=>{rp();sbSync()};
+ const ws=wtShow;wtShow=id=>{ws(id);sbSync()}}
+
+// ---- activity: what you did in Vexora (successful actions), kept in this browser ----
+const ACT=(()=>{try{return JSON.parse(localStorage.getItem('vexora.activity')||'[]')}catch(_){return[]}})();
+{const t0=toast;toast=(msg,type,...r)=>{if(type==='ok'&&!EMBED){const txt=String(msg).replace(/<[^>]+>/g,'').replace(/&[a-z]+;/g,' ').trim();
+    if(txt){ACT.unshift({t:Date.now(),m:txt});ACT.length=Math.min(ACT.length,60);try{localStorage.setItem('vexora.activity',JSON.stringify(ACT))}catch(_){}}}
+  if(EMBED){try{parent.toastLog&&type==='ok'&&parent.toastLog(msg)}catch(_){}}
+  return t0(msg,type,...r)}}
+window.toastLog=m=>{const txt=String(m).replace(/<[^>]+>/g,'').trim();if(txt){ACT.unshift({t:Date.now(),m:txt});ACT.length=Math.min(ACT.length,60);try{localStorage.setItem('vexora.activity',JSON.stringify(ACT))}catch(_){}}};
+
+// ---- history for sparklines / the CPU chart ----
+const DH=(()=>{try{return JSON.parse(localStorage.getItem('vexora.dhist')||'[]')}catch(_){return[]}})();
+function dhPush(x){const last=DH[DH.length-1];if(last&&Date.now()-last.t<30000)DH[DH.length-1]={...x,t:last.t};else DH.push({...x,t:Date.now()});
+  while(DH.length>240||(DH.length&&Date.now()-DH[0].t>6*3600e3))DH.shift();try{localStorage.setItem('vexora.dhist',JSON.stringify(DH))}catch(_){}}
+const ago=t=>{const s=Math.max(1,Math.round((Date.now()-t)/1000));return s<60?s+'s ago':s<3600?Math.round(s/60)+'m ago':s<86400?Math.round(s/3600)+'h ago':Math.round(s/86400)+'d ago'};
+function spark(vals,col){vals=vals.filter(v=>v!=null);if(vals.length<2)vals=[vals[0]||0,vals[0]||0];const W=120,H=38,mx=Math.max(...vals),mn=Math.min(...vals),r=mx-mn||1;
+  const pts=vals.map((v,i)=>[i/(vals.length-1)*W,H-4-(v-mn)/r*(H-10)]),d=pts.map((p,i)=>(i?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' '),id='sg'+Math.random().toString(36).slice(2,8);
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".35"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs><path d="${d} L${W} ${H} L0 ${H} Z" fill="url(#${id})"/><path d="${d}" fill="none" stroke="${col}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`}
+function dRing(p,label,col,sub){const v=p==null?null:clamp(p),R=34,C=2*Math.PI*R;
+  return `<div class="dring" title="${label}${v==null?'':' '+v+'%'}"><svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="${R}" class="rt"/><circle cx="40" cy="40" r="${R}" class="rv" style="stroke:${col};stroke-dasharray:${C};stroke-dashoffset:${v==null?C:C*(1-v/100)}"/></svg>
+    <div class="drv"><b>${v==null?'—':v}<small>${v==null?'':'%'}</small></b><span>${label}</span></div>${sub?`<em>${sub}</em>`:''}</div>`}
+function chart(){const pts=DH.filter(x=>Date.now()-x.t<3600e3).sort((a,b)=>a.t-b.t);const W=520,H=150;
+  if(pts.length<2)return `<div class="dchart empty"><span>${ic('activity',16)} The chart fills in while Vexora stays open (one point every 30 s).</span></div>`;
+  const t0=pts[0].t,t1=pts[pts.length-1].t,span=t1-t0||1,X=t=>(t-t0)/span*W,Y=v=>H-8-clamp(v)/100*(H-16);
+  const line=k=>pts.filter(p=>p[k]!=null).map((p,i)=>(i?'L':'M')+X(p.t).toFixed(1)+' '+Y(p[k]).toFixed(1)).join(' ');
+  const area=k=>{const l=line(k);return l?`${l} L${X(t1).toFixed(1)} ${H} L0 ${H} Z`:''};
+  const tick=[0,.25,.5,.75,1].map(f=>{const t=new Date(t0+span*f);return `<text x="${(f*W).toFixed(0)}" y="${H+16}" text-anchor="${f===0?'start':f===1?'end':'middle'}">${t.toTimeString().slice(0,5)}</text>`}).join('');
+  const grid=[25,50,75].map(v=>`<line x1="0" x2="${W}" y1="${Y(v)}" y2="${Y(v)}"/>`).join('');
+  return `<div class="dchart"><svg viewBox="0 0 ${W} ${H+20}" preserveAspectRatio="none"><defs><linearGradient id="dcg1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1ea7ff" stop-opacity=".35"/><stop offset="1" stop-color="#1ea7ff" stop-opacity="0"/></linearGradient>
+    <linearGradient id="dcg2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8b5cf6" stop-opacity=".25"/><stop offset="1" stop-color="#8b5cf6" stop-opacity="0"/></linearGradient></defs>
+    <g class="dgrid">${grid}</g><path d="${area('mem')}" fill="url(#dcg2)"/><path d="${line('mem')}" class="dl" stroke="#8b5cf6"/><path d="${area('cpu')}" fill="url(#dcg1)"/><path d="${line('cpu')}" class="dl" stroke="#1ea7ff"/><g class="dtick">${tick}</g></svg></div>`}
+
+// ---- the numbers ----
+function dashData(){const j=D.idx||{servers:[],containers:[],pm2:[],pages:{docker:[],pm2:[]}};
+  const onPage=new Set([...(j.pages.docker||[]),...(j.pages.pm2||[])]),sv=j.servers.filter(s=>onPage.has(s.name));
+  const on=sv.filter(s=>!OFF.includes(s.state)&&s.state!=='unknown'),off=sv.filter(s=>OFF.includes(s.state)),unk=sv.filter(s=>s.state==='unknown');
+  const avg=k=>{const v=on.map(s=>k==='cpu'?cpuPct(s.m):(s.m||{})[k]).filter(x=>x!=null);return v.length?v.reduce((a,b)=>a+b,0)/v.length:null};
+  const cs=j.containers||[],cr=cs.filter(c=>c.running).length,pm=j.pm2||[],pon=pm.filter(p=>p.status==='online').length,perr=pm.filter(p=>/err/.test(p.status||'')).length;
+  const kc=K.clusters.filter(c=>!c.hidden),ks=kc.map(c=>kState(K.info[c.id])),kok=ks.filter(s=>s==='ok').length,kwarn=ks.filter(s=>s==='warn'||s==='lock').length,kbad=ks.filter(s=>s==='bad').length,kwait=ks.filter(s=>s==='wait').length;
+  const nodes=kc.reduce((a,c)=>{const i=K.info[c.id];if(i&&i.nodes){a[0]+=i.ready;a[1]+=i.nodes}return a},[0,0]);
+  return {sv,on,off,unk,cpu:avg('cpu'),mem:avg('mem'),disk:avg('disk'),cs,cr,pm,pon,perr,kc,kok,kwarn,kbad,kwait,nodes}}
+function dashAlerts(x){const A=[],add=(lv,t,s,go)=>A.push({lv,t,s,go});
+  x.off.forEach(s=>add('bad',`${s.name} is offline`,s.error||'not reachable',{srv:s.name}));
+  x.on.forEach(s=>{const m=s.m||{},c=cpuPct(m);if(m.disk>=90)add('bad',`Disk ${clamp(m.disk)}% full`,s.name,{srv:s.name});else if(m.disk>=80)add('warn',`Disk ${clamp(m.disk)}% full`,s.name,{srv:s.name});
+    if(c!=null&&c>=90)add('warn',`High CPU (${clamp(c)}%)`,s.name,{srv:s.name});if(m.mem>=90)add('warn',`High memory (${clamp(m.mem)}%)`,s.name,{srv:s.name});
+    if(s.state==='need_password')add('warn','sudo password needed',s.name,{srv:s.name})});
+  x.kc.forEach(c=>{const i=K.info[c.id];if(!i)return;if(i.error)add('bad',`${kShort(c.name)}: ${kWhy(i.error)}`,'Kubernetes cluster',{k8s:c.id});
+    else if(i.nodes&&i.ready<i.nodes)add('warn',`${kShort(c.name)}: ${i.nodes-i.ready} node${i.nodes-i.ready==1?'':'s'} not ready`,'Kubernetes cluster',{k8s:c.id})});
+  x.pm.filter(p=>/err/.test(p.status||'')).forEach(p=>add('bad',`PM2 ${p.name} errored`,`${p.server} · ${p.user}`,{srv:p.server,pm2:1}));
+  const lv={bad:0,warn:1,info:2};return A.sort((a,b)=>lv[a.lv]-lv[b.lv])}
+
+// ---- render ----
+const hello=()=>{const h=new Date().getHours();return h<5?'Good night':h<12?'Good morning':h<17?'Good afternoon':'Good evening'};
+function renderDash(){const el=$('#dash');if(!el||S.view!=='dash')return;const x=dashData(),A=dashAlerts(x);D.alerts=A;bell(A);
+  if(D.idx&&!x.sv.length&&!x.kc.length){el.innerHTML=welcomeHTML();return}
+  const hist=k=>DH.slice(-40).map(h=>h[k]),first=k=>{const o=DH.find(h=>Date.now()-h.t<3600e3);return o?o[k]:null};
+  const delta=(k,cur)=>{const f=first(k);if(f==null||cur==null||f===cur)return '';const d=cur-f;return `<span class="dd ${d>0?'up':'down'}">${d>0?'↑':'↓'} ${Math.abs(d)}</span>`};
+  const kpi=(go,icn,cls,label,val,tot,k,extra)=>`<div class="dk ${cls}" data-go="${go}"><span class="dki">${icn}</span><div class="dkt"><span>${label}</span><b>${val}${tot!=null?`<small> / ${tot}</small>`:''}</b>${extra||delta(k,val)}</div>${spark(hist(k),`var(--dkc)`)}</div>`;
+  const bad=A.filter(a=>a.lv==='bad').length,warn=A.length-bad;
+  const status=!D.idx?`<span class="dstat wait"><span class="spin"></span> Loading…</span>`:bad?`<span class="dstat bad"><i></i> ${bad} problem${bad==1?'':'s'}${warn?` · ${warn} warning${warn==1?'':'s'}`:''}</span>`:warn?`<span class="dstat warn"><i></i> ${warn} warning${warn==1?'':'s'}</span>`:`<span class="dstat ok"><i></i> All systems operational</span>`;
+  const top=x.on.slice().sort((a,b)=>(cpuPct(b.m)||0)-(cpuPct(a.m)||0)).slice(0,6);
+  const srvRows=top.length?top.map(s=>{const c=cpuPct(s.m);return `<div class="drow" data-srv="${esc(s.name)}"><span class="ddot ok"></span><div class="drt"><b>${esc(s.name)}</b><small>${esc(String(s.host||'').split('@').pop())}</small></div>
+      <span class="dchip" style="--c:${pcol(c||0)}" title="CPU">${c==null?'—':clamp(c)+'%'}</span><button class="icon-btn sm" data-term="${esc(s.name)}" title="Open a terminal">${ic('term',14)}</button></div>`}).join('')
+    :`<div class="dempty">${x.unk.length?`${x.unk.length} server${x.unk.length==1?'':'s'} not checked yet — open one, or turn on the status check in Settings.`:'No servers online.'}</div>`;
+  const actRows=ACT.length?ACT.slice(0,6).map(a=>`<div class="drow dact"><span class="dai">${ic('check',13)}</span><div class="drt"><b>${esc(a.m)}</b></div><small class="dago">${ago(a.t)}</small></div>`).join('')
+    :`<div class="dempty">${ic('activity',18)}<br>What you do in Vexora — restarts, deploys, edits — shows up here.</div>`;
+  const alRows=A.length?A.slice(0,6).map((a,i)=>`<div class="drow al ${a.lv}" data-al="${i}"><span class="dali">${ic(a.lv==='bad'?'alert':'info',14)}</span><div class="drt"><b>${esc(a.t)}</b><small>${esc(a.s)}</small></div></div>`).join('')+(A.length>6?`<div class="dmore">+ ${A.length-6} more</div>`:'')
+    :`<div class="dempty ok">${ic('check',20)}<br><b>No alerts</b><br>Every checked server and cluster looks fine.</div>`;
+  const kpct=x.kc.length?Math.round(x.kok/Math.max(1,x.kc.length-x.kwait)*100):null;
+  const kRows=x.kc.slice().sort((a,b)=>{const o={bad:0,warn:1,lock:1,wait:2,ok:3};return o[kState(K.info[a.id])]-o[kState(K.info[b.id])]}).slice(0,5).map(c=>{const st=kState(K.info[c.id]),i=K.info[c.id]||{};
+      return `<div class="drow" data-k8s="${esc(c.id)}"><span class="ddot ${st==='lock'?'warn':st}"></span><div class="drt"><b>${esc(kShort(c.name))}</b><small>${st==='ok'||st==='warn'&&!i.error?esc(kVer(i.version)||'')+(i.nodes?` · ${i.ready}/${i.nodes} nodes`:i.limited?' · limited access':''):st==='wait'?'checking…':esc(kWhy(i.error))}</small></div></div>`}).join('');
+  const byServer=(list,key)=>{const m={};list.forEach(i=>{m[i.server]=m[i.server]||[0,0];m[i.server][1]++;if(key(i))m[i.server][0]++});return Object.entries(m).sort((a,b)=>b[1][1]-a[1][1]).slice(0,8)};
+  const pmBars=byServer(x.pm,p=>p.status==='online'),dkBars=byServer(x.cs,c=>c.running);
+  const bars=(list,col)=>list.length?`<div class="dbars">${list.map(([n,[a,t]])=>`<div class="dbar" title="${esc(n)}: ${a} of ${t}"><i style="height:${Math.max(8,t/Math.max(...list.map(l=>l[1][1]))*100)}%"><b style="height:${t?a/t*100:0}%;background:${col}"></b></i><span>${esc(n)}</span></div>`).join('')}</div>`:'';
+  el.innerHTML=`<div class="dwrap">
+  <div class="dhead"><div><h1>${hello()}${D.me&&D.me.user?', '+esc(D.me.user.split(' ')[0]):''}</h1><p>Your infrastructure at a glance — ${x.sv.length} server${x.sv.length==1?'':'s'}, ${x.kc.length} cluster${x.kc.length==1?'':'s'}.</p></div>
+    <div class="dhr">${status}<span class="dupd">${D.t?'Updated '+D.t.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):''}</span><button class="icon-btn" id="drel" title="Check again">${ic('restart',16)}</button></div></div>
+  <div class="dkpis">
+    ${kpi('docker',ic('server',22),'k-srv','Servers online',x.on.length,x.sv.length,'so',x.off.length?`<span class="dd down">${x.off.length} offline</span>`:x.unk.length&&!x.on.length?`<span class="dd">${x.unk.length} not checked</span>`:'')}
+    ${kpi('docker',ic('box',22),'k-dock','Containers running',x.cr,x.cs.length,'cr',x.cs.length-x.cr?`<span class="dd">${x.cs.length-x.cr} stopped</span>`:'')}
+    ${kpi('k8s',ic('k8s',22),'k-k8s','Kubernetes clusters',x.kok,x.kc.length,'ko',x.kwait?`<span class="dd"><span class="spin"></span> checking</span>`:x.kbad?`<span class="dd down">${x.kbad} unreachable</span>`:x.kc.length?`<span class="dd up">${x.kwarn?x.kwarn+' limited':'all healthy'}</span>`:'')}
+    ${kpi('pm2',ic('bolt',22),'k-pm2','PM2 processes online',x.pon,x.pm.length,'po',x.perr?`<span class="dd down">${x.perr} errored</span>`:'')}
+  </div>
+  <div class="drow2">
+    <div class="dc dover"><div class="dch"><h3>System overview</h3><span class="dleg"><i style="--c:#1ea7ff"></i>CPU <i style="--c:#8b5cf6"></i>Memory</span></div>
+      <div class="dovb">${chart()}<div class="drings">${dRing(x.cpu,'CPU','#1ea7ff','average')}${dRing(x.mem,'RAM','#8b5cf6','average')}${dRing(x.disk,'Disk','#22e3a1','average')}</div></div>
+      <div class="dfoot">${x.on.length?`Averages over ${x.on.length} online server${x.on.length==1?'':'s'}`:'No metrics yet'}</div></div>
+    <div class="dc"><div class="dch"><h3>Servers</h3><a data-go="docker">View all ${ic('arrowr',13)}</a></div>${srvRows}</div>
+    <div class="dc"><div class="dch"><h3>Recent activity</h3>${ACT.length?'<a data-act="clear">Clear</a>':''}</div>${actRows}</div>
+    <div class="dc" id="dalerts"><div class="dch"><h3>Alerts ${A.length?`<span class="dcount ${bad?'bad':'warn'}">${A.length}</span>`:''}</h3></div>${alRows}</div>
+  </div>
+  <div class="drow3">
+    <div class="dc"><div class="dch"><h3>${ic('box',16)} Docker</h3><a data-go="docker">Open ${ic('arrowr',13)}</a></div>
+      <div class="dstats"><div><b>${x.cs.length}</b><span>containers</span></div><div class="ok"><b>${x.cr}</b><span>running</span></div><div class="mut"><b>${x.cs.length-x.cr}</b><span>stopped</span></div><div><b>${new Set(x.cs.map(c=>c.server)).size}</b><span>servers</span></div></div>
+      ${bars(dkBars,'var(--a2)')||'<div class="dempty">No containers seen yet.</div>'}</div>
+    <div class="dc"><div class="dch"><h3>${ic('k8s',16)} Kubernetes health</h3><a data-go="k8s">Open ${ic('arrowr',13)}</a></div>
+      ${x.kc.length?`<div class="dkh">${dRing(kpct,'healthy','#22e3a1')}<div class="dstats sm"><div class="ok"><b>${x.kok}</b><span>healthy</span></div><div class="warn"><b>${x.kwarn}</b><span>limited</span></div><div class="bad"><b>${x.kbad}</b><span>unreachable</span></div><div><b>${x.nodes[1]?x.nodes[0]+'/'+x.nodes[1]:'—'}</b><span>nodes ready</span></div></div></div>${kRows}`
+        :`<div class="dempty">No clusters in your kubeconfig.<br><a data-go="k8s">Add one from a server ${ic('arrowr',12)}</a></div>`}</div>
+    <div class="dc"><div class="dch"><h3>${ic('bolt',16)} PM2</h3><a data-go="pm2">Open ${ic('arrowr',13)}</a></div>
+      <div class="dstats"><div><b>${x.pm.length}</b><span>processes</span></div><div class="ok"><b>${x.pon}</b><span>online</span></div><div class="mut"><b>${x.pm.length-x.pon-x.perr}</b><span>stopped</span></div><div class="bad"><b>${x.perr}</b><span>errored</span></div></div>
+      ${bars(pmBars,'var(--ok)')||'<div class="dempty">No PM2 processes seen yet.</div>'}</div>
+  </div></div>`;
+  $('#drel').onclick=()=>dashLoad(true);
+  el.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{const t=document.querySelector(`#ptabs [data-pg="${b.dataset.go}"]`);t&&t.click()});
+  el.querySelectorAll('[data-term]').forEach(b=>b.onclick=e=>{e.stopPropagation();openTerm(b.dataset.term)});
+  el.querySelectorAll('[data-srv]').forEach(b=>b.onclick=()=>wtOpen(b.dataset.srv,srvPage(b.dataset.srv)));
+  el.querySelectorAll('[data-k8s]').forEach(b=>b.onclick=()=>wtOpen(b.dataset.k8s,'k8s'));
+  el.querySelectorAll('[data-al]').forEach(b=>b.onclick=()=>{const a=A[+b.dataset.al];if(a.go.k8s)wtOpen(a.go.k8s,'k8s');else if(a.go.srv)wtOpen(a.go.srv,a.go.pm2?'pm2':srvPage(a.go.srv))});
+  const cl=el.querySelector('[data-act="clear"]');if(cl)cl.onclick=()=>{ACT.length=0;try{localStorage.removeItem('vexora.activity')}catch(_){}renderDash()}}
+// the page a server lives on (Docker unless it is only on the PM2 page)
+function srvPage(n){const p=(D.idx||{}).pages||{};return (p.docker||[]).includes(n)||!(p.pm2||[]).includes(n)?'docker':'pm2'}
+function bell(A){const b=$('#bellc');if(!b)return;const n=A.length;b.textContent=n>9?'9+':n;b.classList.toggle('hidden',!n);b.classList.toggle('bad',A.some(a=>a.lv==='bad'))}
+
+// ---- load ----
+async function dashLoad(force){if(D.loading)return;D.loading=true;
+  try{const [j]=await Promise.all([api('/api/index',{force:!!force}),
+      !K.clusters.length||force?api('/api/k8s_clusters').then(k=>Object.assign(K,{clusters:k.clusters,kubectl:k.kubectl,helm:k.helm,known:k.known})).catch(()=>{}):null]);
+    D.idx=j;D.t=new Date();if(force)K.info={};
+    $('#sbc-docker').textContent=(j.pages.docker||[]).length||'';$('#sbc-pm2').textContent=(j.pages.pm2||[]).length||'';$('#sbc-k8s').textContent=K.clusters.filter(c=>!c.hidden).length||'';
+  }catch(e){toast(esc(e.message),'bad')}finally{D.loading=false}
+  renderDash();
+  if(K.kubectl!==false&&K.clusters.some(c=>!c.hidden&&!K.info[c.id])){const kick=setInterval(renderDash,1500);try{await k8Infos()}catch(_){}clearInterval(kick)}
+  const x=dashData();dhPush({so:x.on.length,cr:x.cr,ko:x.kok,po:x.pon,cpu:x.cpu==null?null:Math.round(x.cpu),mem:x.mem==null?null:Math.round(x.mem)});renderDash()}
+async function openDash(){if(!EMBED&&WT.cur)wtShow(null);if(!await closeDetail())return;if(S.view==='k8s'&&window.k8CloseD&&!await k8CloseD())return;
+  setView('dash');if(!D.idx)$('#dash').innerHTML=`<div class="dwrap"><div class="dhead"><div><h1>${hello()}</h1><p><span class="spin"></span> Loading your servers and clusters…</p></div></div><div class="dkpis">${'<div class="sk" style="height:96px"></div>'.repeat(4)}</div></div>`;
+  else renderDash();await dashLoad()}
+if(!EMBED)setInterval(()=>{if(S.view==='dash'&&!document.hidden&&!LOCKUI&&!WT.cur)dashLoad()},60000);
