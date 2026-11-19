@@ -153,3 +153,9 @@ body.intab #dash{display:none!important}
 body.sbdrag,body.sbdrag *{cursor:col-resize!important;user-select:none!important}
 body.sbdrag .sb,body.sbdrag{transition:none!important}
 body.sbdrag iframe{pointer-events:none}
+/* narrow windows: keep the search shortcut on one line, let page actions wrap below the title */
+.kbtn kbd{white-space:nowrap;flex:none}
+.phead-t{flex:1 1 260px}
+.phead-a{flex-wrap:wrap;justify-content:flex-end}
+@media (max-width:1250px){.phead-a{margin-left:0;width:100%;justify-content:flex-start}}
+.kbtn>span:nth-child(2){overflow:hidden;text-overflow:ellipsis;min-width:0}.top .kbtn{overflow:hidden}
