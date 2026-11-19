@@ -225,6 +225,12 @@ KINDS = {
     "rolebindings": ("rolebindings.rbac.authorization.k8s.io", True, "Role Bindings"),
     "clusterrolebindings": ("clusterrolebindings.rbac.authorization.k8s.io", False, "Cluster Role Bindings"),
     "crds": ("customresourcedefinitions.apiextensions.k8s.io", False, "Custom Resource Definitions"),
+    "replicationcontrollers": ("replicationcontrollers", True, "Replication Controllers"),
+    "endpointslices": ("endpointslices.discovery.k8s.io", True, "Endpoint Slices"),
+    "leases": ("leases.coordination.k8s.io", True, "Leases"),
+    "mutatingwebhooks": ("mutatingwebhookconfigurations.admissionregistration.k8s.io", False, "Mutating Webhooks"),
+    "validatingwebhooks": ("validatingwebhookconfigurations.admissionregistration.k8s.io", False, "Validating Webhooks"),
+    "runtimeclasses": ("runtimeclasses.node.k8s.io", False, "Runtime Classes"),
 }
 NS_RE = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@-]{0,252}")
@@ -327,6 +333,47 @@ def owner(o):
     return f'{r.get("kind", "")}/{r.get("name", "")}' if r.get("kind") else ""
 
 
+def owner_c(o):
+    """Controlled-by cell that the UI turns into a link to the owner."""
+    r = (o.get("metadata", {}).get("ownerReferences") or [{}])[0]
+    return {"v": r["kind"], "go": {"kind": r["kind"], "name": r.get("name", "")}, "tip": f'{r["kind"]}/{r.get("name", "")}'} if r.get("kind") else ""
+
+
+def ctr_dot(c):
+    """(name, class, tooltip) for one container status: running+ready ok, waiting/not ready warn, crash/error bad, completed dim."""
+    s = c.get("state") or {}
+    if "running" in s:
+        return [c.get("name", ""), "ok" if c.get("ready") else "warn", "running" + ("" if c.get("ready") else ", not ready")]
+    if "waiting" in s:
+        r = s["waiting"].get("reason") or "waiting"
+        return [c.get("name", ""), "bad" if re.search(r"BackOff|Err|Invalid", r) else "warn", r]
+    if "terminated" in s:
+        t = s["terminated"]
+        r = t.get("reason") or f"exit {t.get('exitCode')}"
+        return [c.get("name", ""), "dim" if t.get("exitCode") == 0 else "bad", "terminated: " + r]
+    return [c.get("name", ""), "wait", "not started"]
+
+
+def pod_warn(p):
+    """Short problems for the warning icon (what Lens shows under the triangle)."""
+    st, out = p.get("status") or {}, []
+    for c in (st.get("initContainerStatuses") or []) + (st.get("containerStatuses") or []):
+        s = c.get("state") or {}
+        if "waiting" in s and s["waiting"].get("reason") not in (None, "ContainerCreating", "PodInitializing"):
+            out.append(f'{c["name"]}: {s["waiting"]["reason"]}' + (f' — {s["waiting"].get("message", "")[:160]}' if s["waiting"].get("message") else ""))
+        elif "terminated" in s and s["terminated"].get("exitCode"):
+            out.append(f'{c["name"]}: {s["terminated"].get("reason") or "Error"} (exit {s["terminated"].get("exitCode")})')
+        elif "running" in s and not c.get("ready") and st.get("phase") == "Running":
+            out.append(f'{c["name"]}: not ready')
+        last = (c.get("lastState") or {}).get("terminated")
+        if last and c.get("restartCount") and last.get("reason") not in (None, "Completed"):
+            out.append(f'{c["name"]}: restarted {c["restartCount"]}× (last: {last["reason"]})')
+    for cd in st.get("conditions") or []:
+        if cd.get("type") == "PodScheduled" and cd.get("status") == "False":
+            out.append("Not scheduled: " + (cd.get("message") or cd.get("reason") or "")[:200])
+    return out[:6]
+
+
 def images(spec):
     return ", ".join(c.get("image", "").split("/")[-1] for c in (spec or {}).get("containers") or [])
 
@@ -387,9 +434,13 @@ def row_pods(p, top):
     meta, spec, st = p["metadata"], p.get("spec") or {}, p.get("status") or {}
     reason, cls, ready, total, restarts = pod_state(p)
     u = top.get((meta.get("namespace"), meta["name"])) if top else None
-    return [C(f"{ready}/{total}", "ok" if ready == total and total else "warn"), C(reason, cls),
+    cst = {c.get("name"): c for c in st.get("containerStatuses") or []}
+    dots = [ctr_dot(cst[c["name"]]) if c["name"] in cst else [c["name"], "wait", "not started"] for c in spec.get("containers") or []]
+    node = spec.get("nodeName", "")
+    return [C(f"{ready}/{total}", "ok" if ready == total and total else "warn"), {"dots": dots, "v": str(len(dots))}, C(reason, cls),
             C(str(restarts), "warn" if restarts else ""), fmt_cpu(u[0]) if u else "", fmt_mem(u[1]) if u else "",
-            spec.get("nodeName", ""), st.get("podIP", ""), owner(p)], cls, {
+            {"v": node, "go": {"kind": "Node", "name": node}} if node else "", st.get("podIP", ""), st.get("qosClass", ""), owner_c(p)], cls, {
+        "warn": pod_warn(p),
         "containers": [c["name"] for c in spec.get("containers") or []],
         "init": [c["name"] for c in spec.get("initContainers") or []],
         "owner": owner(p), "ports": [pt.get("containerPort") for c in spec.get("containers") or [] for pt in c.get("ports") or []]}
@@ -426,7 +477,7 @@ def row_daemonsets(o, top):
 def row_replicasets(o, top):
     want, rd, st = _replicas(o)
     cls = "ok" if rd >= want else "warn"
-    return [str(want), str(st.get("replicas", 0) or 0), C(str(rd), cls), owner(o)], cls if want else "dim", {"replicas": want}
+    return [str(want), str(st.get("replicas", 0) or 0), C(str(rd), cls), owner_c(o)], cls if want else "dim", {"replicas": want}
 
 
 def row_jobs(o, top):
@@ -436,7 +487,7 @@ def row_jobs(o, top):
     status, cls = ("Complete", "ok") if conds.get("Complete") == "True" else ("Failed", "bad") if conds.get("Failed") == "True" \
         else ("Suspended", "dim") if spec.get("suspend") else ("Running", "warn")
     a, b = ts(st.get("startTime")), ts(st.get("completionTime"))
-    return [f"{st.get('succeeded', 0) or 0}/{comp}", {"dur": (b or time.time()) - a} if a else "", C(status, cls), owner(o)], cls, {}
+    return [f"{st.get('succeeded', 0) or 0}/{comp}", {"dur": (b or time.time()) - a} if a else "", C(status, cls), owner_c(o)], cls, {}
 
 
 def row_cronjobs(o, top):
@@ -612,12 +663,40 @@ def row_crds(o, top):
         "resource": f"{names.get('plural')}.{sp.get('group')}", "namespaced": sp.get("scope") == "Namespaced", "kind": names.get("kind")}
 
 
+def row_rc(o, top):
+    want, rd, st = _replicas(o)
+    cls = "ok" if rd >= want else "warn"
+    return [str(want), str(st.get("replicas", 0) or 0), C(str(rd), cls), sel_str((o.get("spec") or {}).get("selector"))], cls if want else "dim", {"replicas": want}
+
+
+def row_endpointslices(o, top):
+    eps = o.get("endpoints") or []
+    addrs = [a for e in eps for a in e.get("addresses") or []]
+    ports = ", ".join(f'{p.get("port")}/{p.get("protocol", "TCP")}' for p in o.get("ports") or [])
+    return [o.get("addressType", ""), ports, ", ".join(addrs[:4]) + (f" +{len(addrs) - 4}" if len(addrs) > 4 else "")], "", {}
+
+
+def row_leases(o, top):
+    sp = o.get("spec") or {}
+    return [sp.get("holderIdentity", "")], "", {}
+
+
+def row_webhooks(o, top):
+    return [str(len(o.get("webhooks") or []))], "", {}
+
+
+def row_runtimeclasses(o, top):
+    return [o.get("handler", "")], "", {}
+
+
 def row_generic(o, top):
     return [], "", {}
 
 
 COLS = {
-    "pods": ["Ready", "Status", "Restarts", "CPU", "Memory", "Node", "IP", "Controlled by"],
+    "pods": ["Ready", "Containers", "Status", "Restarts", "CPU", "Memory", "Node", "IP", "QoS", "Controlled by"],
+    "replicationcontrollers": ["Desired", "Current", "Ready", "Selector"], "endpointslices": ["Address type", "Ports", "Endpoints"],
+    "leases": ["Holder"], "mutatingwebhooks": ["Webhooks"], "validatingwebhooks": ["Webhooks"], "runtimeclasses": ["Handler"],
     "deployments": ["Ready", "Up-to-date", "Available", "Images"], "statefulsets": ["Ready", "Images"],
     "daemonsets": ["Desired", "Current", "Ready", "Up-to-date", "Available", "Node selector"],
     "replicasets": ["Desired", "Current", "Ready", "Controlled by"], "jobs": ["Completions", "Duration", "Status", "Controlled by"],
@@ -635,7 +714,8 @@ COLS = {
     "serviceaccounts": ["Secrets"], "roles": ["Rules"], "clusterroles": ["Rules"],
     "rolebindings": ["Role", "Subjects"], "clusterrolebindings": ["Role", "Subjects"], "crds": ["Group", "Versions", "Scope", "Kind"],
 }
-ROWS = {"pods": row_pods, "deployments": row_deployments, "statefulsets": row_statefulsets, "daemonsets": row_daemonsets,
+ROWS = {"replicationcontrollers": row_rc, "endpointslices": row_endpointslices, "leases": row_leases,
+        "mutatingwebhooks": row_webhooks, "validatingwebhooks": row_webhooks, "runtimeclasses": row_runtimeclasses, "pods": row_pods, "deployments": row_deployments, "statefulsets": row_statefulsets, "daemonsets": row_daemonsets,
         "replicasets": row_replicasets, "jobs": row_jobs, "cronjobs": row_cronjobs, "services": row_services,
         "endpoints": row_endpoints, "ingresses": row_ingresses, "ingressclasses": row_ingressclasses,
         "networkpolicies": row_networkpolicies, "configmaps": row_configmaps, "secrets": row_secrets, "hpa": row_hpa,

@@ -3,20 +3,23 @@ const K={clusters:[],info:{},cid:null,kind:'overview',ns:'',q:'',data:null,sel:n
   showHidden:false,kubectl:true,helm:false,known:[],cfilter:'',seq:0,busy:false,cr:null,cm:null,yorig:'',logT:null};
 const KNAV=[['Cluster',[['overview','Overview','globe'],['nodes','Nodes','server'],['namespaces','Namespaces','folder'],['events','Events','alert']]],
  ['Workloads',[['pods','Pods','box'],['deployments','Deployments','layers'],['daemonsets','DaemonSets','layers'],['statefulsets','StatefulSets','layers'],
-   ['replicasets','ReplicaSets','layers'],['jobs','Jobs','play'],['cronjobs','CronJobs','clock']]],
+   ['replicasets','ReplicaSets','layers'],['replicationcontrollers','Replication Controllers','layers'],['jobs','Jobs','play'],['cronjobs','CronJobs','clock']]],
  ['Config',[['configmaps','ConfigMaps','file'],['secrets','Secrets','lock'],['resourcequotas','Resource Quotas','disk'],['limitranges','Limit Ranges','disk'],
-   ['hpa','HPA','up'],['pdb','Pod Disruption Budgets','shield'],['priorityclasses','Priority Classes','list']]],
- ['Network',[['services','Services','globe'],['endpoints','Endpoints','globe'],['ingresses','Ingresses','globe'],['ingressclasses','Ingress Classes','globe'],['networkpolicies','Network Policies','shield']]],
+   ['hpa','HPA','up'],['pdb','Pod Disruption Budgets','shield'],['priorityclasses','Priority Classes','list'],['runtimeclasses','Runtime Classes','list'],['leases','Leases','clock'],
+   ['mutatingwebhooks','Mutating Webhooks','code'],['validatingwebhooks','Validating Webhooks','code']]],
+ ['Network',[['services','Services','globe'],['endpoints','Endpoints','globe'],['endpointslices','Endpoint Slices','globe'],['ingresses','Ingresses','globe'],['ingressclasses','Ingress Classes','globe'],['networkpolicies','Network Policies','shield']]],
  ['Storage',[['pvc','Persistent Volume Claims','disk'],['pv','Persistent Volumes','disk'],['storageclasses','Storage Classes','disk']]],
  ['Access control',[['serviceaccounts','Service Accounts','lock'],['roles','Roles','lock'],['clusterroles','Cluster Roles','lock'],['rolebindings','Role Bindings','lock'],['clusterrolebindings','Cluster Role Bindings','lock']]],
  ['Helm',[['helm','Releases','k8s']]],['Custom resources',[['crds','Definitions','code']]],['Port forwarding',[['pf','Port forwards','globe']]]];
 const KT=Object.fromEntries(KNAV.flatMap(([,a])=>a.map(([k,t,i])=>[k,{t,i}])));
 const KOBJ={pods:'Pod',deployments:'Deployment',daemonsets:'DaemonSet',statefulsets:'StatefulSet',replicasets:'ReplicaSet',jobs:'Job',cronjobs:'CronJob',
   configmaps:'ConfigMap',secrets:'Secret',services:'Service',ingresses:'Ingress',nodes:'Node',namespaces:'Namespace',pvc:'PersistentVolumeClaim',pv:'PersistentVolume',
-  hpa:'HorizontalPodAutoscaler',endpoints:'Endpoints',networkpolicies:'NetworkPolicy',serviceaccounts:'ServiceAccount',storageclasses:'StorageClass'};
+  hpa:'HorizontalPodAutoscaler',endpoints:'Endpoints',networkpolicies:'NetworkPolicy',serviceaccounts:'ServiceAccount',storageclasses:'StorageClass',
+  replicationcontrollers:'ReplicationController',endpointslices:'EndpointSlice',leases:'Lease',runtimeclasses:'RuntimeClass',mutatingwebhooks:'MutatingWebhookConfiguration',validatingwebhooks:'ValidatingWebhookConfiguration'};
 const KIND_OF={Pod:'pods',Deployment:'deployments',DaemonSet:'daemonsets',StatefulSet:'statefulsets',ReplicaSet:'replicasets',Job:'jobs',CronJob:'cronjobs',
   ConfigMap:'configmaps',Secret:'secrets',Service:'services',Ingress:'ingresses',Node:'nodes',Namespace:'namespaces',PersistentVolumeClaim:'pvc',PersistentVolume:'pv',
-  HorizontalPodAutoscaler:'hpa',Endpoints:'endpoints',NetworkPolicy:'networkpolicies',ServiceAccount:'serviceaccounts',StorageClass:'storageclasses'};
+  HorizontalPodAutoscaler:'hpa',Endpoints:'endpoints',NetworkPolicy:'networkpolicies',ServiceAccount:'serviceaccounts',StorageClass:'storageclasses',
+  ReplicationController:'replicationcontrollers',EndpointSlice:'endpointslices',Lease:'leases',RuntimeClass:'runtimeclasses'};
 const lsg=k=>{try{return localStorage.getItem(k)}catch(_){return null}},lss=(k,v)=>{try{localStorage.setItem(k,v)}catch(_){}};
 const kShort=n=>n.startsWith('arn:')?n.split('/').pop():n.startsWith('gke_')?n.split('_').pop():n;
 const kCl=()=>K.clusters.find(c=>c.id===K.cid)||{name:'',id:''};
@@ -24,6 +27,8 @@ function kAgo(t){if(!t)return'';let s=Math.max(0,Date.now()/1000-t);return kDur(
 function kDur(s){s=Math.round(s);if(s<60)return s+'s';const m=Math.floor(s/60);if(m<60)return m+'m';const h=Math.floor(m/60);if(h<48)return h+'h'+(h<10&&m%60?` ${m%60}m`:'');return Math.floor(h/24)+'d'}
 function kCell(c){if(c==null||c==='')return'';if(typeof c!=='object')return esc(c);
   if(c.t!==undefined)return c.t?kAgo(c.t):'';if(c.dur!==undefined)return kDur(c.dur);
+  if(c.dots)return `<span class="kdots">${c.dots.map(([n,cl,t])=>`<i class="${esc(cl)}" title="${esc(n+': '+t)}"></i>`).join('')}</span>`;
+  if(c.go)return `<a class="klink" data-go="${esc(JSON.stringify(c.go))}" title="${esc(c.tip||('Open '+c.v))}">${esc(c.v)}</a>`;
   if(c.bar!==undefined){const p=c.bar;return p==null?esc(c.v):`<span class="kbar"><i><b style="width:${clamp(p)}%;background:${pgrad(p)}"></b></i>${esc(c.v)}</span>`}
   return `<span class="kc-${c.c||''}">${esc(c.v)}</span>`}
 function kSortVal(c){if(c==null)return'';if(typeof c==='object'){if(c.t!==undefined)return -(c.t||0);if(c.dur!==undefined)return c.dur;if(c.bar!==undefined)return c.bar??-1;c=c.v}
@@ -169,13 +174,36 @@ async function k8Open(cid,kind){K.cid=cid;K.kind=kind||lsg('k8kind:'+cid)||'over
   try{const j=await api('/api/k8s_ns',{cid});if(K.cid!==cid)return;K.nsList=j.namespaces;if(K.ns){const keep=kNsL().filter(n=>K.nsList.includes(n));if(keep.join(',')!==K.ns){K.ns=keep.join(',');K.data=null;k8Load()}}renderK8Head()}catch(_){K.nsList=[]}}
 function kStart(){clearInterval(K.timer);K.timer=setInterval(()=>{if(S.view!=='k8s'||!K.cid||!K.live||document.hidden||!$('#modal').classList.contains('hidden'))return;
   if(['helm','pf','crds'].includes(K.kind)&&!K.cr)return;k8Load(true)},K.kind==='overview'?15000:5000)}
-function renderK8Nav(){const c=kCl();
+// sidebar groups fold like in Lens (remembered); the group of the open page always stays open
+const kNavC=()=>{try{return new Set(JSON.parse(lsg('vexora.k8navc')||'[]'))}catch(_){return new Set()}};
+async function kGoKind(k,cr){if(!await k8CloseD())return;K.kind=k;K.cr=cr||null;lss('k8kind:'+K.cid,K.kind);K.data=null;K.sort=null;K.pick.clear();
+  renderK8Nav();renderK8Head();k8Load();kStart()}
+// custom resources under their API group in the sidebar (loaded once per cluster)
+async function kCrdNav(cid){K.crdNav=K.crdNav||{};if(K.crdNav[cid])return;K.crdNav[cid]='loading';
+  try{const j=await api('/api/k8s_list',{cid,kind:'crds'});K.crdNav[cid]=j.rows.map(r=>({group:r.cells[0]||'',kind:(r.x||{}).kind||r.name,resource:(r.x||{}).resource,namespaced:(r.x||{}).namespaced})).filter(x=>x.resource)}
+  catch(_){K.crdNav[cid]=[]}
+  if(K.cid===cid&&$('#k8nav'))renderK8Nav()}
+function renderK8Nav(){const c=kCl(),col=kNavC(),crs=(K.crdNav||{})[K.cid];
+  if(!crs)kCrdNav(K.cid);
+  const grp=(h,body,open,key)=>`<h5 class="kng ${open?'':'shut'}" data-ng="${esc(key||h)}">${ic('chev',11)}${h}</h5><div class="kngb ${open?'':'hidden'}">${body}</div>`;
+  const crG={};(Array.isArray(crs)?crs:[]).forEach(x=>(crG[x.group]=crG[x.group]||[]).push(x));
+  const crOpen=new Set(JSON.parse(lsg('vexora.k8navo')||'[]'));
+  const crHtml=`<a data-kk="crds" class="${K.kind==='crds'&&!K.cr?'on':''}">${ic('code',14)}Definitions</a>`+(crs==='loading'?`<div class="dim small" style="padding:4px 10px"><span class="spin"></span></div>`:'')
+    +Object.keys(crG).sort().map(g=>{const on=K.cr&&crG[g].some(x=>x.resource===K.cr.resource),open=on||crOpen.has(g);
+      return `<div class="kcrg ${open?'':'shut'}" data-crg="${esc(g)}" title="${esc(g)}">${ic('chev',10)}<span>${esc(g)}</span></div><div class="${open?'':'hidden'}">`
+        +crG[g].sort((a,b)=>a.kind.localeCompare(b.kind)).map(x=>`<a class="kcra ${K.cr&&K.cr.resource===x.resource?'on':''}" data-cr="${esc(JSON.stringify(x))}">${esc(x.kind)}</a>`).join('')+'</div>'}).join('');
   $('#k8nav').innerHTML=`<div class="kcl"><span class="bigic" style="width:32px;height:32px;border-radius:10px;flex:none">${ic('k8s',16)}</span><div style="min-width:0"><b title="${esc(c.name)}">${c.protected?`<span style="color:var(--warn)">${ic('shield',13)}</span> `:''}${esc(kShort(c.name))}</b><div class="dim small">${c.type==='ssh'?'via SSH':'kubeconfig'}</div></div></div>
-   ${KNAV.map(([h,items])=>`<h5>${h}</h5>`+items.map(([k,t,i])=>`<a data-kk="${k}" class="${K.kind===k?'on':''}">${ic(i,14)}${t}</a>`).join('')).join('')}`;
-  $('#k8nav').onclick=async e=>{const a=e.target.closest('[data-kk]');if(!a)return;if(!await k8CloseD())return;K.kind=a.dataset.kk;K.cr=null;lss('k8kind:'+K.cid,K.kind);K.data=null;K.sort=null;K.pick.clear();
-    renderK8Nav();renderK8Head();k8Load();kStart()}}
+   ${KNAV.map(([h,items])=>{if(h==='Custom resources')return grp(h,crHtml,!col.has(h)||K.kind==='crds');
+     const here=items.some(([k])=>k===K.kind);return grp(h,items.map(([k,t,i])=>`<a data-kk="${k}" class="${K.kind===k&&!K.cr?'on':''}">${ic(i,14)}${t}</a>`).join(''),here||!col.has(h))}).join('')}`;
+  $('#k8nav').onclick=async e=>{
+    const g=e.target.closest('[data-ng]');if(g){const s=kNavC(),k=g.dataset.ng;s.has(k)?s.delete(k):s.add(k);lss('vexora.k8navc',JSON.stringify([...s]));
+      g.classList.toggle('shut');g.nextElementSibling.classList.toggle('hidden');return}
+    const cg=e.target.closest('[data-crg]');if(cg){const s=new Set(JSON.parse(lsg('vexora.k8navo')||'[]')),k=cg.dataset.crg;s.has(k)?s.delete(k):s.add(k);lss('vexora.k8navo',JSON.stringify([...s]));
+      cg.classList.toggle('shut');cg.nextElementSibling.classList.toggle('hidden');return}
+    const cr=e.target.closest('[data-cr]');if(cr){const x=JSON.parse(cr.dataset.cr);return kGoKind('crds',{resource:x.resource,namespaced:x.namespaced,kind:x.kind})}
+    const a=e.target.closest('[data-kk]');if(!a)return;kGoKind(a.dataset.kk)}}
 function kTitle(){return K.cr?K.cr.kind:(KT[K.kind]||{}).t||K.kind}
-function kNamespaced(){if(K.cr)return K.cr.namespaced;if(['nodes','namespaces','pv','storageclasses','clusterroles','clusterrolebindings','crds','priorityclasses','ingressclasses','pf'].includes(K.kind))return false;return true}
+function kNamespaced(){if(K.cr)return K.cr.namespaced;if(['nodes','namespaces','pv','storageclasses','clusterroles','clusterrolebindings','crds','priorityclasses','ingressclasses','pf','runtimeclasses','mutatingwebhooks','validatingwebhooks'].includes(K.kind))return false;return true}
 function renderK8Head(){const c=kCl(),nsd=kNamespaced()&&K.kind!=='helm';
   $('#k8head').innerHTML=`<button class="icon-btn" id="k8back" title="All clusters">${ic('back',18)}</button>
    <h2>${K.cr?`<a class="dim" id="k8crb" style="cursor:pointer;font-weight:600">CRDs /</a> `:''}${esc(kTitle())} <span id="k8cnt">·</span></h2><span class="grow"></span>
@@ -184,7 +212,9 @@ function renderK8Head(){const c=kCl(),nsd=kNamespaced()&&K.kind!=='helm';
    <label class="toggle" title="Refresh automatically"><input type="checkbox" id="k8live" ${K.live?'checked':''}><span></span>Live</label>
    <button class="btn ghost" id="k8ref" title="Refresh">${ic('restart',15)}</button>
    <button class="btn" id="k8new" title="Create a resource from YAML">${ic('plus',14)} Create</button>
-   <button class="icon-btn" id="k8cm" title="Cluster options">${ic('more',16)}</button>`;
+   <button class="icon-btn" id="k8cm" title="Cluster options">${ic('more',16)}</button>
+   ${(()=>{const g=!K.cr&&KNAV.find(([,a])=>a.some(([k])=>k===K.kind));return g&&g[1].length>1?`<nav class="ksub" id="k8sub">${g[1].map(([k,t])=>`<a data-kk="${k}" class="${K.kind===k?'on':''}">${t}</a>`).join('')}</nav>`:''})()}`;
+  $('#k8sub')&&($('#k8sub').onclick=e=>{const a=e.target.closest('[data-kk]');if(a&&a.dataset.kk!==K.kind)kGoKind(a.dataset.kk)});
   $('#k8back').onclick=async()=>{if(!await k8CloseD())return;if(EMBED){try{parent.wtCloseFrame(window)}catch(_){}return}k8Home()};$('#k8ref').onclick=()=>k8Load();$('#k8new').onclick=k8Create;$('#k8cm').onclick=()=>k8CMenu(c);
   $('#k8live').onchange=e=>{K.live=e.target.checked};
   $('#k8crb')&&($('#k8crb').onclick=()=>{K.cr=null;K.data=null;renderK8Head();k8Load()});
@@ -208,39 +238,68 @@ async function k8Load(quiet){if(!K.cid)return;const seq=++K.seq,cid=K.cid,kind=K
     else $('#k8cnt')&&($('#k8cnt').textContent='!')}}
 function kRows(){const d=K.data;if(!d)return[];const q=K.q.trim().toLowerCase();
   let rows=d.rows.filter(r=>!q||(r.name+' '+r.ns+' '+r.cells.map(c=>c&&typeof c==='object'?(c.v??''):c).join(' ')).toLowerCase().includes(q));
-  if(K.sort){const {k,dir}=K.sort;const v=r=>k==='name'?r.name.toLowerCase():k==='ns'?r.ns:k==='age'?-(r.created||0):kSortVal(r.cells[k]);
+  if(K.sort){const {k,dir}=K.sort;const v=r=>k==='name'?r.name.toLowerCase():k==='ns'?r.ns:k==='age'?-(r.created||0):k==='warn'?-((r.x&&r.x.warn)||[]).length:kSortVal(r.cells[k]);
     rows=rows.slice().sort((a,b)=>{const x=v(a),y=v(b);return (x>y?1:x<y?-1:0)*dir})}
   return rows}
 function kQuick(r){const k=K.kind;let h='';
   if(k==='pods'){h+=`<button class="icon-btn sm" data-qa="logs" title="Logs">${ic('logs',14)}</button>`;if(!NOPTY)h+=`<button class="icon-btn sm" data-qa="shell" title="Shell">${ic('term',14)}</button>`}
-  if(['deployments','statefulsets','replicasets'].includes(k))h+=`<button class="icon-btn sm" data-qa="scale" title="Scale">${ic('up',14)}</button>`;
+  if(['deployments','statefulsets','replicasets','replicationcontrollers'].includes(k))h+=`<button class="icon-btn sm" data-qa="scale" title="Scale">${ic('up',14)}</button>`;
   if(['deployments','statefulsets','daemonsets'].includes(k))h+=`<button class="icon-btn sm" data-qa="restart" title="Rollout restart">${ic('restart',14)}</button>`;
   if(k==='cronjobs')h+=`<button class="icon-btn sm" data-qa="trigger" title="Run now">${ic('play',13)}</button>`;
   if(k==='nodes'&&!NOPTY)h+=`<button class="icon-btn sm" data-qa="nshell" title="Root shell on this node">${ic('term',14)}</button>`;
   if(!['events','helm','crds'].includes(k)||K.cr)h+=`<button class="icon-btn sm x2" data-qa="delete" title="Delete">${ic('trash',14)}</button>`;
   return h}
+// ---- columns: Lens-style chooser (⋮ in the header), hidden columns remembered per kind ----
+const KCOL_HIDE={pods:['IP','QoS']};
+const kColKey=()=>'vexora.kcols.'+(K.cr?'cr:'+K.cr.resource:K.kind);
+function kHidden(){const v=lsg(kColKey());if(v==null)return new Set(KCOL_HIDE[K.kind]||[]);try{return new Set(JSON.parse(v))}catch(_){return new Set()}}
+function kCols(d){const showNs=d.namespaced&&!kNs1(),out=[];
+  if(K.kind==='pods'&&!K.cr)out.push({id:'warn',name:'Warnings',th:ic('alert',13)});
+  if(showNs)out.push({id:'ns',name:'Namespace'});
+  d.cols.forEach((c,i)=>out.push({id:i,name:c}));
+  if(!d.helm)out.push({id:'age',name:'Age'});
+  const h=kHidden();return {all:out,vis:out.filter(c=>!h.has(c.name))}}
+function kColMenu(btn){const old=$('#kcolm');if(old){old.remove();return}const d=K.data;if(!d)return;
+  const p=document.createElement('div');p.id='kcolm';p.className='k8nsp';p.style.width='230px';
+  const draw=()=>{const h=kHidden(),{all}=kCols(d);
+    p.innerHTML=`<div class="dim small" style="padding:2px 8px 6px">Columns</div><div class="k8nsl"><div class="k8nso" style="opacity:.6;cursor:default"><input type="checkbox" checked disabled><span>Name</span></div>${all.map(c=>`<div class="k8nso" data-c="${esc(c.name)}"><input type="checkbox" ${h.has(c.name)?'':'checked'}><span>${esc(c.name)}</span></div>`).join('')}</div>
+      <div class="k8nsf"><a class="small" id="kcolr" style="cursor:pointer">Reset to default</a></div>`};
+  draw();document.body.appendChild(p);const r=btn.getBoundingClientRect();p.style.top=(r.bottom+6)+'px';p.style.left=Math.max(8,Math.min(r.right-p.offsetWidth,innerWidth-p.offsetWidth-8))+'px';
+  p.onclick=e=>{if(e.target.id==='kcolr'){lss(kColKey(),JSON.stringify(KCOL_HIDE[K.kind]||[]));draw();renderK8Table();return}
+    const o=e.target.closest('[data-c]');if(!o)return;const h=kHidden(),n=o.dataset.c;h.has(n)?h.delete(n):h.add(n);lss(kColKey(),JSON.stringify([...h]));draw();renderK8Table()};
+  const out=e=>{if(!p.contains(e.target)&&!e.target.closest('#kcolb')){p.remove();document.removeEventListener('mousedown',out,true)}};document.addEventListener('mousedown',out,true)}
+// open what a link in a cell points to (owner, node)
+function kGo(go,ns){const kind=KIND_OF[go.kind];if(!kind){toast(`${esc(go.kind)} <b>${esc(go.name)}</b> can't be opened here`,'info');return}
+  k8Detail({name:go.name,ns:['nodes','namespaces','pv','storageclasses'].includes(kind)?'':(ns||''),cells:[],x:{}},kind)}
 function renderK8Table(){const d=K.data;if(!d||!$('#k8body'))return;
   if(['overview','pf'].includes(K.kind)&&!d.helm)return;
-  const rows=kRows(),showNs=d.namespaced&&!kNs1(),ev=K.kind==='events'&&!K.cr,canPick=!['events','crds','helm'].includes(K.kind)||K.cr;
+  const rows=kRows(),ev=K.kind==='events'&&!K.cr,canPick=!['events','crds','helm'].includes(K.kind)||K.cr,{vis}=kCols(d);
   $('#k8cnt').textContent=rows.length+(rows.length!==d.rows.length?' / '+d.rows.length:'');
   const lim=rows.slice(0,1500),sk=K.sort||{};
-  const th=(k,t)=>`<th data-s="${k}" class="${sk.k===k?'srt'+(sk.dir<0?' up':''):''}">${t}</th>`;
+  const th=(k,t,cls)=>`<th data-s="${k}" class="${cls||''} ${sk.k===k?'srt'+(sk.dir<0?' up':''):''}">${t}</th>`;
   const metNote=d.metrics===false&&['pods','nodes'].includes(K.kind)?`<div class="dim small" style="margin:0 0 8px">CPU / memory usage needs <b>metrics-server</b> in the cluster.</div>`:'';
-  $('#k8body').innerHTML=metNote+(rows.length?`<table class="kt"><thead><tr>${canPick?`<th class="w0"><input type="checkbox" id="kall"></th>`:''}${th('name','Name')}${showNs?th('ns','Namespace'):''}
-    ${d.cols.map((c,i)=>th(i,esc(c))).join('')}${d.helm?'':th('age','Age')}<th></th></tr></thead><tbody>
+  const td=(r,c)=>{if(c.id==='warn'){const w=(r.x&&r.x.warn)||[];return `<td class="kw">${w.length?`<span class="kwi" title="${esc(w.join('\n'))}">${ic('alert',14)}</span>`:''}</td>`}
+    if(c.id==='ns')return `<td><a class="klink" data-nsgo="${esc(r.ns)}" title="Show only namespace ${esc(r.ns)}">${esc(r.ns)}</a></td>`;
+    if(c.id==='age')return `<td>${kAgo(r.created)}</td>`;
+    const v=r.cells[c.id],tip=typeof v==='string'&&v.length>40?` title="${esc(v)}"`:'';
+    return `<td class="${ev&&c.id===3?'msg':''}"${tip}>${kCell(v)}</td>`};
+  $('#k8body').innerHTML=metNote+(rows.length?`<table class="kt"><thead><tr>${canPick?`<th class="w0"><input type="checkbox" id="kall"></th>`:''}${th('name','Name')}
+    ${vis.map(c=>th(c.id,c.th||esc(c.name),c.id==='warn'?'kw':'')).join('')}<th class="kcolh"><button class="icon-btn sm" id="kcolb" title="Choose columns">${ic('more',14)}</button></th></tr></thead><tbody>
     ${lim.map((r,i)=>{const key=r.ns+'/'+r.name,on=K.sel&&K.sel.name===r.name&&K.sel.ns===r.ns;
       return `<tr data-i="${i}" class="${on?'on':''} ${K.pick.has(key)?'pk':''}">${canPick?`<td class="w0"><input type="checkbox" data-pk="${esc(key)}" ${K.pick.has(key)?'checked':''}></td>`:''}
-      <td class="kn" title="${esc(r.name)}"><i class="${r.st||''}"></i>${esc(r.name)}</td>${showNs?`<td>${esc(r.ns)}</td>`:''}
-      ${r.cells.map((c,ci)=>`<td class="${ev&&ci===3?'msg':''}" ${typeof c==='string'&&c.length>40?`title="${esc(c)}"`:''}>${kCell(c)}</td>`).join('')}${d.helm?'':`<td>${kAgo(r.created)}</td>`}<td class="ka">${kQuick(r)}</td></tr>`}).join('')}
+      <td class="kn" title="${esc(r.name)}"><i class="${r.st||''}"></i>${esc(r.name)}</td>${vis.map(c=>td(r,c)).join('')}<td class="ka">${kQuick(r)}</td></tr>`}).join('')}
     </tbody></table>${rows.length>lim.length?`<div class="dim small" style="padding:10px">Showing 1500 of ${rows.length} — use the filter.</div>`:''}`
     :`<div class="empty">${d.rows.length?'Nothing matches the filter.':`No ${esc(kTitle())}${K.ns?` in ${kNs1()?'namespace':'namespaces'} <b>${esc(kNsLabel())}</b>`:''}.`}</div>`);
   K.view=lim;kBulk();
   const tb=$('#k8body tbody');if(!tb)return;
+  $('#kcolb').onclick=e=>{e.stopPropagation();kColMenu(e.currentTarget)};
   $$('#k8body th[data-s]').forEach(t=>t.onclick=()=>{const k=t.dataset.s,kk=isNaN(+k)?k:+k;K.sort=K.sort&&K.sort.k===kk?{k:kk,dir:-K.sort.dir}:{k:kk,dir:1};renderK8Table()});
   $('#kall')&&($('#kall').onchange=e=>{lim.forEach(r=>{const k=r.ns+'/'+r.name;e.target.checked?K.pick.add(k):K.pick.delete(k)});renderK8Table()});
   tb.onclick=e=>{const tr=e.target.closest('tr');if(!tr)return;const r=K.view[+tr.dataset.i];if(!r)return;
     const pk=e.target.closest('[data-pk]');if(pk){pk.checked?K.pick.add(pk.dataset.pk):K.pick.delete(pk.dataset.pk);tr.classList.toggle('pk',pk.checked);kBulk();return}
     if(e.target.closest('.w0'))return;
+    const nl=e.target.closest('[data-nsgo]');if(nl){e.stopPropagation();kNsSet([nl.dataset.nsgo]);return}
+    const gl=e.target.closest('[data-go]');if(gl){e.stopPropagation();return kGo(JSON.parse(gl.dataset.go),r.ns)}
     const qa=e.target.closest('[data-qa]');if(qa){e.stopPropagation();return kAct(qa.dataset.qa,r)}
     if(ev&&r.x&&r.x.obj&&KIND_OF[r.x.obj.kind]){return k8Detail({...r,name:r.x.obj.name,ns:r.x.obj.ns||''},KIND_OF[r.x.obj.kind])}
     k8Detail(r)}}
@@ -344,7 +403,7 @@ function kDHead(){const s=K.sel;if(!s)return;const r=s.row||{},k=s.kind,x=r.x||{
   if(K.kind==='helm'&&k==='helm')acts=b('rollback','Roll back…','restart')+b('uninstall','Uninstall','trash','danger');
   else{
     if(k==='pods'){if(!NOPTY)acts+=b('shell','Shell','term','primary');acts+=b('pf','Port forward','globe')}
-    if(['deployments','statefulsets','replicasets'].includes(k))acts+=b('scale','Scale','up');
+    if(['deployments','statefulsets','replicasets','replicationcontrollers'].includes(k))acts+=b('scale','Scale','up');
     if(['deployments','statefulsets','daemonsets'].includes(k))acts+=b('restart','Restart','restart');
     if(['deployments','services'].includes(k))acts+=b('pf','Port forward','globe');
     if(k==='cronjobs')acts+=b('trigger','Run now','play')+(x.suspend?b('resume','Resume','play'):b('suspend','Suspend','stop'));
@@ -361,6 +420,7 @@ function kDHead(){const s=K.sel;if(!s)return;const r=s.row||{},k=s.kind,x=r.x||{
    <div class="dr-actions">${acts}</div>
    <nav class="dtabs" id="kdtabs">${kTabs().map(([t,l])=>`<a data-kt="${t}" class="${s.tab===t?'on':''}">${l}</a>`).join('')}</nav>`;
   $('#kdx').onclick=()=>k8CloseD();
+  $('#kdh .dr-sub').onclick=e=>{const g=e.target.closest('[data-go]');if(g)kGo(JSON.parse(g.dataset.go),s.ns)};
   $('#kdtabs').onclick=async e=>{const a=e.target.closest('[data-kt]');if(!a||a.dataset.kt===K.sel.tab)return;if(kDirty()&&!await confirmBox('Discard your YAML changes?','Discard',true))return;kTab(a.dataset.kt)};
   $$('#k8d [data-da]').forEach(btn=>btn.onclick=()=>{const op=btn.dataset.da;
     if(op==='crlist'){K.cr={resource:x.resource,namespaced:x.namespaced,kind:x.kind};k8CloseD(true);K.data=null;K.pick.clear();renderK8Head();k8Load();return}
@@ -456,8 +516,9 @@ async function kFiles(s,body){const cs=((s.row||{}).x||{}).containers||[],node=s
      <button class="btn sm" id="kfupl" title="Upload files from this computer (or drop files / folders on this list)">${ic('upload',13)} Upload</button><button class="btn sm" id="kfupd" title="Upload a whole folder">${ic('folder',13)}</button>
      <input type="file" id="kffile" multiple class="hidden"><input type="file" id="kfdir" webkitdirectory multiple class="hidden">
      <button class="btn sm" id="kfpaste" title="Paste here (Ctrl V)">${ic('copy',13)} Paste</button></div>
-   <div id="kfsel" class="kfsel hidden"></div><div id="kfprog" class="hidden"></div>
+   <div id="kfprog" class="hidden"></div>
    <div id="kflist" class="kflist" tabindex="0"><div class="mut" style="padding:24px;text-align:center"><span class="spin"></span></div></div>
+   <div id="kfsel" class="kfsel hidden"></div>
    <div class="kfdrop" id="kfdrop"></div>
    <div class="dim small" style="margin-top:6px">Click selects (Ctrl / Shift for more) · double-click opens · <kbd>Ctrl C</kbd> <kbd>Ctrl X</kbd> <kbd>Ctrl V</kbd> copy, cut, paste · <kbd>Del</kbd> delete · <kbd>F2</kbd> rename · drag rows onto a folder to move (hold Ctrl to copy) · drop files from your computer to upload</div>`;
   const conf=async what=>{const cl=kCl();if(!cl||!cl.protected)return {};if(!f.confirm){if(!await protectConfirm(cl.name,what))throw new Error('Cancelled');f.confirm=cl.name}return {confirm_server:f.confirm}};
@@ -555,12 +616,13 @@ async function kFiles(s,body){const cs=((s.row||{}).x||{}).containers||[],node=s
   const L=$('#kflist');
   L.onclick=e=>{const r=e.target.closest('.kfrow');if(!r)return;const it=f.data.items[+r.dataset.i];
     const a=e.target.closest('[data-ka]');if(a){e.stopPropagation();return act(a.dataset.ka,it)}
+    if(e.detail>=2&&!e.shiftKey&&!(e.ctrlKey||e.metaKey))return open(it);
     const vis=view().map(([x])=>x.name),idx=vis.indexOf(it.name);
     if(e.shiftKey&&f.last>=0){const [a1,b1]=[Math.min(f.last,idx),Math.max(f.last,idx)];if(!(e.ctrlKey||e.metaKey))f.sel.clear();vis.slice(a1,b1+1).forEach(n=>f.sel.add(n))}
     else if(e.ctrlKey||e.metaKey){f.sel.has(it.name)?f.sel.delete(it.name):f.sel.add(it.name);f.last=idx}
     else{f.sel=new Set([it.name]);f.last=idx}
-    L.focus({preventScroll:true});render()};
-  L.ondblclick=e=>{const r=e.target.closest('.kfrow');if(!r||e.target.closest('[data-ka]'))return;open(f.data.items[+r.dataset.i])};
+    // only repaint the selection: rebuilding the rows here swallowed the second click of a double-click
+    L.focus({preventScroll:true});L.querySelectorAll('.kfrow').forEach(x=>x.classList.toggle('on',f.sel.has(f.data.items[+x.dataset.i].name)));selBar()};
   L.onkeydown=e=>{const c=e.ctrlKey||e.metaKey,k=e.key.toLowerCase();if(!f.data)return;
     if(c&&k==='c'&&f.sel.size){e.preventDefault();toClip(false)}
     else if(c&&k==='x'&&f.sel.size){e.preventDefault();toClip(true)}

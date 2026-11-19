@@ -17,6 +17,23 @@
 .k8nav a{display:flex;align-items:center;gap:9px;padding:6px 10px;border-radius:8px;cursor:pointer;color:var(--mut);font-weight:500;font-size:13px}
 .k8nav a:hover{color:var(--fg);background:rgba(var(--wx),.04)}
 .k8nav a.on{color:var(--fg);background:rgba(var(--a1rgb),.16);box-shadow:inset 2px 0 0 var(--at)}
+/* foldable groups and custom resources by API group */
+.k8nav h5.kng{display:flex;align-items:center;gap:6px;cursor:pointer;user-select:none;padding:3px 0}.k8nav h5.kng:hover{color:var(--mut)}
+.k8nav h5.kng svg{transition:transform .15s;flex:none;transform:rotate(90deg)}.k8nav h5.kng.shut svg{transform:none}
+.k8nav .kcrg{display:flex;align-items:center;gap:6px;padding:5px 10px 5px 12px;cursor:pointer;color:var(--dim);font-size:12px;user-select:none}
+.k8nav .kcrg span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.k8nav .kcrg:hover{color:var(--fg)}
+.k8nav .kcrg svg{transition:transform .15s;flex:none;transform:rotate(90deg)}.k8nav .kcrg.shut svg{transform:none}
+.k8nav a.kcra{padding:5px 10px 5px 30px;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+/* the open section's pages as tabs above the list */
+.ksub{flex-basis:100%;display:flex;gap:2px;overflow-x:auto;overflow-y:hidden;border-bottom:1px solid var(--line);margin-top:4px;scrollbar-width:thin}
+.ksub a{padding:7px 12px;font-size:12.8px;color:var(--mut);cursor:pointer;white-space:nowrap;border-bottom:2px solid transparent}
+.ksub a:hover{color:var(--fg)}.ksub a.on{color:var(--fg);border-bottom-color:var(--at);font-weight:600}
+/* cells: container squares, links, warning icon, column chooser */
+.kdots{display:inline-flex;gap:3px;flex-wrap:wrap;vertical-align:middle}.kdots i{width:9px!important;height:9px!important;margin:0!important;border-radius:2px!important;box-shadow:none;background:var(--dim);display:inline-block}
+.kdots i.ok{background:var(--ok)}.kdots i.warn{background:var(--warn)}.kdots i.bad{background:var(--bad)}.kdots i.dim{background:rgba(var(--wx),.25)}.kdots i.wait{background:transparent;box-shadow:inset 0 0 0 1px var(--dim)}
+.klink{color:var(--at);cursor:pointer;text-decoration:none}.klink:hover{text-decoration:underline}
+.kt .kw{width:26px;padding-left:4px;padding-right:4px;text-align:center}.kwi{color:var(--warn);display:inline-flex}
+.kt th.kcolh{width:1%;text-align:right;padding:4px 8px}
 .k8main{flex:1;display:flex;flex-direction:column;min-width:0}
 .k8head{display:flex;align-items:center;gap:10px;padding:16px clamp(14px,2vw,24px) 10px;flex-wrap:wrap}
 .k8head h2{margin:0;font-size:21px;font-weight:800;letter-spacing:-.4px;display:flex;align-items:center;gap:10px}
@@ -66,7 +83,8 @@ table.kt{width:100%;border-collapse:separate;border-spacing:0;font-size:12.8px;b
 .kfrow.cut{opacity:.45}.kfrow.dropin{outline:2px solid var(--a1);outline-offset:-2px;background:rgba(var(--a1rgb),.14)}
 .kfrow.dir .fbic{color:var(--at)}.kfrow.file .fbic{color:var(--mut)}.kfrow .fbic{display:inline-flex}.kfrow.dir .fbname{font-weight:600}
 .kfrow .fbacts{opacity:.35}.kfrow:hover .fbacts,.kfrow.on .fbacts{opacity:1}
-.kfsel{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;padding:7px 10px;border-radius:10px;background:rgba(var(--a1rgb),.1);border:1px solid rgba(var(--a1rgb),.3);font-size:13px}
+/* under the list: above it, showing it pushed the rows down between the two clicks of a double-click */
+.kfsel{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;padding:7px 10px;border-radius:10px;background:rgba(var(--a1rgb),.1);border:1px solid rgba(var(--a1rgb),.3);font-size:13px}
 .kfdrop{display:none;position:sticky;bottom:8px;margin:8px auto 0;width:max-content;max-width:90%;padding:8px 14px;border-radius:10px;background:var(--a1);color:#fff;font-weight:600;font-size:12.5px;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #kdb.kfdz .kflist{outline:2px dashed var(--a1);outline-offset:-4px}#kdb.kfdz .kfdrop{display:block}
 @media (max-width:700px){.kfrow{grid-template-columns:20px 1fr auto}.kfrow>span:nth-child(3),.kfrow>span:nth-child(4){display:none}}
