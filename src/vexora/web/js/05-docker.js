@@ -15,7 +15,7 @@ function monPanel(s){const m=s.m||{},cpu=cpuPct(m),pm=S.mode==='pm2';
   let work;
   if(pm){const ps=pmSum(s.name);work=`<div class="mcard" style="display:block"><h5>PM2 processes</h5>${ps?`<div class="big">${ps.on}<span class="sm2"> online</span></div><div class="sm2">${ps.all-ps.on} stopped${ps.locked?` · ${ps.locked} locked`:''}</div><div class="cbar"><i style="width:${ps.all?ps.on/ps.all*100:0}%"></i></div>`:'<div class="sm2">loading…</div>'}</div>`}
   else{const cs=S.containers.filter(c=>c.server===s.name),run=cs.length?cs.filter(c=>c.running).length:m.run,all=cs.length||m.all;
-    work=`<div class="mcard" style="display:block"><h5>Containers</h5>${all!=null?`<div class="big">${run}<span class="sm2"> running</span></div><div class="sm2">${all-run} stopped · ${all} total</div><div class="cbar"><i style="width:${all?run/all*100:0}%"></i></div>`:`<div class="sm2">${m.hasdocker===false?'Docker not installed':'loading…'}</div>`}</div>`}
+    work=`<div class="mcard" style="display:block"><h5>Containers</h5>${all!=null?`<div class="big">${run}<span class="sm2"> running</span></div><div class="sm2">${all-run} stopped · ${all} total</div><div class="cbar ${all?'':'none'}"><i style="width:${all?run/all*100:0}%"></i></div>`:`<div class="sm2">${m.hasdocker===false?'Docker not installed':'loading…'}</div>`}</div>`}
   const kv=[['OS',m.os],['Uptime',m.uptime&&fmtUp(m.uptime)],['Docker',!pm&&m.ver],['Address',s.host]].filter(x=>x[1]);
   return rc(cpu,'CPU',m.load!=null?`load ${m.load} on ${m.nproc} vCPU`:'')+rc(m.mem,'Memory','RAM in use')+rc(m.disk,'Disk','root filesystem (/)')+work
     +(kv.length?`<div class="mcard"><div class="kv2">${kv.map(([k,v])=>`<span>${k}</span><b title="${esc(v)}">${esc(v)}</b>`).join('')}</div></div>`:'')}
@@ -57,7 +57,8 @@ function renderRows(quiet){
   const sc=scoped();$('#c-all').textContent=sc.length;$('#dt-containers').textContent=sc.length;$('#c-run').textContent=sc.filter(c=>c.running).length;$('#c-stop').textContent=sc.filter(c=>!c.running).length;
   const rows=filtered(),groups=new Map();
   rows.forEach(c=>{const k=(S.fserver?'':c.server+'  ›  ')+(c.project||'Standalone containers');if(!groups.has(k))groups.set(k,[]);groups.get(k).push(c)});
-  if(!rows.length){$('#rows').innerHTML=sc.length||!scanning?`<div class="empty"><div class="bigic">${ic('search',22)}</div><b>No containers match</b><div>Try a different filter.</div></div>`:'';return}
+  if(!rows.length){$('#rows').innerHTML=sc.length?`<div class="empty ecard"><div class="bigic">${ic('search',22)}</div><b>No containers match</b><div class="emsg">Try a different filter, or clear it.</div></div>`
+      :!scanning?`<div class="empty ecard"><div class="bigic">${ic('box',22)}</div><b>No containers ${S.fserver?'on this server':'yet'}</b><div class="emsg">${((S.fleet.find(x=>x.name===S.fserver)||{}).m||{}).hasdocker===false?'Docker is not installed on this server (or this user cannot use it).':'There are no containers here. Start one with <code>docker run</code> or a compose file, then press <b>Refresh</b>.'}</div></div>`:'';return}
   $('#rows').innerHTML=[...groups].map(([k,arr],gi)=>{const run=arr.filter(c=>c.running).length,col=S.collapsed[k];
     const allp=arr.every(c=>S.picked.has(c.server+'/'+c.name));
     return `<div class="grp ${quiet?'':'anim'}" style="animation-delay:${Math.min(gi,8)*40}ms"><div class="ghead" data-g="${esc(k)}"><input type="checkbox" class="ck" data-gpick="${esc(k)}" ${allp?'checked':''} title="Select all in this group"><span class="chev ${col?'':'open'}">${ic('chev',14)}</span><span class="gico">${ic(arr[0].project?'box':'term',14)}</span>

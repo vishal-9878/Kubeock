@@ -735,7 +735,15 @@ def r_info(d):
             v = json.loads(fv.result()).get("serverVersion", {}).get("gitVersion", "")
         except ValueError:
             v = ""
-        nodes = fn.result().get("items", [])
+        except Exception:               # noqa: BLE001 - the nodes call below reports the problem
+            v = ""
+        try:
+            nodes = fn.result().get("items", [])
+        except Exception as e:          # the cluster answers but this user may not list nodes: say so, keep the version
+            if v and re.search(r"forbidden", str(e), re.I):
+                return {"version": v, "nodes": None, "ready": None, "limited": str(e),
+                        "mode": KMODE.get(name, "") if kind == "ssh" else ""}
+            raise
     ready = sum(1 for n in nodes if any(c["type"] == "Ready" and c["status"] == "True" for c in n.get("status", {}).get("conditions") or []))
     return {"version": v, "nodes": len(nodes), "ready": ready, "mode": KMODE.get(name, "") if kind == "ssh" else ""}
 

@@ -59,10 +59,10 @@ function renderHome(quiet){
     ${L.ungrouped.length||!L.groups.length?`<section class="gsec" data-dropg=""><div class="thd">${L.groups.length?'Servers not in a group':'Servers'} <span class="gcount">${L.ungrouped.length}</span></div>${tiles(L.ungrouped,'')}</section>`:''}`}
   const wel=empty&&!(S.known||[]).length;
   $('#home').innerHTML=`
-  <div class="hero ${wel?'hidden':''}" style="align-items:center;margin-bottom:18px"><div>
-      <h1 style="font-size:24px;margin:0;letter-spacing:-.4px;display:flex;align-items:center;gap:10px">${ic(S.page==='pm2'?'bolt':'box',22)} ${PGT[S.page]} servers</h1>
-      <p class="mut small" style="margin-top:4px">${S.hgroup?'Click a server to open it in its own tab':'Click a group to see its servers, or a server to open it in a tab'}${HC?(t?' · last checked '+t:''):` · <span title="Turn it on in Settings → Connections">${ic('plug',11)} status check is off — servers connect only when you open them</span>`}</p></div>
-    <div class="hero-actions"><button class="btn ghost" id="hrefresh" title="${HC?'Check all servers again':'Status check is off: this checks all servers once (SSH to each)'}">${ic('restart',15)} ${HC?'Refresh':'Check all now'}</button><button class="btn ghost" id="hio" title="Export your server list to a file, or import servers from a file / pasted list">${ic('upload',15)} Import / Export</button><button class="btn ${S.sel?'primary':'ghost'}" id="hsel" title="Select several servers to move, label, connect or remove them together">${ic('check',15)} ${S.sel?'Done':'Select'}</button><button class="btn" id="hgroup">${ic('folder',15)} New group</button><button class="btn primary" id="hadd">${ic('plus',15)} Add server</button></div></div>
+  <div class="${wel?'hidden':''}">${pageHead(S.page==='pm2'?'bolt':'box',`${PGT[S.page]} servers`,L.ungrouped.length+L.groups.reduce((a,g)=>a+g.servers.length,0),
+      S.hgroup?'Click a server to open it in its own tab':'Click a group to see its servers, or a server to open it in a tab'+(HC&&t?' · last checked '+t:''),
+      `<div class="tgroup"><button class="btn ghost" id="hrefresh" title="${HC?'Check all servers again':'Status check is off: this checks all servers once (SSH to each)'}">${ic('restart',15)} ${HC?'Refresh':'Check all now'}</button><button class="btn ghost" id="hio" title="Export your server list to a file, or import servers from a file / pasted list">${ic('upload',15)} Import / Export</button><button class="btn ghost ${S.sel?'on':''}" id="hsel" title="Select several servers to move, label, connect or remove them together">${ic('check',15)} ${S.sel?'Done':'Select'}</button><button class="btn ghost" id="hgroup">${ic('folder',15)} New group</button></div><button class="btn primary" id="hadd">${ic('plus',15)} Add server</button>`)}
+    ${!HC&&!empty?`<div class="hnote">${ic('plug',15)}<span><b>Status check is off.</b> Servers connect only when you open them, so their state shows as unknown.</span><button class="btn sm" data-hc="now">${ic('restart',13)} Check all now</button><button class="btn sm ghost" data-hc="set">Turn on</button></div>`:''}</div>
   ${empty?(!(S.known||[]).length?welcomeHTML():`<div class="empty ecard"><div class="bigic">${ic(S.page==='pm2'?'bolt':'box',22)}</div><b>No servers on the ${PGT[S.page]} page yet</b>
       <div class="emsg">Add one of your servers to this page, or a new one.</div><div class="eacts"><button class="btn primary" data-addg="">${ic('plus',15)} Add server</button></div></div>`)
     :`<div class="search hfilter"><span>${ic('search',15)}</span><input id="hq" placeholder="Filter servers by name or address…" autocomplete="off" value="${esc(S.hq||'')}"></div>${body}`}`;
@@ -109,16 +109,20 @@ function homeWidgets(L,by){if(!widgetsOn())return'';
   </section>`}
 function gtile(g,by,i){const L=S.layout,sub=subsOf(L,g.name).length,ss=gAll(L,g).map(n=>by[n]).filter(Boolean),nc=ss.filter(notChecked).length,on=ss.filter(s=>!OFF.includes(s.state)&&!notChecked(s)).length,off=ss.length-on-nc;
   const lock=ss.filter(s=>s.state==='need_password').length,run=S.page==='pm2'?null:ss.reduce((a,s)=>a+((counts(s)||{}).run||0),0);
-  const gc=g.color?TAGC[g.color]:'';
-  return `<div class="gtile ${gc?'tg':''}" draggable="true" data-dg="${esc(g.name)}" data-opg="${esc(g.name)}" style="--d:${i*25}ms;--tg:${gc||'transparent'}" title="Drag a server here to move it into ${esc(g.name)}; drag the group to change the order"><span class="tic" ${gc?`style="--c:${gc}"`:''}>${g.icon?`<span class="gemo">${esc(g.icon)}</span>`:ic('folder',17)}</span>
-    <div class="tbody2"><div class="tname"><span class="tn">${esc(g.name)}</span></div><div class="tsub">${sub?`${sub} subgroup${sub==1?'':'s'} · `:''}${ss.length} server${ss.length==1?'':'s'} · ${nc===ss.length&&ss.length?'<span class="dim">not checked</span>':`<span class="ok">${on} online</span>`}${off?` · <span class="bad">${off} offline</span>`:''}${lock?` · <span class="warn">${lock} locked</span>`:''}${run?` · ${run} running`:''}</div></div>
+  const gc=g.color?TAGC[g.color]:'',av=gc||avColor(g.name),ck=ss.length-nc,pc=n=>ss.length?(n/ss.length*100).toFixed(1)+'%':'0';
+  const meta=[sub?`${sub} subgroup${sub==1?'':'s'}`:'',`${ss.length} server${ss.length==1?'':'s'}`,run?`${run} running`:''].filter(Boolean).join(' · ');
+  const health=ck?`<div class="ghb" title="${on} online · ${off} offline${lock?` · ${lock} locked`:''}${nc?` · ${nc} not checked`:''}"><i class="on" style="width:${pc(on-lock)}"></i><i class="lk" style="width:${pc(lock)}"></i><i class="off" style="width:${pc(off)}"></i></div>`:'';
+  const badge=!ck?'':off?`<span class="gst bad">${off} offline</span>`:lock?`<span class="gst warn">${lock} locked</span>`:`<span class="gst ok">${on}/${ss.length} online</span>`;
+  return `<div class="gtile ${gc?'tg':''}" draggable="true" data-dg="${esc(g.name)}" data-opg="${esc(g.name)}" style="--d:${i*25}ms;--tg:${gc||'transparent'};--av:${av}" title="Drag a server here to move it into ${esc(g.name)}; drag the group to change the order">
+    <span class="gav">${g.icon?`<span class="gemo">${esc(g.icon)}</span>`:esc(initials(g.name))}</span>
+    <div class="tbody2"><div class="tname"><span class="tn">${esc(g.name)}</span>${badge}</div><div class="tsub">${meta}</div>${health}</div>
     <span class="gchev">${ic('chev',16)}</span></div>`}
 function stile(s,i){
   const pm=S.page==='pm2',st=pm&&s.state!=='unreachable'?'ok':s.state,off=pm?s.state==='unreachable':OFF.includes(s.state),m=s.m||{},c=counts(s),ps=pm?pmSum(s.name):null;
   let sub;
   if(notChecked(s))return `<div class="stile st-unknown ${s.tag&&s.tag.c?'tg':''} ${S.sel&&S.sel.has(s.name)?'picked':''}" draggable="true" data-ds="${esc(s.name)}" data-open="${esc(s.name)}" style="--d:${i*25}ms;--tg:${tagCol(s.tag)}" title="${esc(s.name)} · ${esc(s.host||'')} · not checked">
     <span class="tic">${ic('server',17)}</span>
-    <div class="tbody2"><div class="tname"><span class="tn">${esc(s.name)}</span>${tagChip(s.tag)}${s.protected?`<span class="shield" title="Protected: changes ask you to type the server name">${ic('shield',12)}</span>`:''}</div><div class="tsub dim">Not checked · click to open</div></div>
+    <div class="tbody2"><div class="tname"><span class="tn">${esc(s.name)}</span>${tagChip(s.tag)}${s.protected?`<span class="shield" title="Protected: changes ask you to type the server name">${ic('shield',12)}</span>`:''}</div><div class="tsub dim mono">${esc(String(s.host||'').split('@').pop()||'not checked')}</div></div>
     <button class="icon-btn kp ${s.keep?'on':''}" data-keep="${esc(s.name)}" title="${s.keep?'Always connected':'Click to keep it connected all the time'}">${ic('plug',15)}</button>
     <button class="icon-btn x" data-menu="${esc(s.name)}" title="Edit, move to group, protect, remove">${ic('more',15)}</button></div>`;
   if(off)sub=`<span class="bad">${esc(STATE[st]||st)}</span> · ${esc(s.error||'not reachable')}`;
@@ -158,6 +162,7 @@ $('#home').addEventListener('click',async e=>{
   const kp=e.target.closest('[data-keep]');if(kp){e.stopPropagation();return toggleKeep(kp.dataset.keep)}
   const mn=e.target.closest('[data-menu]'),ga=e.target.closest('[data-gact]'),ad=e.target.closest('[data-addg]'),op=e.target.closest('[data-open]');
   if(mn){e.stopPropagation();return serverMenu(mn.dataset.menu)}
+  const hcb=e.target.closest('[data-hc]');if(hcb){if(hcb.dataset.hc==='now')$('#hrefresh').click();else openSettings().then(()=>{const b=[...document.querySelectorAll('.snav [data-sn]')].find(x=>/Connections/.test(x.title));if(b)b.click()});return}
   const wl=e.target.closest('[data-wl]');if(wl){if(wl.dataset.wl==='import')openServerIO();else document.querySelector('#ptabs [data-pg="k8s"]').click();return}
   const og=e.target.closest('[data-opg]');if(og){S.hgroup=og.dataset.opg;S.hq='';renderHome(true);window.scrollTo(0,0);return}
   const ws=e.target.closest('[data-wst]');if(ws&&!e.target.closest('[data-open]')){S.hstate=ws.dataset.wst;renderHome(true);return}

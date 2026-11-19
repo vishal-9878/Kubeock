@@ -33,49 +33,73 @@ window.k8Leave=()=>{kStop();$('#k8d')&&$('#k8d').classList.add('hidden');$('#k8b
 
 // ---- cluster list ----
 async function k8Home(){setView('k8s');renderPTabs();kStop();K.cid=null;K.sel=null;K.pick.clear();$('#k8d').classList.add('hidden');$('#k8bulk').classList.add('hidden');
-  $('#k8v').innerHTML=`<div class="k8home"><div class="hero" style="margin-bottom:22px"><div><h1 style="font-size:24px;margin:0">Kubernetes clusters</h1><p class="mut small" style="margin-top:4px"><span class="spin"></span> reading kubeconfig…</p></div></div><div class="grid">${'<div class="sk" style="height:170px"></div>'.repeat(3)}</div></div>`;
+  $('#k8v').innerHTML=`<div class="k8home">${pageHead('k8s','Kubernetes clusters','','<span class="spin"></span> reading kubeconfig…')}<div class="kgrid">${'<div class="sk" style="height:150px"></div>'.repeat(4)}</div></div>`;
   let j;try{j=await api('/api/k8s_clusters')}catch(e){$('#k8v').innerHTML=`<div class="k8home"><div class="note bad">${esc(e.message)}</div></div>`;return}
   if(S.view!=='k8s')return;
   Object.assign(K,{clusters:j.clusters,kubectl:j.kubectl,helm:j.helm,known:j.known});renderK8Home();k8Infos()}
+// status summary above the cards; a chip filters the cards to that status
+const kGroup=st=>st==='ok'?'ok':st==='warn'||st==='lock'?'warn':st==='bad'?'bad':'wait';
+function kSummary(){const el=$('#ksum');if(!el)return;const cs=K.clusters.filter(c=>K.showHidden||!c.hidden),n={ok:0,warn:0,bad:0,wait:0};
+  cs.forEach(c=>n[kGroup(kState(K.info[c.id]))]++);
+  const chip=(k,l)=>n[k]||K.sfilter===k?`<button class="ksc ${k} ${K.sfilter===k?'on':''}" data-ks="${k}"><i></i><b>${n[k]}</b> ${l}</button>`:'';
+  el.innerHTML=chip('ok','healthy')+chip('warn','limited')+chip('bad','unreachable')+(n.wait?`<span class="ksc wait"><span class="spin"></span> ${n.wait} checking</span>`:'');
+  el.querySelectorAll('[data-ks]').forEach(b=>b.onclick=()=>{K.sfilter=K.sfilter===b.dataset.ks?'':b.dataset.ks;renderK8Home()})}
 function renderK8Home(){
   const all=K.clusters,hid=all.filter(c=>c.hidden).length,f=K.cfilter.toLowerCase();
-  const vis=all.filter(c=>(K.showHidden||!c.hidden)&&(!f||(c.name+' '+c.sub).toLowerCase().includes(f)));
-  $('#k8v').innerHTML=`<div class="k8home"><div class="hero" style="margin-bottom:18px"><div><h1 style="font-size:24px;margin:0">Kubernetes clusters</h1>
-    <p class="mut small" style="margin-top:4px">${all.length} cluster${all.length===1?'':'s'} · from your kubeconfig${K.clusters.some(c=>c.type==='ssh')?' and servers over SSH':''}${K.kubectl?'':' · <span class="kc-warn">kubectl not found on this computer</span>'}</p></div>
-    <div class="hero-actions"><button class="btn" id="k8add">${ic('plus',14)} Add cluster from a server</button></div></div>
+  const vis=all.filter(c=>(K.showHidden||!c.hidden)&&(!f||(c.name+' '+c.sub).toLowerCase().includes(f))&&(!K.sfilter||kGroup(kState(K.info[c.id]))===K.sfilter));
+  $('#k8v').innerHTML=`<div class="k8home">${pageHead('k8s','Kubernetes clusters',all.length,`From your kubeconfig${K.clusters.some(c=>c.type==='ssh')?' and servers over SSH':''}${K.kubectl?'':' · <span class="kc-warn">kubectl not found on this computer</span>'}`,
+      `<button class="btn primary" id="k8add">${ic('plus',15)} Add cluster from a server</button>`)}
     ${!K.kubectl?`<div class="note warn" style="margin-bottom:14px">kubectl is not installed on this computer, so clusters from your kubeconfig can't be shown. Install kubectl, or add a server that runs kubectl / k3s / microk8s with <b>Add cluster from a server</b>.</div>`:''}
-    <div class="toolbar" style="padding:0 0 14px"><div class="search"><span>${ic('search',15)}</span><input id="k8cq" placeholder="Filter clusters…" value="${esc(K.cfilter)}" autocomplete="off"></div>
+    <div class="toolbar" style="padding:0 0 16px"><div class="search" style="max-width:420px"><span>${ic('search',15)}</span><input id="k8cq" placeholder="Filter clusters…" value="${esc(K.cfilter)}" autocomplete="off"></div><div class="ksum" id="ksum"></div><span class="grow"></span>
       ${hid?`<label class="toggle"><input type="checkbox" id="k8sh" ${K.showHidden?'checked':''}><span></span>Show hidden (${hid})</label>`:''}
       <button class="btn ghost" id="k8rel">${ic('restart',15)} Refresh</button></div>
-    <div class="grid">${vis.map((c,i)=>kCard(c,i)).join('')||(f?`<div class="empty ecard"><div class="bigic">${ic('search',22)}</div><b>No clusters match “${esc(f)}”</b><div>Try a different filter.</div></div>`
+    <div class="kgrid">${vis.map((c,i)=>kCard(c,i)).join('')||(f?`<div class="empty ecard"><div class="bigic">${ic('search',22)}</div><b>No clusters match “${esc(f)}”</b><div>Try a different filter.</div></div>`
       :`<div class="empty ecard"><div class="bigic">${ic('k8s',22)}</div><b>No Kubernetes clusters yet</b>
         <div class="emsg">Vexora shows every context of your kubeconfig (<code>~/.kube/config</code>) here. A server that runs kubectl, k3s or microk8s can be added too — Vexora talks to it over SSH.</div>
         <div class="eacts"><button class="btn primary" data-k8e="add">${ic('plus',15)} Add cluster from a server</button><button class="btn ghost" data-k8e="rel">${ic('restart',15)} Check kubeconfig again</button></div></div>`)}</div></div>`;
   document.querySelectorAll('[data-k8e]').forEach(b=>b.onclick=()=>{if(b.dataset.k8e==='add')k8AddSsh();else{K.info={};k8Home()}});
-  $('#k8add').onclick=k8AddSsh;$('#k8rel').onclick=()=>{K.info={};k8Home()};
+  $('#k8add').onclick=k8AddSsh;$('#k8rel').onclick=()=>{K.info={};k8Home()};kSummary();
   $('#k8cq').oninput=e=>{K.cfilter=e.target.value;const p=e.target.selectionStart;renderK8Home();const i=$('#k8cq');i.focus();i.setSelectionRange(p,p)};
   $('#k8sh')&&($('#k8sh').onchange=e=>{K.showHidden=e.target.checked;renderK8Home();k8Infos()});
-  $$('#k8v .kcard').forEach(el=>{const c=K.clusters.find(x=>x.id===el.dataset.cid);
+  $$('#k8v .kc').forEach(el=>{const c=K.clusters.find(x=>x.id===el.dataset.cid);
     el.onclick=e=>{if(e.target.closest('[data-kmenu]'))return k8CMenu(c);if(e.target.closest('[data-kunlock]'))return k8Unlock(c);
       if(EMBED)return k8Open(c.id);wtOpen(c.id,'k8s',!(e.ctrlKey||e.metaKey))};      // each cluster opens in its own tab, like servers
     el.onauxclick=e=>{if(e.button===1&&!EMBED){e.preventDefault();wtOpen(c.id,'k8s',false)}}})}
-function kCard(c,i){const inf=K.info[c.id];
-  let st;if(!inf)st=`<span class="spin"></span> connecting…`;
-  else if(inf.locked)st=`<span class="kc-warn">${ic('lock',13)} sudo password needed</span> <button class="btn sm" data-kunlock>Unlock</button>`;
-  else if(inf.error)st=`<div class="kerr">${esc(inf.error)}</div>`;
-  else st=`<span><b>${esc(inf.version)}</b></span><span>·</span><span><b class="${inf.ready<inf.nodes?'kc-warn':''}">${inf.ready}/${inf.nodes}</b> nodes ready</span>`;
-  const off=inf&&(inf.error||inf.locked);
-  return `<div class="scard kcard ${off?'off':''}" data-cid="${esc(c.id)}" style="--d:${Math.min(i,10)*35}ms">
-   <div class="sc-top"><div class="pulse ${!inf?'st-unknown':off?'st-error':'st-ok'}"></div><div style="min-width:0;flex:1"><div class="sc-name" title="${esc(c.name)}">${c.protected?`<span style="color:var(--warn)">${ic('shield',14)}</span> `:''}${esc(kShort(c.name))}</div>
-   <div class="ksub" title="${esc(c.sub)}">${esc(c.sub)}</div></div><button class="icon-btn sm" data-kmenu title="Options">${ic('more',15)}</button></div>
-   <div class="row" style="gap:6px">${c.type==='ssh'?'<span class="kbadge ssh">SSH</span>':'<span class="kbadge">kubeconfig</span>'}${c.current?'<span class="kbadge cur">current</span>':''}${c.hidden?'<span class="kbadge">hidden</span>':''}${c.namespace?`<span class="kbadge">ns ${esc(c.namespace)}</span>`:''}</div>
-   <div class="kst">${st}</div></div>`}
+// ---- cluster cards: provider badge, short names, status chip, nodes meter ----
+const KPROV=[[/arn:aws:eks|-eks-|\.eks\.amazonaws/i,'EKS','eks'],[/gke_|-gke\.|\.gke\./i,'GKE','gke'],[/azmk8s|\baks\b/i,'AKS','aks'],[/\+rke2|rke2/i,'RKE2','rke'],
+  [/\+k3s|k3s/i,'K3s','k3s'],[/minikube/i,'minikube','mk'],[/^kind-|kind-/i,'kind','kind'],[/microk8s/i,'MicroK8s','mk8s'],[/docker-desktop/i,'Docker','dd'],[/openshift|ocp/i,'OpenShift','ocp']];
+function kProv(c,inf){const t=[c.name,c.sub,inf&&inf.version||'',inf&&inf.mode||''].join(' ');for(const [re,n,k] of KPROV)if(re.test(t))return {n,k};return {n:'K8s',k:'k8s'}}
+// arn:aws:eks:eu-central-1:1234:cluster/zulu-prod -> zulu-prod · eu-central-1 ; gke_proj_zone_name -> name · zone
+function kNice(x){x=String(x||'').trim();let m=x.match(/^arn:aws:eks:([^:]+):\d+:cluster\/(.+)$/);if(m)return m[2]+' · '+m[1];
+  m=x.match(/^gke_[^_]+_([^_]+)_(.+)$/);if(m)return m[2]+' · '+m[1];return x}
+function kSub(c){const p=String(c.sub||'').split(' · ').map(kNice),seen=new Set();return p.filter(x=>x&&x!==kShort(c.name)&&!seen.has(x)&&seen.add(x)).join(' · ')}
+const kVer=v=>String(v||'').replace(/[+-](rke2|k3s|eks|gke|aks)[^ ]*$/i,'').replace(/-\d+\+[0-9a-f]+$/,'');
+// one short reason instead of a paragraph (the whole text is in the tooltip)
+function kWhy(e){e=String(e||'');const r=[[/forbidden/i,'No permission'],[/timed out|timeout|deadline/i,'Timed out'],[/unauthorized|must be logged in|credentials|token.*expired|exec plugin|aws sso|login/i,'Login needed'],
+  [/x509|certificate/i,'Certificate problem'],[/no such host|could not resolve|unable to connect|connection refused|no route|network is unreachable|dial tcp|eof/i,'Unreachable'],[/kubectl.*not|not installed/i,'kubectl missing']];
+  for(const [re,t] of r)if(re.test(e))return t;return e.replace(/^error:?\s*/i,'').slice(0,48)||'Error'}
+function kState(inf){return !inf?'wait':inf.locked?'lock':inf.error?'bad':inf.limited?'warn':inf.ready<inf.nodes?'warn':'ok'}
+function kCard(c,i){const inf=K.info[c.id],st=kState(inf),pv=kProv(c,inf),sub=kSub(c);
+  let foot;
+  if(st==='wait')foot=`<span class="kc-chip"><span class="spin"></span> Connecting…</span>`;
+  else if(st==='lock')foot=`<span class="kc-chip warn">${ic('lock',12)} sudo password needed</span><button class="btn sm" data-kunlock>Unlock</button>`;
+  else if(st==='bad')foot=`<span class="kc-chip bad" title="${esc(inf.error)}">${ic('alert',12)} ${esc(kWhy(inf.error))}</span>`;
+  else{const v=kVer(inf.version);
+    foot=`<span class="kc-ver" title="${esc(inf.version)}">${esc(v||'?')}</span>`+(inf.limited?`<span class="kc-chip warn" title="${esc(inf.limited)}">${ic('lock',12)} Limited access</span>`
+      :`<span class="kc-nodes" title="${inf.ready} of ${inf.nodes} nodes ready"><i><b style="width:${inf.nodes?Math.round(inf.ready/inf.nodes*100):0}%"></b></i><span><b>${inf.ready}</b>/${inf.nodes} nodes</span></span>`)}
+  return `<div class="kc ${'st-'+st}" data-cid="${esc(c.id)}" style="--d:${Math.min(i,12)*30}ms">
+   <div class="kc-h"><span class="kc-prov p-${pv.k}" title="${esc(pv.n)}">${esc(pv.n)}</span>
+     <div class="kc-t"><div class="kc-n" title="${esc(c.name)}"><span class="kc-dot"></span>${c.protected?`<span class="kc-shield" title="Protected">${ic('shield',13)}</span>`:''}${esc(kShort(c.name))}</div>
+       <div class="kc-s" title="${esc(c.sub)}">${esc(sub||'—')}</div></div>
+     <button class="icon-btn sm" data-kmenu title="Options">${ic('more',15)}</button></div>
+   <div class="kc-tags">${c.type==='ssh'?`<span class="kc-tag ssh">${ic('server',11)} SSH</span>`:''}${c.current?'<span class="kc-tag cur">current</span>':''}${c.hidden?'<span class="kc-tag">hidden</span>':''}${c.namespace?`<span class="kc-tag" title="Default namespace">${ic('folder',11)} ${esc(c.namespace)}</span>`:''}</div>
+   <div class="kc-f">${foot}</div></div>`}
 async function k8Infos(){const list=K.clusters.filter(c=>(K.showHidden||!c.hidden)&&!K.info[c.id]);let i=0;
   const work=async()=>{while(i<list.length){const c=list[i++];let r;
       try{const j=await raw('/api/k8s_info',{cid:c.id});r=j.need_sudo?{locked:true}:j.ok?j:{error:j.error}}catch(e){r={error:e.message}}
-      K.info[c.id]=r;if(S.view==='k8s'&&!K.cid){const el=$(`#k8v .kcard[data-cid="${CSS.escape(c.id)}"]`);if(el){const idx=[...el.parentNode.children].indexOf(el);el.outerHTML=kCard(c,idx);renderK8HomeWire()}}}};
+      K.info[c.id]=r;if(S.view==='k8s'&&!K.cid){const el=$(`#k8v .kc[data-cid="${CSS.escape(c.id)}"]`);if(el){const idx=[...el.parentNode.children].indexOf(el);el.outerHTML=kCard(c,idx);renderK8HomeWire();kSummary()}}}};
   await Promise.all([work(),work(),work(),work()])}
-function renderK8HomeWire(){$$('#k8v .kcard').forEach(el=>{const c=K.clusters.find(x=>x.id===el.dataset.cid);
+function renderK8HomeWire(){$$('#k8v .kc').forEach(el=>{const c=K.clusters.find(x=>x.id===el.dataset.cid);
     el.onclick=e=>{if(e.target.closest('[data-kmenu]'))return k8CMenu(c);if(e.target.closest('[data-kunlock]'))return k8Unlock(c);
       if(EMBED)return k8Open(c.id);wtOpen(c.id,'k8s',!(e.ctrlKey||e.metaKey))};      // each cluster opens in its own tab, like servers
     el.onauxclick=e=>{if(e.button===1&&!EMBED){e.preventDefault();wtOpen(c.id,'k8s',false)}}})}

@@ -38,8 +38,10 @@ It is a good fit when:
 Vexora is a **desktop app** with its own window (Linux, macOS, Windows), plus a Bash CLI (`vexora`). It is written in Python using only the standard library, and shows its interface in a native window through [pywebview](https://pywebview.flowrl.com/).
 
 <table>
-<tr><td><img src="docs/screenshots/welcome.png" alt="Welcome page on first start"></td><td><img src="docs/screenshots/home-light.png" alt="Light theme"></td></tr>
-<tr><td align="center"><sub>First start</sub></td><td align="center"><sub>Light theme (10 themes and 7 accent colours)</sub></td></tr>
+<tr><td><img src="docs/screenshots/kubernetes.png" alt="Kubernetes clusters with provider, version, nodes and status"></td><td><img src="docs/screenshots/welcome.png" alt="Welcome page on first start"></td></tr>
+<tr><td align="center"><sub>Kubernetes clusters</sub></td><td align="center"><sub>First start</sub></td></tr>
+<tr><td colspan="2"><img src="docs/screenshots/home-light.png" alt="Light theme"></td></tr>
+<tr><td colspan="2" align="center"><sub>Light theme (10 themes and 8 accent colours)</sub></td></tr>
 </table>
 
 ---

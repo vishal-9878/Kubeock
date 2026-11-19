@@ -29,6 +29,12 @@ const P={k8s:'<path d="M12 2.5l8.5 4.1 2.1 9.2-5.9 7.4H7.3l-5.9-7.4 2.1-9.2z"/><
  folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
  plug:'<path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5"/>',send:'<path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/>',cog:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',tagi:'<path d="M20.6 13.4L13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/>',shield:'<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/>',upload:'<path d="M12 16V4M6 9l6-6 6 6M4 21h16"/>',
 };
+// one page header for every page: icon tile, title with a count, a line below, actions on the right
+function pageHead(icon,title,count,sub,actions){return `<div class="phead"><span class="phead-ic">${ic(icon,20)}</span><div class="phead-t"><h1>${title}${count!==''&&count!=null?`<span class="phead-n">${count}</span>`:''}</h1>${sub?`<p>${sub}</p>`:''}</div>${actions?`<div class="phead-a">${actions}</div>`:''}</div>`}
+// a name -> a stable colour of the brand-friendly palette (group avatars)
+const AVC=['#5b5bf6','#1ea7ff','#14b8a6','#22c55e','#f59e0b','#ef4444','#ec4899','#a855f7','#0ea5e9','#84cc16'];
+function avColor(n){let h=0;for(const ch of String(n))h=(h*31+ch.charCodeAt(0))>>>0;return AVC[h%AVC.length]}
+function initials(n){const w=String(n).replace(/[^A-Za-z0-9 _.-]/g,'').split(/[\s_.-]+/).filter(Boolean);return ((w.length>1?w[0][0]+w[1][0]:String(n).replace(/[^A-Za-z0-9]/g,'').slice(0,2))||'?').toUpperCase()}
 const ic=(n,s=16)=>`<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${P[n]||''}</svg>`;
 $('#kbtnic').innerHTML=ic('search',15);$('#sic').innerHTML=ic('search',15);$('#palic').innerHTML=ic('search',18);
 $('#home').addEventListener('auxclick',e=>{const op=e.button===1&&e.target.closest('[data-open]');if(op&&!EMBED){e.preventDefault();wtOpen(op.dataset.open,S.page,false)}});
