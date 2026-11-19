@@ -110,7 +110,11 @@ function protectConfirm(server,what){return new Promise(res=>{
 function choose2(title,html,btns){return new Promise(res=>{   // btns: [[key,label,cls]]
   dlg2(`<h3>${title}</h3>${html}<div class="row end" style="margin-top:12px;flex-wrap:wrap"><button class="btn ghost" id="d2no">Cancel</button>${btns.map(([k,l,c])=>`<button class="btn ${c||''}" data-d2="${k}">${l}</button>`).join('')}</div>`);
   $('#d2no').onclick=()=>{closeDlg2();res(null)};$$('#mbox2 [data-d2]').forEach(b=>b.onclick=()=>{closeDlg2();res(b.dataset.d2)})})}
-function askSudo(server){return new Promise(res=>{
+// one dialog per server: calls that hit "need sudo" at the same time all wait for the same answer
+// (a second dialog would replace the first, and the first caller would wait forever)
+const SUDOQ={};
+function askSudo(server){if(SUDOQ[server])return SUDOQ[server];const p=askSudo1(server).finally(()=>{delete SUDOQ[server]});SUDOQ[server]=p;return p}
+function askSudo1(server){return new Promise(res=>{
   dlg2(`<h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('lock',18)}</span> Unlock ${esc(server)}</h3>
   <p>Your user needs <b>sudo</b> on this server for Docker / compose files. The password stays only in Vexora's memory — never written to disk.</p>
   <div class="form"><input type="password" id="d2pw" placeholder="sudo password"></div><div id="d2err" class="err" style="margin-top:8px"></div>

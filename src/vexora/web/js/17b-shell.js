@@ -96,7 +96,7 @@ function renderDash(){const x0=dashData();D.alerts=dashAlerts(x0);bell(D.alerts)
   if(D.idx&&!x.sv.length&&!x.kc.length){el.innerHTML=welcomeHTML();return}
   const hist=k=>DH.slice(-40).map(h=>h[k]),first=k=>{const o=DH.find(h=>Date.now()-h.t<3600e3);return o?o[k]:null};
   const delta=(k,cur)=>{const f=first(k);if(f==null||cur==null||f===cur)return '';const d=cur-f;return `<span class="dd ${d>0?'up':'down'}">${d>0?'↑':'↓'} ${Math.abs(d)}</span>`};
-  const kpi=(go,icn,cls,label,val,tot,k,extra)=>`<div class="dk ${cls}" data-go="${go}"><span class="dki">${icn}</span><div class="dkt"><span>${label}</span><b>${val}${tot!=null?`<small> / ${tot}</small>`:''}</b>${extra||delta(k,val)}</div>${spark(hist(k),`var(--dkc)`)}</div>`;
+  const kpi=(go,icn,cls,label,val,tot,k,extra)=>`<div class="dkpi ${cls}" data-go="${go}"><span class="dki">${icn}</span><div class="dkt"><span>${label}</span><b>${val}${tot!=null?`<small> / ${tot}</small>`:''}</b>${extra||delta(k,val)}</div>${spark(hist(k),`var(--dkc)`)}</div>`;
   const bad=A.filter(a=>a.lv==='bad').length,warn=A.length-bad;
   const status=!D.idx?`<span class="dstat wait"><span class="spin"></span> Loading…</span>`:bad?`<span class="dstat bad"><i></i> ${bad} problem${bad==1?'':'s'}${warn?` · ${warn} warning${warn==1?'':'s'}`:''}</span>`:warn?`<span class="dstat warn"><i></i> ${warn} warning${warn==1?'':'s'}</span>`:`<span class="dstat ok"><i></i> All systems operational</span>`;
   const top=x.on.slice().sort((a,b)=>(cpuPct(b.m)||0)-(cpuPct(a.m)||0)).slice(0,6);

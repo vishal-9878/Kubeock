@@ -20,21 +20,34 @@ def can_elevate(server):
 
 
 # ---------------- disk analysis & cleanup ----------------
-DISK_SH = r"""
+# Split in three so the dialog fills in as each part arrives (they run in parallel):
+#   fast   - df, logs, journal (seconds)
+#   docker - `docker system df` (slow with many images / big volumes)
+#   slow   - du over /var/log and the biggest folders (up to ~45 s)
+DISK_SH = {
+    "fast": r"""
 echo @@DF; df -PB1 / /var/lib/docker /home 2>/dev/null | awk 'NR>1{print $6"\t"$2"\t"$3"\t"$4}' | sort -u
-if $DK info >/dev/null 2>&1; then
-  echo @@DOCKER; $DK system df --format '{{.Type}}\t{{.TotalCount}}\t{{.Active}}\t{{.Size}}\t{{.Reclaimable}}' 2>/dev/null
-  echo @@CNAMES; $DK ps -a --no-trunc --format '{{.ID}}\t{{.Names}}' 2>/dev/null
-fi
+if $DK info >/dev/null 2>&1; then echo @@HASDOCKER; echo @@CNAMES; $DK ps -a --no-trunc --format '{{.ID}}\t{{.Names}}' 2>/dev/null; fi
 echo @@CLOGS; $S find /var/lib/docker/containers -name '*-json.log' -printf '%b\t%p\n' 2>/dev/null | awk -F'\t' '{print $1*512"\t"$2}' | sort -rn | head -20
 echo @@JOURNAL; $S journalctl --disk-usage 2>/dev/null | grep -o '[0-9.]*[KMGT]\?B\?' | head -1
-echo @@VARLOG; $S du -s -B1 /var/log 2>/dev/null | cut -f1
 echo @@ROTATED; $S find /var/log -type f \( -name '*.gz' -o -name '*.[0-9]' -o -name '*.old' \) -printf '%b\n' 2>/dev/null | awk '{s+=$1*512;n++}END{print s+0"\t"n+0}'
 echo @@BIGLOGS; $S find /var/log -type f -size +50M -printf '%b\t%p\n' 2>/dev/null | awk -F'\t' '$1*512>50000000{print $1*512"\t"$2}' | sort -rn | head -10
+true
+""",
+    "docker": r"""
+if $DK info >/dev/null 2>&1; then
+  echo @@DOCKER; $DK system df --format '{{.Type}}\t{{.TotalCount}}\t{{.Active}}\t{{.Size}}\t{{.Reclaimable}}' 2>/dev/null
+fi
+true
+""",
+    "slow": r"""
+echo @@VARLOG; $S du -s -B1 /var/log 2>/dev/null | cut -f1
 echo @@PM2; $S du -s -B1 /root/.pm2/logs /home/*/.pm2/logs 2>/dev/null
 echo @@TOPDIRS; $S timeout 45 du -x -B1 -d1 --exclude=/var/lib/docker --exclude=/var/lib/containerd /var /var/lib /home /opt /srv /root /tmp /usr/local 2>/dev/null | sort -rn | awk '!seen[$2]++' | head -20
 true
-"""
+""",
+}
+DISK_CACHE = {}          # server -> {"t": time, "data": {...}}: shown at once next time, then refreshed
 
 
 def _sz(v):
@@ -45,8 +58,14 @@ def _sz(v):
 
 
 def r_disk(d):
+    """One part ("fast" / "docker" / "slow") or all of it; with cached=1 just the last result (no SSH)."""
     s = d["server"]
-    rc, out, err = srun(s, DISK_SH, timeout=150)
+    if d.get("cached"):
+        return DISK_CACHE.get(s) or {}
+    part = d.get("part")
+    parts = [part] if part in DISK_SH else list(DISK_SH)
+    script = "\n".join(DISK_SH[p] for p in parts)
+    rc, out, err = srun(s, script, timeout=150)
     el = INFO.get(s, {}).get("sudo") in ("nopass", "pass")
     sec, cur = {}, None
     for line in out.decode("utf-8", "replace").splitlines():
@@ -54,20 +73,28 @@ def r_disk(d):
             cur = line[2:].strip(); sec[cur] = []
         elif cur and line.strip():
             sec[cur].append(line.split("\t"))
-    names = {r[0]: r[1] for r in sec.get("CNAMES", []) if len(r) > 1}
-    res = {"elevated": el,
-           "df": [{"mount": r[0], "size": int(r[1]), "used": int(r[2]), "free": int(r[3])} for r in sec.get("DF", []) if len(r) == 4],
-           "docker": [{"type": r[0], "total": r[1], "active": r[2], "size": _sz(r[3]), "reclaim": _sz(r[4]),
-                       "reclaim_txt": r[4]} for r in sec.get("DOCKER", []) if len(r) >= 5],
-           "has_docker": "DOCKER" in sec,
-           "clogs": [{"size": int(r[0]), "path": r[1], "name": names.get(r[1].split("/")[-2], r[1].split("/")[-2][:12])}
-                     for r in sec.get("CLOGS", []) if len(r) == 2 and r[0].isdigit()],
-           "journal": _sz((sec.get("JOURNAL") or [[""]])[0][0]),
-           "varlog": int((sec.get("VARLOG") or [["0"]])[0][0] or 0),
-           "rotated": dict(zip(("size", "count"), map(int, (sec.get("ROTATED") or [["0", "0"]])[0][:2]))) if sec.get("ROTATED") else {"size": 0, "count": 0},
-           "biglogs": [{"size": int(r[0]), "path": r[1]} for r in sec.get("BIGLOGS", []) if len(r) == 2 and r[0].isdigit()],
-           "pm2": [{"size": int(r[0] or 0), "path": r[1]} for r in sec.get("PM2", []) if len(r) == 2],
-           "topdirs": [{"size": int(r[0]), "path": r[1]} for r in sec.get("TOPDIRS", []) if len(r) == 2 and r[0].isdigit()]}
+    res = {"elevated": el}
+    if "fast" in parts:
+        names = {r[0]: r[1] for r in sec.get("CNAMES", []) if len(r) > 1}
+        res.update({
+            "df": [{"mount": r[0], "size": int(r[1]), "used": int(r[2]), "free": int(r[3])} for r in sec.get("DF", []) if len(r) == 4],
+            "has_docker": "HASDOCKER" in sec,
+            "clogs": [{"size": int(r[0]), "path": r[1], "name": names.get(r[1].split("/")[-2], r[1].split("/")[-2][:12])}
+                      for r in sec.get("CLOGS", []) if len(r) == 2 and r[0].isdigit()],
+            "journal": _sz((sec.get("JOURNAL") or [[""]])[0][0]),
+            "rotated": dict(zip(("size", "count"), map(int, (sec.get("ROTATED") or [["0", "0"]])[0][:2]))) if sec.get("ROTATED") else {"size": 0, "count": 0},
+            "biglogs": [{"size": int(r[0]), "path": r[1]} for r in sec.get("BIGLOGS", []) if len(r) == 2 and r[0].isdigit()]})
+    if "docker" in parts:
+        res["docker"] = [{"type": r[0], "total": r[1], "active": r[2], "size": _sz(r[3]), "reclaim": _sz(r[4]),
+                          "reclaim_txt": r[4]} for r in sec.get("DOCKER", []) if len(r) >= 5]
+    if "slow" in parts:
+        res.update({
+            "varlog": int((sec.get("VARLOG") or [["0"]])[0][0] or 0),
+            "pm2": [{"size": int(r[0] or 0), "path": r[1]} for r in sec.get("PM2", []) if len(r) == 2],
+            "topdirs": [{"size": int(r[0]), "path": r[1]} for r in sec.get("TOPDIRS", []) if len(r) == 2 and r[0].isdigit()]})
+    c = DISK_CACHE.setdefault(s, {"t": 0, "data": {}})
+    c["data"].update(res)
+    c["t"] = time.time()
     return res
 
 

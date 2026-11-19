@@ -1,22 +1,36 @@
 // ---------- disk cleanup ----------
 const hb=b=>fmtB(b);
+// the three parts load in parallel and fill in as they arrive; the last result shows at once while it refreshes
+const DISKC={};let diskSeq=0;
 async function openDisk(server){
-  modal(`<h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('disk',18)}</span> Disk cleanup · ${esc(server)}</h3><div id="dkbody"><div class="mut" style="padding:30px 0;text-align:center"><span class="spin"></span> Analysing disk usage… <span class="dim">(up to ~30s)</span></div></div>
-    <div class="row end" style="margin-top:12px"><button class="btn ghost" id="mno">Close</button></div>`,'xl');
+  modal(`<h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('disk',18)}</span> Disk cleanup · ${esc(server)}</h3><div id="dkstat" class="dim small" style="margin:-4px 0 10px"></div><div id="dkbody"><div class="mut" style="padding:30px 0;text-align:center"><span class="spin"></span> Analysing disk usage…</div></div>
+    <div class="row end" style="margin-top:12px"><button class="btn ghost" id="dkre" disabled>${ic('restart',14)} Refresh</button><button class="btn ghost" id="mno">Close</button></div>`,'xl');
   $('#mno').onclick=closeModal;
-  let d;try{d=await api('/api/disk',{server})}catch(e){if($('#dkbody'))$('#dkbody').innerHTML=`<div class="note warn">${esc(e.message)}</div>`;return}
-  if(!$('#dkbody'))return;renderDisk(server,d);
+  const run=++diskSeq,alive=()=>diskSeq===run&&$('#dkbody');
+  let prev=DISKC[server];
+  if(!prev){try{const c=await api('/api/disk',{server,cached:1});if(c&&c.data&&c.t)prev=DISKC[server]={t:c.t*1000,d:c.data}}catch(_){}}
+  const d={...(prev?prev.d:{})},pend=new Set(['fast','docker','slow']),errs=[];
+  const stat=()=>{const el=$('#dkstat');if(!el)return;
+    el.innerHTML=pend.size?`<span class="spin" style="width:10px;height:10px"></span> ${prev?`Showing the result from ${ago(prev.t)} · `:''}checking ${[...pend].map(p=>({fast:'disks & logs',docker:'Docker',slow:'folder sizes'})[p]).join(', ')}…`
+      :errs.length?`<span style="color:var(--warn)">${esc(errs.join(' · '))}</span>`:`Analysed just now`;
+    $('#dkre').disabled=pend.size>0};
+  const draw=()=>{if(!alive())return;if(d.df)renderDisk(server,d,pend);stat()};
+  draw();$('#dkre').onclick=()=>{delete DISKC[server];openDisk(server)};
+  await Promise.all([...pend].map(async part=>{try{Object.assign(d,await api('/api/disk',{server,part}))}catch(e){if(!errs.includes(e.message))errs.push(e.message)}pend.delete(part);if(alive())draw()}));
+  if(!alive())return;
+  if(!d.df){$('#dkbody').innerHTML=`<div class="note warn">${esc(errs.join('\n')||'Could not analyse the disk')}</div>`;return}
+  DISKC[server]={t:Date.now(),d:{...d}};
 }
-function renderDisk(server,d){
+function renderDisk(server,d,pend){pend=pend||new Set();const wait=p=>pend.has(p)&&`<div class="dim small"><span class="spin" style="width:10px;height:10px"></span> checking…</div>`;
   const btn=(a,label,danger,arg)=>`<button class="btn sm ${danger?'danger':''}" data-clean="${a}" data-arg="${esc(arg||'')}">${label}</button>`;
   const dbar=f=>{const p=f.used/f.size*100;return `<div class="dkdf"><b class="mono">${esc(f.mount)}</b><div class="t"><i style="width:${clamp(p)}%;background:${pgrad(p)}"></i></div><span><b>${clamp(p)}%</b> · ${hb(f.used)} of ${hb(f.size)} · <b style="color:var(--ok)">${hb(f.free)} free</b></span></div>`};
-  const dk=Object.fromEntries(d.docker.map(x=>[x.type,x]));
+  const dk=Object.fromEntries((d.docker||[]).map(x=>[x.type,x])),slowP=pend.has('slow')&&d.topdirs==null;
   const sec=(title,icon,body)=>`<section class="dksec"><h4>${ic(icon,15)} ${title}</h4>${body}</section>`;
   const row=(label,size,actions,sub)=>`<div class="dkrow"><div class="grow" style="min-width:0"><div>${label}</div>${sub?`<div class="dim small mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${sub}</div>`:''}</div><b class="mono">${size}</b>${actions||''}</div>`;
   let h=`${d.elevated?'':'<div class="note warn" style="margin-bottom:10px">Running without sudo — some folders could not be read, numbers may be incomplete.</div>'}
   <div class="dkdfs">${d.df.map(dbar).join('')}</div><div class="dkgrid">`;
   if(d.has_docker){const im=dk.Images||{},bc=dk['Build Cache']||{},ct=dk.Containers||{},vo=dk['Local Volumes']||{};
-    h+=sec('Docker','box',
+    h+=sec('Docker','box',(pend.has('docker')&&!d.docker)?wait('docker'):
       row(`Images <span class="dim">· ${esc(im.total||0)} total, ${esc(im.active||0)} in use</span>`,`${hb(im.size)} <span class="dim">· ${hb(im.reclaim)} free-able</span>`,btn('docker_dangling','Dangling')+btn('docker_images','All unused',1))
       +row('Build cache',hb(bc.size),bc.size?btn('docker_builder','Clear'):'')
       +row(`Stopped containers <span class="dim">· ${esc((+ct.total||0)-(+ct.active||0))} stopped</span>`,hb(ct.reclaim),(+ct.total||0)>(+ct.active||0)?btn('docker_containers','Remove stopped',1):'')
@@ -25,11 +39,11 @@ function renderDisk(server,d){
     h+=sec('Container logs','logs',(d.clogs.length?d.clogs.slice(0,8).map(c=>row(esc(c.name),hb(c.size),c.size>1e6?btn('clog','Empty',0,c.path):'')).join(''):'<div class="dim small">No container log files found.</div>')
       +(big.length?`<div class="row end" style="margin-top:8px">${btn('clogs_big',`Empty all &gt; 100 MB (${big.length})`)}</div>`:''));}
   h+=sec('System logs','file',row('systemd journal',hb(d.journal),d.journal>250e6?btn('journal','Shrink to 200 MB'):'')
-    +row(`/var/log <span class="dim">· total</span>`,hb(d.varlog),'')
+    +row(`/var/log <span class="dim">· total</span>`,d.varlog==null?'<span class="spin" style="width:10px;height:10px"></span>':hb(d.varlog),'')
     +row(`Old rotated logs <span class="dim">· ${d.rotated.count} files (*.gz, *.1)</span>`,hb(d.rotated.size),d.rotated.count?btn('rotated','Delete'):'')
     +d.biglogs.slice(0,5).map(b=>row(`<span class="dim">big file</span>`,hb(b.size),'',esc(b.path))).join(''));
-  if(d.pm2.length)h+=sec('PM2 logs','bolt',d.pm2.map(p=>row(esc(p.path.replace('/.pm2/logs','')),hb(p.size),p.size>1e6?btn('pm2logs','Empty',0,p.path):'',esc(p.path))).join(''));
-  h+=sec('Biggest folders','folder',d.topdirs.filter(t=>!['/var','/var/lib','/home','/opt','/srv','/root','/tmp','/usr/local'].includes(t.path)).slice(0,10).map(t=>row(`<span class="mono">${esc(t.path)}</span>`,hb(t.size),'')).join('')||'<div class="dim small">—</div>');
+  if((d.pm2||[]).length)h+=sec('PM2 logs','bolt',d.pm2.map(p=>row(esc(p.path.replace('/.pm2/logs','')),hb(p.size),p.size>1e6?btn('pm2logs','Empty',0,p.path):'',esc(p.path))).join(''));
+  h+=sec('Biggest folders','folder',slowP?wait('slow'):(d.topdirs||[]).filter(t=>!['/var','/var/lib','/home','/opt','/srv','/root','/tmp','/usr/local'].includes(t.path)).slice(0,10).map(t=>row(`<span class="mono">${esc(t.path)}</span>`,hb(t.size),'')).join('')||'<div class="dim small">—</div>');
   h+='</div>';
   $('#dkbody').innerHTML=h;
   $$('#dkbody [data-clean]').forEach(b=>b.onclick=async()=>{const a=b.dataset.clean,arg=b.dataset.arg;
@@ -103,7 +117,7 @@ async function runCmd(only){const cmd=$('#rcmd').value.trim(),sudo=$('#rsudo').c
   if($('#rres'))showResults(res)}
 function showResults(res){const box=$('#rres');if(!box)return;
   const ok=res.results.filter(r=>r.rc===0).length,bad=res.results.filter(r=>!r.pending&&r.rc!==0).length;
-  box.innerHTML=`<div class="rsum"><code>${esc(res.cmd)}</code><span class="grow"></span>${ok?`<span style="color:var(--ok)">✓ ${ok}</span>`:''}${bad?`<span style="color:var(--bad)">✗ ${bad}</span>`:''}</div>`+
+  box.innerHTML=`<div class="rsum rcsum"><code>${esc(res.cmd)}</code><span class="grow"></span>${ok?`<span style="color:var(--ok)">✓ ${ok}</span>`:''}${bad?`<span style="color:var(--bad)">✗ ${bad}</span>`:''}</div>`+
    res.results.map(r=>`<details class="rr" ${res.results.length<=3||r.rc!==0?'open':''}><summary><b>${esc(r.server)}</b>${r.pending?'<span class="spin"></span>':r.rc===0?'<span class="hb ok">exit 0</span>':r.need_sudo?'<span class="hb bad">locked</span>':`<span class="hb bad">${r.rc==null?'error':'exit '+r.rc}</span>`}
      ${r.ms!=null?`<span class="dim small">${(r.ms/1000).toFixed(1)}s</span>`:''}<span class="grow"></span>${r.need_sudo?`<button class="btn sm" data-unl="${esc(r.server)}">${ic('lock',12)} Unlock &amp; retry</button>`:''}</summary>
      ${r.pending?'':`<pre class="term">${colorize(r.output||'(no output)')}</pre>`}</details>`).join('');

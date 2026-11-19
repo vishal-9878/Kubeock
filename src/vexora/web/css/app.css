@@ -405,7 +405,7 @@ mark{background:rgba(255,214,10,.35);color:inherit;border-radius:2px}
 .rc{display:inline-flex;align-items:center;gap:6px;padding:5px 6px 5px 10px;border-radius:8px;border:1px solid var(--line2);background:rgba(var(--wx),.03);font-size:12px;cursor:pointer}
 .rc:hover{border-color:rgba(var(--a1rgb),.6);background:rgba(var(--a1rgb),.1)}.rc i{display:inline-flex;opacity:.4;padding:2px;border-radius:4px}.rc i:hover{opacity:1;color:var(--badt)}
 #rcmd{min-height:84px;font:13px/1.5 var(--mono);resize:vertical;width:100%;background:#05060a;color:#d7dbea;border:1px solid var(--line2);border-radius:10px;padding:10px 12px;outline:none}#rcmd:focus{border-color:rgba(var(--a1rgb),.6)}
-.rsum{display:flex;gap:12px;align-items:center;font-size:12.5px;padding:6px 2px}
+.rsum.rcsum{gap:12px;padding:6px 2px}
 .rr{border:1px solid var(--line);border-radius:10px;margin-top:8px;background:rgba(var(--wx),.015)}
 .rr summary{display:flex;gap:10px;align-items:center;padding:9px 12px;cursor:pointer;list-style:none;font-size:13px}
 .rr summary::-webkit-details-marker{display:none}.rr .term{margin:0 10px 10px;max-height:340px}
