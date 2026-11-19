@@ -76,7 +76,7 @@ function kSub(c){const p=String(c.sub||'').split(' · ').map(kNice),seen=new Set
 const kVer=v=>String(v||'').replace(/[+-](rke2|k3s|eks|gke|aks)[^ ]*$/i,'').replace(/-\d+\+[0-9a-f]+$/,'');
 // one short reason instead of a paragraph (the whole text is in the tooltip)
 function kWhy(e){e=String(e||'');const r=[[/forbidden/i,'No permission'],[/timed out|timeout|deadline/i,'Timed out'],[/unauthorized|must be logged in|credentials|token.*expired|exec plugin|aws sso|login/i,'Login needed'],
-  [/x509|certificate/i,'Certificate problem'],[/no such host|could not resolve|unable to connect|connection refused|no route|network is unreachable|dial tcp|eof/i,'Unreachable'],[/kubectl.*not|not installed/i,'kubectl missing']];
+  [/x509|certificate/i,'Certificate problem'],[/refused|no such host|could not resolve|unable to connect|connection refused|no route|network is unreachable|dial tcp|eof/i,'Unreachable'],[/kubectl.*not|not installed/i,'kubectl missing']];
   for(const [re,t] of r)if(re.test(e))return t;return e.replace(/^error:?\s*/i,'').slice(0,48)||'Error'}
 function kState(inf){return !inf?'wait':inf.locked?'lock':inf.error?'bad':inf.limited?'warn':inf.ready<inf.nodes?'warn':'ok'}
 function kCard(c,i){const inf=K.info[c.id],st=kState(inf),pv=kProv(c,inf),sub=kSub(c);

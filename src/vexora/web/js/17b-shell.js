@@ -13,12 +13,20 @@ function sbMin(on){document.body.classList.toggle('sbmin',on);try{localStorage.s
 if(!EMBED){
   sbMin((()=>{try{const v=localStorage.getItem('vexora.sbmin');return v?v==='1':innerWidth<1100}catch(_){return false}})());
   $('#sbmin').onclick=()=>sbMin(!document.body.classList.contains('sbmin'));
+  // drag the right edge to resize (200-380 px); drag it narrow to collapse to icons; double-click: default width
+  const sbW=w=>{document.documentElement.style.setProperty('--sbw',w+'px');try{localStorage.setItem('vexora.sbw',w)}catch(_){}};
+  {const w=+(()=>{try{return localStorage.getItem('vexora.sbw')}catch(_){return 0}})();if(w>=200&&w<=380)document.documentElement.style.setProperty('--sbw',w+'px')}
+  $('#sbrs').onpointerdown=e=>{e.preventDefault();const rs=e.currentTarget;rs.setPointerCapture(e.pointerId);document.body.classList.add('sbdrag');
+    rs.onpointermove=ev=>{const x=ev.clientX;if(x<140){if(!document.body.classList.contains('sbmin'))sbMin(true)}
+      else{if(document.body.classList.contains('sbmin'))sbMin(false);sbW(Math.round(Math.max(200,Math.min(380,x))))}};
+    rs.onpointerup=rs.onpointercancel=()=>{rs.onpointermove=null;document.body.classList.remove('sbdrag');dispatchEvent(new Event('resize'))}};
+  $('#sbrs').ondblclick=()=>{sbMin(false);sbW(248)};
   $('#sb').addEventListener('click',e=>{const a=e.target.closest('[data-nav]');if(!a)return;const n=a.dataset.nav;
     if(n==='dash')return openDash();if(n==='keys')return openKeys();if(n==='new')return openWhatsNew(WHATSNEW.slice(0,4),true);
     if(!EMBED&&WT.cur)wtShow(null);const t=document.querySelector(`#ptabs [data-pg="${n}"]`);if(t)t.click()});
   $('#logo').onclick=()=>openDash();
   $('#sbme').onclick=openSettings;
-  $('#topbell').onclick=()=>openDash().then(()=>{const a=$('#dalerts');if(a)a.scrollIntoView({behavior:'smooth',block:'center'})});
+  $('#topbell').onclick=e=>{e.stopPropagation();bellOpen()};
   $('#toptheme').onclick=async()=>{const cur=document.documentElement.dataset.theme,light=/light/.test(cur)||cur==='system'&&matchMedia('(prefers-color-scheme: light)').matches;
     const nt=light?'dark':'light';applyLook(nt);themeIcon();try{await api('/api/settings',{set:{theme:nt}})}catch(_){}};
   $('#topfull').onclick=()=>{try{document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()}catch(_){}};
@@ -52,7 +60,7 @@ function spark(vals,col){vals=vals.filter(v=>v!=null);if(vals.length<2)vals=[val
 function dRing(p,label,col,sub){const v=p==null?null:clamp(p),R=34,C=2*Math.PI*R;
   return `<div class="dring" title="${label}${v==null?'':' '+v+'%'}"><svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="${R}" class="rt"/><circle cx="40" cy="40" r="${R}" class="rv" style="stroke:${col};stroke-dasharray:${C};stroke-dashoffset:${v==null?C:C*(1-v/100)}"/></svg>
     <div class="drv"><b>${v==null?'—':v}<small>${v==null?'':'%'}</small></b><span>${label}</span></div>${sub?`<em>${sub}</em>`:''}</div>`}
-function chart(){const pts=DH.filter(x=>Date.now()-x.t<3600e3).sort((a,b)=>a.t-b.t);const W=520,H=150;
+function chart(){const pts=DH.filter(x=>Date.now()-x.t<3600e3&&(x.cpu!=null||x.mem!=null)).sort((a,b)=>a.t-b.t);const W=520,H=150;
   if(pts.length<2)return `<div class="dchart empty"><span>${ic('activity',16)} The chart fills in while Vexora stays open (one point every 30 s).</span></div>`;
   const t0=pts[0].t,t1=pts[pts.length-1].t,span=t1-t0||1,X=t=>(t-t0)/span*W,Y=v=>H-8-clamp(v)/100*(H-16);
   const line=k=>pts.filter(p=>p[k]!=null).map((p,i)=>(i?'L':'M')+X(p.t).toFixed(1)+' '+Y(p[k]).toFixed(1)).join(' ');
@@ -84,7 +92,7 @@ function dashAlerts(x){const A=[],add=(lv,t,s,go)=>A.push({lv,t,s,go});
 
 // ---- render ----
 const hello=()=>{const h=new Date().getHours();return h<5?'Good night':h<12?'Good morning':h<17?'Good afternoon':'Good evening'};
-function renderDash(){const el=$('#dash');if(!el||S.view!=='dash')return;SPK=0;const x=dashData(),A=dashAlerts(x);D.alerts=A;bell(A);
+function renderDash(){const x0=dashData();D.alerts=dashAlerts(x0);bell(D.alerts);bellList();const el=$('#dash');if(!el||S.view!=='dash')return;SPK=0;const x=x0,A=D.alerts;
   if(D.idx&&!x.sv.length&&!x.kc.length){el.innerHTML=welcomeHTML();return}
   const hist=k=>DH.slice(-40).map(h=>h[k]),first=k=>{const o=DH.find(h=>Date.now()-h.t<3600e3);return o?o[k]:null};
   const delta=(k,cur)=>{const f=first(k);if(f==null||cur==null||f===cur)return '';const d=cur-f;return `<span class="dd ${d>0?'up':'down'}">${d>0?'↑':'↓'} ${Math.abs(d)}</span>`};
@@ -94,7 +102,7 @@ function renderDash(){const el=$('#dash');if(!el||S.view!=='dash')return;SPK=0;c
   const top=x.on.slice().sort((a,b)=>(cpuPct(b.m)||0)-(cpuPct(a.m)||0)).slice(0,6);
   const srvRows=top.length?top.map(s=>{const c=cpuPct(s.m);return `<div class="drow" data-srv="${esc(s.name)}"><span class="ddot ok"></span><div class="drt"><b>${esc(s.name)}</b><small>${esc(String(s.host||'').split('@').pop())}</small></div>
       <span class="dchip" style="--c:${pcol(c||0)}" title="CPU">${c==null?'—':clamp(c)+'%'}</span><button class="icon-btn sm" data-term="${esc(s.name)}" title="Open a terminal">${ic('term',14)}</button></div>`}).join('')
-    :`<div class="dempty">${x.unk.length?`${x.unk.length} server${x.unk.length==1?'':'s'} not checked yet — open one, or turn on the status check in Settings.`:'No servers online.'}</div>`;
+    :`<div class="dempty">${x.unk.length?`${x.unk.length} server${x.unk.length==1?'':'s'} not checked yet.<br><button class="btn sm" data-chk style="margin-top:10px">${ic('restart',13)} Check all now</button>`:'No servers online.'}</div>`;
   const actRows=ACT.length?ACT.slice(0,6).map(a=>`<div class="drow dact"><span class="dai">${ic('check',13)}</span><div class="drt"><b>${esc(a.m)}</b></div><small class="dago">${ago(a.t)}</small></div>`).join('')
     :`<div class="dempty">${ic('activity',18)}<br>What you do in Vexora — restarts, deploys, edits — shows up here.</div>`;
   const alRows=A.length?A.slice(0,6).map((a,i)=>`<div class="drow al ${a.lv}" data-al="${i}"><span class="dali">${ic(a.lv==='bad'?'alert':'info',14)}</span><div class="drt"><b>${esc(a.t)}</b><small>${esc(a.s)}</small></div></div>`).join('')+(A.length>6?`<div class="dmore">+ ${A.length-6} more</div>`:'')
@@ -116,8 +124,10 @@ function renderDash(){const el=$('#dash');if(!el||S.view!=='dash')return;SPK=0;c
   </div>
   <div class="drow2">
     <div class="dc dover"><div class="dch"><h3>System overview</h3><span class="dleg"><i style="--c:#1ea7ff"></i>CPU <i style="--c:#8b5cf6"></i>Memory</span></div>
-      <div class="dovb">${chart()}<div class="drings">${dRing(x.cpu,'CPU','#1ea7ff','average')}${dRing(x.mem,'RAM','#8b5cf6','average')}${dRing(x.disk,'Disk','#22e3a1','average')}</div></div>
-      <div class="dfoot">${x.on.length?`Averages over ${x.on.length} online server${x.on.length==1?'':'s'}`:'No metrics yet'}</div></div>
+      ${x.on.length?`<div class="dovb">${chart()}<div class="drings">${dRing(x.cpu,'CPU','#1ea7ff','average')}${dRing(x.mem,'RAM','#8b5cf6','average')}${dRing(x.disk,'Disk','#22e3a1','average')}</div></div>
+      <div class="dfoot">Averages over ${x.on.length} online server${x.on.length==1?'':'s'}</div>`
+      :`<div class="dempty dnometric">${ic('activity',22)}<b>No live metrics yet</b><span>${x.unk.length?`${x.unk.length} server${x.unk.length==1?' is':'s are'} not checked — the status check is off, so servers connect only when you open them.`:x.sv.length?'None of your servers answered.':'Add a server to see CPU, memory and disk here.'}</span>
+        ${x.unk.length?`<div class="eacts" style="margin-top:12px"><button class="btn primary sm" data-chk>${ic('restart',13)} Check all now</button><button class="btn ghost sm" data-hcon>Turn on status check</button></div>`:''}</div>`}</div>
     <div class="dc"><div class="dch"><h3>Servers</h3><a data-go="docker">View all ${ic('arrowr',13)}</a></div>${srvRows}</div>
     <div class="dc"><div class="dch"><h3>Recent activity</h3>${ACT.length?'<a data-act="clear">Clear</a>':''}</div>${actRows}</div>
     <div class="dc" id="dalerts"><div class="dch"><h3>Alerts ${A.length?`<span class="dcount ${bad?'bad':'warn'}">${A.length}</span>`:''}</h3></div>${alRows}</div>
@@ -136,6 +146,8 @@ function renderDash(){const el=$('#dash');if(!el||S.view!=='dash')return;SPK=0;c
   if(html===D.html&&el.firstElementChild)return;      // same data: leave the page alone (no flicker)
   const sy=el.scrollTop;el.innerHTML=html;el.scrollTop=sy;D.html=html;D.shown=true;
   $('#drel').onclick=()=>dashLoad(true);
+  el.querySelectorAll('[data-chk]').forEach(b=>b.onclick=()=>busy(b,dashCheckAll));
+  el.querySelectorAll('[data-hcon]').forEach(b=>b.onclick=()=>openSettings().then(()=>{const c=[...document.querySelectorAll('.snav [data-sn]')].find(x=>/Connections/.test(x.title));if(c)c.click()}));
   el.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{const t=document.querySelector(`#ptabs [data-pg="${b.dataset.go}"]`);t&&t.click()});
   el.querySelectorAll('[data-term]').forEach(b=>b.onclick=e=>{e.stopPropagation();openTerm(b.dataset.term)});
   el.querySelectorAll('[data-srv]').forEach(b=>b.onclick=()=>wtOpen(b.dataset.srv,srvPage(b.dataset.srv)));
@@ -144,6 +156,22 @@ function renderDash(){const el=$('#dash');if(!el||S.view!=='dash')return;SPK=0;c
   const cl=el.querySelector('[data-act="clear"]');if(cl)cl.onclick=()=>{ACT.length=0;try{localStorage.removeItem('vexora.activity')}catch(_){}renderDash()}}
 // the page a server lives on (Docker unless it is only on the PM2 page)
 function srvPage(n){const p=(D.idx||{}).pages||{};return (p.docker||[]).includes(n)||!(p.pm2||[]).includes(n)?'docker':'pm2'}
+// ---- the bell's dropdown ----
+function bellOpen(){let p=$('#bellp');if(p){p._close();return}
+  p=document.createElement('div');p.id='bellp';p.className='bellp';document.body.appendChild(p);
+  const r=$('#topbell').getBoundingClientRect();p.style.top=(r.bottom+8)+'px';p.style.right=Math.max(8,innerWidth-r.right)+'px';
+  const close=()=>{p.remove();removeEventListener('pointerdown',off,true);removeEventListener('keydown',k,true)};p._close=close;
+  const off=e=>{if(!p.contains(e.target)&&!e.target.closest('#topbell'))close()};const k=e=>{if(e.key==='Escape'){e.stopPropagation();close()}};
+  setTimeout(()=>{addEventListener('pointerdown',off,true);addEventListener('keydown',k,true)});
+  p.dataset.loading='1';bellList();dashLoad().finally(()=>{p.dataset.loading='';bellList()})}
+function bellList(){const p=$('#bellp');if(!p)return;const A=D.alerts||[],x=dashData();
+  p.innerHTML=`<div class="bph"><b>Alerts</b>${A.length?`<span class="dcount ${A.some(a=>a.lv==='bad')?'bad':'warn'}">${A.length}</span>`:''}${p.dataset.loading?'<span class="spin" style="margin-left:6px"></span>':''}<a data-bp="dash">Dashboard ${ic('arrowr',12)}</a></div>
+    <div class="bpl">${A.length?A.slice(0,30).map((a,i)=>`<div class="drow al ${a.lv}" data-bal="${i}"><span class="dali">${ic(a.lv==='bad'?'alert':'info',14)}</span><div class="drt"><b>${esc(a.t)}</b><small>${esc(a.s)}</small></div></div>`).join('')
+      :`<div class="dempty ok">${ic('check',20)}<b>No alerts</b>${p.dataset.loading?'Checking…':'Every checked server and cluster looks fine.'}</div>`}</div>
+    ${x.unk.length?`<div class="bpf">${x.unk.length} server${x.unk.length==1?'':'s'} not checked <button class="btn sm" data-bp="chk">${ic('restart',12)} Check all now</button></div>`:''}`;
+  p.querySelectorAll('[data-bal]').forEach(b=>b.onclick=()=>{const a=A[+b.dataset.bal];p._close();if(a.go.k8s)wtOpen(a.go.k8s,'k8s');else if(a.go.srv)wtOpen(a.go.srv,a.go.pm2?'pm2':srvPage(a.go.srv))});
+  const d=p.querySelector('[data-bp="dash"]');if(d)d.onclick=()=>{p._close();openDash()};
+  const c=p.querySelector('[data-bp="chk"]');if(c)c.onclick=()=>{p.dataset.loading='1';bellList();dashCheckAll().finally(()=>{p.dataset.loading='';bellList()})}}
 function bell(A){const b=$('#bellc');if(!b)return;const n=A.length;b.textContent=n>9?'9+':n;b.classList.toggle('hidden',!n);b.classList.toggle('bad',A.some(a=>a.lv==='bad'))}
 
 // ---- load ----
@@ -155,11 +183,12 @@ async function dashK8s(force){if(K.kubectl===false)return;const list=K.clusters.
       try{const j=await raw('/api/k8s_info',{cid:c.id});r=j.need_sudo?{locked:true}:j.ok?j:{error:j.error}}catch(e){r={error:e.message}}
       K.info[c.id]=r;dirty=true}};
   try{await Promise.all([work(),work(),work(),work()])}finally{clearInterval(tick)}}
+async function dashCheckAll(){try{await Promise.all(['docker','pm2'].map(pg=>api('/api/servers',{page:pg,check:true})))}catch(e){toast(esc(e.message),'bad')}
+  await dashLoad(true)}
 async function dashLoad(force){if(D.loading)return;D.loading=true;
   try{const [j]=await Promise.all([api('/api/index',{force:!!force}),
       !K.clusters.length||force?api('/api/k8s_clusters').then(k=>Object.assign(K,{clusters:k.clusters,kubectl:k.kubectl,helm:k.helm,known:k.known})).catch(()=>{}):null]);
     D.idx=j;D.t=new Date();
-    $('#sbc-docker').textContent=(j.pages.docker||[]).length||'';$('#sbc-pm2').textContent=(j.pages.pm2||[]).length||'';$('#sbc-k8s').textContent=K.clusters.filter(c=>!c.hidden).length||'';
   }catch(e){toast(esc(e.message),'bad')}finally{D.loading=false}
   renderDash();
   await dashK8s(force);
@@ -168,3 +197,4 @@ async function openDash(){if(!EMBED&&WT.cur)wtShow(null);if(!await closeDetail()
   setView('dash');if(!D.idx)$('#dash').innerHTML=`<div class="dwrap"><div class="dhead"><div><h1>${hello()}</h1><p><span class="spin"></span> Loading your servers and clusters…</p></div></div><div class="dkpis">${'<div class="sk" style="height:96px"></div>'.repeat(4)}</div></div>`;
   else renderDash();await dashLoad()}
 if(!EMBED)setInterval(()=>{if(S.view==='dash'&&!document.hidden&&!LOCKUI&&!WT.cur)dashLoad()},60000);
+if(!EMBED)setTimeout(()=>{if(!D.idx&&!LOCKUI)dashLoad()},4000);   // the bell has something to show even when another page opened first
