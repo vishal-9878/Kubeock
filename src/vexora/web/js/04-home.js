@@ -53,9 +53,10 @@ function renderHome(quiet){
       <button class="btn ghost sm" data-gact="style" data-g="${esc(g.name)}" title="Colour and icon of this group">${ic('tagi',13)} Colour & icon</button>
       <button class="btn ghost sm" data-gact="ren" data-g="${esc(g.name)}">${ic('edit',13)} Rename</button>
       <button class="btn ghost sm" data-gact="del" data-g="${esc(g.name)}">${ic('x',13)} Delete ${g.parent?'subgroup':'group'}</button></span></div>
+      ${gStrip(gStats(all.map(n=>by[n]).filter(Boolean)))}
       ${subs.length?`<section class="gsec"><div class="thd">Subgroups <span class="gcount">${subs.length}</span></div><div class="tgrid">${subs.map(x=>gtile(x,by,++i)).join('')}</div></section>
       <section class="gsec"><div class="thd">${g.servers.length?'Servers directly in '+esc(g.name):'Servers'} <span class="gcount">${g.servers.length}</span></div>${tiles(g.servers,g.name)}</section>`:tiles(g.servers,g.name)}`}
-  else{const top=L.groups.filter(g=>!g.parent);body=`${homeWidgets(L,by)}${top.length?`<section class="gsec"><div class="thd">Groups <span class="gcount">${top.length}</span></div><div class="tgrid">${top.map(g=>gtile(g,by,++i)).join('')}</div></section>`:''}
+  else{const top=L.groups.filter(g=>!g.parent);body=`${homeWidgets(L,by)}${top.length?`<section class="gsec"><div class="thd">Groups <span class="gcount">${top.length}</span></div><div class="tgrid">${top.map(g=>gtile(g,by,++i)).join('')}</div></section>${gOverview(L,top,by)}`:''}
     ${L.ungrouped.length||!L.groups.length?`<section class="gsec" data-dropg=""><div class="thd">${L.groups.length?'Servers not in a group':'Servers'} <span class="gcount">${L.ungrouped.length}</span></div>${tiles(L.ungrouped,'')}</section>`:''}`}
   const wel=empty&&!(S.known||[]).length;
   $('#home').innerHTML=`
@@ -107,6 +108,27 @@ function homeWidgets(L,by){if(!widgetsOn())return'';
       <div class="wgs">${stp?`<span style="color:var(--warn)">${stp} stopped</span>`:tot?'all running':'—'}</div></div>
     <div class="wg wide"><div class="wgl">${ic('cpu',14)} Busiest servers</div>${meter(disk,'Disk')}${meter(cpu,'CPU')}${meter(mem,'RAM')}${disk||cpu||mem?'':'<div class="wgs">no data yet</div>'}</div>
   </section>`}
+// group monitoring: combined numbers of the servers in a group (and its subgroups), from the last check
+function gStats(ss){const nc=ss.filter(notChecked),up=ss.filter(s=>!OFF.includes(s.state)&&!notChecked(s)),pm=S.page==='pm2';
+  const avg=f=>{const v=up.map(s=>f(s.m||{})).filter(x=>x!=null);return v.length?v.reduce((a,b)=>a+b,0)/v.length:null};
+  const mx=f=>{const v=up.map(s=>[s,f(s.m||{})]).filter(x=>x[1]!=null).sort((a,b)=>b[1]-a[1]);return v[0]||null};
+  let run=0,tot=0;for(const s of up){const c=pm?pmSum(s.name):counts(s);if(c){run+=pm?c.on:c.run;tot+=pm?c.all:c.all}}
+  return {n:ss.length,up:up.length,nc:nc.length,off:ss.length-up.length-nc.length,cpu:avg(cpuPct),mem:avg(m=>m.mem),disk:mx(m=>m.disk),hot:mx(cpuPct),run,tot,pm}}
+const gBar=(v,w)=>v==null?'<span class="dim">—</span>':`<span class="gob" style="${w?'min-width:'+w+'px':''}"><i><u style="width:${clamp(v)}%;background:${pcol(clamp(v))}"></u></i><b style="color:${pcol(clamp(v))}">${Math.round(clamp(v))}%</b></span>`;
+function gStrip(x){if(!x.n)return'';
+  return `<div class="gstrip"><div><span class="dim">${ic('server',13)} Online</span><b style="color:${x.off?'var(--bad)':'var(--ok)'}">${x.up}<small>/ ${x.n}</small></b>${x.nc?`<small class="dim">${x.nc} not checked</small>`:''}</div>
+    <div><span class="dim">${ic('cpu',13)} Avg CPU</span>${gBar(x.cpu,110)}</div><div><span class="dim">${ic('activity',13)} Avg RAM</span>${gBar(x.mem,110)}</div>
+    <div><span class="dim">${ic('disk',13)} Fullest disk</span>${x.disk?`${gBar(x.disk[1],110)}<small class="dim" title="${esc(x.disk[0].name)}">${esc(x.disk[0].name)}</small>`:'<span class="dim">—</span>'}</div>
+    <div><span class="dim">${ic(x.pm?'bolt':'box',13)} ${x.pm?'PM2':'Containers'}</span><b>${x.run}<small>/ ${x.tot} running</small></b>${x.tot-x.run?`<small style="color:var(--warn)">${x.tot-x.run} stopped</small>`:''}</div></div>`}
+function gOverview(L,top,by){if(top.length<2)return'';
+  const rows=top.map(g=>[g,gStats(gAll(L,g).map(n=>by[n]).filter(Boolean))]);
+  return `<section class="gsec"><div class="thd">Group overview <span class="gcount">${top.length}</span><span class="dim small" style="font-weight:400;margin-left:6px">combined numbers from the last check</span></div>
+   <div class="gotab"><table><thead><tr><th>Group</th><th>Online</th><th>Avg CPU</th><th>Avg RAM</th><th>Fullest disk</th><th>${S.page==='pm2'?'PM2 running':'Containers running'}</th><th>Busiest</th></tr></thead><tbody>
+   ${rows.map(([g,x])=>`<tr data-opg="${esc(g.name)}" title="Open ${esc(g.name)}"><td><span class="godot" style="background:${g.color?TAGC[g.color]:avColor(g.name)}"></span><b>${esc(g.name)}</b></td>
+     <td><b style="color:${x.off?'var(--bad)':x.up?'var(--ok)':'var(--dim)'}">${x.up}</b><span class="dim"> / ${x.n}</span>${x.off?` <span class="gst bad">${x.off} off</span>`:''}</td>
+     <td>${gBar(x.cpu)}</td><td>${gBar(x.mem)}</td><td>${x.disk?gBar(x.disk[1]):'<span class="dim">—</span>'}</td>
+     <td>${x.tot?`<b>${x.run}</b><span class="dim"> / ${x.tot}</span>${x.tot-x.run?` <span style="color:var(--warn)">· ${x.tot-x.run} stopped</span>`:''}`:'<span class="dim">—</span>'}</td>
+     <td>${x.hot?`<span class="dim">${esc(x.hot[0].name)}</span> ${Math.round(clamp(x.hot[1]))}%`:'<span class="dim">—</span>'}</td></tr>`).join('')}</tbody></table></div></section>`}
 function gtile(g,by,i){const L=S.layout,sub=subsOf(L,g.name).length,ss=gAll(L,g).map(n=>by[n]).filter(Boolean),nc=ss.filter(notChecked).length,on=ss.filter(s=>!OFF.includes(s.state)&&!notChecked(s)).length,off=ss.length-on-nc;
   const lock=ss.filter(s=>s.state==='need_password').length,run=S.page==='pm2'?null:ss.reduce((a,s)=>a+((counts(s)||{}).run||0),0);
   const gc=g.color?TAGC[g.color]:'',av=gc||avColor(g.name),ck=ss.length-nc,pc=n=>ss.length?(n/ss.length*100).toFixed(1)+'%':'0';
@@ -117,15 +139,21 @@ function gtile(g,by,i){const L=S.layout,sub=subsOf(L,g.name).length,ss=gAll(L,g)
     <span class="gav">${g.icon?`<span class="gemo">${esc(g.icon)}</span>`:esc(initials(g.name))}</span>
     <div class="tbody2"><div class="tname"><span class="tn">${esc(g.name)}</span>${badge}</div><div class="tsub">${meta}</div>${health}</div>
     <span class="gchev">${ic('chev',16)}</span></div>`}
+// why a server is not usable, in a few words: offline (host down) is not the same as a refused SSH port or a failed login
+function offWhy(s){const e=String(s.error||'');if(s.state==='no_access')return ['No access',e||'docker needs sudo or the docker group'];if(s.state==='error')return ['Error',e||'check failed'];
+  const r=[[/could not resolve|name or service not known|nodename nor servname/i,'Unknown host','the name does not resolve (DNS)'],[/timed out|no route to host|network is unreachable|host is down/i,'Offline','the server does not answer'],
+    [/connection refused/i,'SSH refused','the server is up but SSH is not listening'],[/permission denied|authentication|too many authentication/i,'Login failed','SSH key / password not accepted'],
+    [/host key verification failed|remote host identification has changed/i,'Host key changed','the server\'s key is not the one you trusted'],[/connection (reset|closed)|kex_exchange|broken pipe/i,'Unreachable','the connection was dropped']];
+  for(const [re,l,t] of r)if(re.test(e))return [l,t];return ['Unreachable',e||'not reachable']}
 function stile(s,i){
   const pm=S.page==='pm2',st=pm&&s.state!=='unreachable'?'ok':s.state,off=pm?s.state==='unreachable':OFF.includes(s.state),m=s.m||{},c=counts(s),ps=pm?pmSum(s.name):null;
   let sub;
   if(notChecked(s))return `<div class="stile st-unknown ${s.tag&&s.tag.c?'tg':''} ${S.sel&&S.sel.has(s.name)?'picked':''}" draggable="true" data-ds="${esc(s.name)}" data-open="${esc(s.name)}" style="--d:${i*25}ms;--tg:${tagCol(s.tag)}" title="${esc(s.name)} · ${esc(s.host||'')} · not checked">
     <span class="tic">${ic('server',17)}</span>
-    <div class="tbody2"><div class="tname"><span class="tn">${esc(s.name)}</span>${tagChip(s.tag)}${s.protected?`<span class="shield" title="Protected: changes ask you to type the server name">${ic('shield',12)}</span>`:''}</div><div class="tsub dim mono">${esc(String(s.host||'').split('@').pop()||'not checked')}</div></div>
+    <div class="tbody2"><div class="tname"><span class="tn">${esc(s.name)}</span>${tagChip(s.tag)}${s.protected?`<span class="shield" title="Protected: changes ask you to type the server name">${ic('shield',12)}</span>`:''}</div><div class="tsub dim"><span class="nck" title="Status check is off: this server is checked only when you open it">Not checked</span> · <span class="mono">${esc(String(s.host||'').split('@').pop()||'')}</span></div></div>
     <button class="icon-btn kp ${s.keep?'on':''}" data-keep="${esc(s.name)}" title="${s.keep?'Always connected':'Click to keep it connected all the time'}">${ic('plug',15)}</button>
     <button class="icon-btn x" data-menu="${esc(s.name)}" title="Edit, move to group, protect, remove">${ic('more',15)}</button></div>`;
-  if(off)sub=`<span class="bad">${esc(STATE[st]||st)}</span> · ${esc(s.error||'not reachable')}`;
+  if(off){const w=offWhy(s);sub=`<span class="bad" title="${esc(s.error||'')}">${esc(w[0])}</span> · ${esc(w[1])}`}
   else if(st==='need_password')sub=`<span class="warn">${ic('lock',11)} Locked</span> · click to unlock with sudo`;
   else if(pm)sub=ps?`<span class="ok">${ps.on} online</span> · ${ps.all-ps.on} stopped${ps.locked?` · <span class="warn">${ps.locked} locked</span>`:''}`:m.pm2?'loading…':'No PM2 running';
   else sub=c?`<span class="ok">${c.run} running</span> · ${c.all-c.run} stopped`:m.hasdocker===false?'Docker not installed':'loading…';

@@ -23,8 +23,8 @@ async function openTerm(server,opts){opts=opts||{};
   showTermPanel();activateTerm(id);connectTerm(tab);
   term.onData(d=>{if(!tab.db)sgKey(tab,d);if(!(tab.ws&&tab.ws.readyState===1))return;
     if(d.includes('\r')&&term.buffer.active.type==='normal'){const why=dangerIn(termLine(term)+(d.length>1?'\n'+d:''),!!tab.db);
-      if(why.length){dangerConfirm(why,true).then(ok=>{if(ok&&tab.ws&&tab.ws.readyState===1)tab.ws.send('\x00'+d);term.focus()});return}}   // dangerous line: Enter waits for a typed "yes"
-    tab.ws.send('\x00'+d)});   // no shell-history suggestions inside mysql
+      if(why.length){dangerConfirm(why,true).then(ok=>{if(ok)termSend(tab,d);term.focus()});return}}   // dangerous line: Enter waits for a typed "yes"
+    termSend(tab,d)});   // no shell-history suggestions inside mysql
   if(!tab.db){term.onRender(()=>sgSoon(tab));term.onScroll(()=>sgSoon(tab))}
   if(!tab.container&&!tab.db&&!tab.k8s)histRemote(server);
   term.attachCustomKeyEventHandler(e=>{
@@ -44,7 +44,7 @@ async function openTerm(server,opts){opts=opts||{};
 }
 function connectTerm(tab){
   tab.term.write(`\x1b[2mConnecting to ${tab.server}${tab.container?' › container '+tab.container:''}${tab.db?' › '+tab.dbl+(tab.dbn?' › '+tab.dbn:''):''}…\x1b[0m\r\n`);tab.state='connecting';renderTermTabs();
-  const k=tab.k8s,qs=k?(k.node?`k8s=${encodeURIComponent(k.cid)}&node=${encodeURIComponent(k.node)}&confirm=${encodeURIComponent(k.confirm||'')}`:`k8s=${encodeURIComponent(k.cid)}&ns=${encodeURIComponent(k.ns)}&pod=${encodeURIComponent(k.pod)}&c=${encodeURIComponent(k.c||'')}`)
+  const k=tab.k8s,qs=k?(k.shell?`k8s=${encodeURIComponent(k.cid)}&shell=1`:k.node?`k8s=${encodeURIComponent(k.cid)}&node=${encodeURIComponent(k.node)}&confirm=${encodeURIComponent(k.confirm||'')}`:`k8s=${encodeURIComponent(k.cid)}&ns=${encodeURIComponent(k.ns)}&pod=${encodeURIComponent(k.pod)}&c=${encodeURIComponent(k.c||'')}`)
     :`server=${encodeURIComponent(tab.server)}${tab.container?'&container='+encodeURIComponent(tab.container):''}${tab.db?'&db='+encodeURIComponent(tab.db)+'&dbn='+encodeURIComponent(tab.dbn):''}`;
   const ws=new WebSocket(`ws://${location.host}/ws/term?${qs}&t=${encodeURIComponent(TOKEN)}`);
   ws.binaryType='arraybuffer';tab.ws=ws;
@@ -102,7 +102,7 @@ function sgShow(tab){const a=tab.sg,t=tab.term,b=t.buffer.active;
   Object.assign(e.style,{display:'block',left:(sr.left-er.left+b.cursorX*cw)+'px',top:(sr.top-er.top+b.cursorY*ch)+'px',height:ch+'px',lineHeight:ch+'px',
     maxWidth:(room*cw)+'px',fontFamily:t.options.fontFamily,fontSize:t.options.fontSize+'px'})}
 function sgAccept(tab,word){const a=tab.sg;if(!a.suf||!tab.ws||tab.ws.readyState!==1)return false;
-  const part=word?(a.suf.match(/^\s*\S+/)||[a.suf])[0]:a.suf;tab.ws.send('\x00'+part);sgHide(tab);return true}
+  const part=word?(a.suf.match(/^\s*\S+/)||[a.suf])[0]:a.suf;termSend(tab,part);sgHide(tab);return true}
 T.auto=(()=>{try{return localStorage.getItem('vexora.autocopy')!=='0'}catch(_){return true}})();
 function termAuto(){return T.auto}
 async function clipWrite(txt){
@@ -122,6 +122,31 @@ function activateTerm(id){const prev=T.cur;T.cur=id;
   if(T.split>1&&!T.panes.includes(id)){let k=T.slotWant!=null?T.slotWant:T.panes.indexOf(null);if(k<0)k=Math.max(0,T.panes.indexOf(prev));T.panes[k]=id}
   T.slotWant=null;layoutTerms(true);renderTermTabs();
   const t=curTab();if(t)requestAnimationFrame(()=>t.term.focus())}
+// broadcast: in the split view, typing in one pane goes to every pane shown (database shells are left out)
+function bcTargets(tab){if(!(T.bcast&&T.split>1&&T.panes.includes(tab.id)))return [tab];
+  return T.panes.map(x=>T.tabs.find(t=>t.id===x)).filter(t=>t&&(t===tab||!t.db))}
+function termSend(tab,d){for(const t of bcTargets(tab))if(t.ws&&t.ws.readyState===1)t.ws.send('\x00'+d)}
+function bcUI(){const on=T.split>1;$('#tbcl').classList.toggle('hidden',!on);if(!on&&T.bcast){T.bcast=false;$('#tbc').checked=false}
+  $('#tbodies').classList.toggle('bcast',!!(T.bcast&&on))}
+$('#tbc').onchange=e=>{T.bcast=e.target.checked;bcUI();const t=curTab();if(t)t.term.focus();
+  if(T.bcast)toast(`Broadcast on: typing goes to all ${T.panes.filter(x=>x!=null).length} terminals shown`,'info',2500)};
+// snippets: saved commands (the same list as Run command) typed into the terminal without Enter
+async function snipOpen(btn){let p=$('#snipp');if(p){p.remove();return}const t=curTab();if(!t)return;
+  p=document.createElement('div');p.id='snipp';p.className='k8nsp';document.body.appendChild(p);
+  const r=btn.getBoundingClientRect();p.style.left=Math.max(8,Math.min(r.left,innerWidth-330))+'px';p.style.bottom=(innerHeight-r.top+6)+'px';p.style.width='320px';
+  p.innerHTML='<div class="dim small" style="padding:10px"><span class="spin"></span> loading…</div>';
+  const close=()=>{p.remove();removeEventListener('pointerdown',off,true)},off=e=>{if(!p.contains(e.target)&&e.target!==btn)close()};setTimeout(()=>addEventListener('pointerdown',off,true));
+  let L=[];try{L=(await api('/api/cmds',{op:'list'})).cmds}catch(e){p.innerHTML=`<div class="err" style="padding:10px">${esc(e.message)}</div>`;return}
+  p.innerHTML=`<div class="search"><span>${ic('search',14)}</span><input id="snipq" placeholder="Search saved commands…" autocomplete="off"></div><div class="k8nsl" id="snipl"></div>
+    <div class="k8nsf"><span class="dim small">Save new ones in <b>Run command</b>. ${T.bcast&&T.split>1?'Broadcast is on: goes to all panes.':''}</span></div>`;
+  const draw=q=>{const f=L.filter(c=>!q||(c.name+' '+c.cmd).toLowerCase().includes(q));
+    $('#snipl').innerHTML=f.map(c=>`<div class="k8nso" data-sid="${esc(c.id)}" title="${esc(c.cmd)}"><div style="min-width:0"><b>${esc(c.name)}</b><div class="mono dim small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.cmd)}</div></div></div>`).join('')
+      ||`<div class="dim small" style="padding:10px">${L.length?'No match':'No saved commands yet'}</div>`};
+  draw('');const qi=$('#snipq');qi.focus();qi.oninput=()=>draw(qi.value.toLowerCase().trim());
+  qi.onkeydown=e=>{if(e.key==='Escape')close();if(e.key==='Enter'){const f=$('#snipl [data-sid]');f&&f.click()}};
+  $('#snipl').onclick=e=>{const o=e.target.closest('[data-sid]');if(!o)return;const c=L.find(x=>x.id===o.dataset.sid);close();const t=curTab();if(!t||!c)return;
+    termSend(t,(c.sudo?'sudo ':'')+c.cmd.replace(/\n/g,' && '));t.term.focus()}}
+$('#tsnip').onclick=e=>snipOpen(e.currentTarget);
 // ---------- split view: 1, 2 side by side, 2 stacked or 4 terminals at once ----------
 const SPLITN={'1':1,'2':2,'2v':2,'4':4};
 T.layout=(()=>{try{const v=localStorage.getItem('vexora.tsplit');return SPLITN[v]?v:'1'}catch(_){return '1'}})();T.split=SPLITN[T.layout];T.panes=[];
@@ -129,7 +154,7 @@ function setSplit(l){T.layout=l;T.split=SPLITN[l];try{localStorage.setItem('vexo
   const keep=[T.cur,...T.panes].filter((x,i,a)=>x!=null&&a.indexOf(x)===i&&T.tabs.some(t=>t.id===x));
   for(const t of T.tabs)if(keep.length<T.split&&!keep.includes(t.id))keep.push(t.id);
   T.panes=Array.from({length:T.split},(_,k)=>keep[k]??null);layoutTerms(true);renderTermTabs();const t=curTab();if(t)t.term.focus()}
-function layoutTerms(refit){const B=$('#tbodies');B.className=T.split>1?'split l'+T.layout:'';
+function layoutTerms(refit){const B=$('#tbodies');B.className=T.split>1?'split l'+T.layout:'';bcUI();
   $$('#tsplit [data-sp]').forEach(b=>b.classList.toggle('on',b.dataset.sp===T.layout));
   $$('#tbodies .tempty').forEach(x=>x.remove());
   if(T.split===1){T.tabs.forEach(t=>{t.el.classList.toggle('on',t.id===T.cur);t.el.classList.remove('focus');t.el.style.order=''})}

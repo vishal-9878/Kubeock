@@ -676,3 +676,83 @@ a.btn{color:var(--fg)}
 :root[data-theme=light] .kc-tag.ssh{color:#1f6fd1}
 
 .kc.na{animation:none}
+
+/* group monitoring: overview table on the servers page, summary strip inside a group */
+.gotab{border:1px solid var(--line);border-radius:14px;background:var(--glass);overflow:auto}
+.gotab table{width:100%;border-collapse:collapse;font-size:13px}
+.gotab th{text-align:left;font-size:11.5px;font-weight:600;color:var(--mut);padding:10px 12px;border-bottom:1px solid var(--line2);white-space:nowrap}
+.gotab td{padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+.gotab tr:last-child td{border-bottom:0}
+.gotab tbody tr{cursor:pointer}.gotab tbody tr:hover{background:rgba(var(--wx),.04)}
+.godot{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:8px;vertical-align:middle}
+.gob{display:inline-flex;align-items:center;gap:8px}
+.gob i{width:70px;height:5px;border-radius:5px;background:rgba(var(--wx),.08);overflow:hidden;flex:0 0 auto}
+.gob i u{display:block;height:100%;border-radius:5px}
+.gob b{font-size:12.5px;min-width:34px}
+.gstrip{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:0 0 18px}
+.gstrip>div{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--glass)}
+.gstrip>div>span.dim{display:inline-flex;align-items:center;gap:6px;font-size:12px}
+.gstrip b{font-size:20px}.gstrip b small{font-size:12px;color:var(--mut);font-weight:500;margin-left:4px}
+.gstrip .gob i{width:100%;flex:1}.gstrip .gob{width:100%}
+.gstrip small{font-size:11.5px;overflow:hidden;text-overflow:ellipsis}
+/* terminal broadcast: every shown pane gets an amber frame */
+#tbodies.bcast>.on{box-shadow:inset 0 0 0 2px #ffb020}
+#tbodies.bcast>.on .tplabel::before{content:"BROADCAST · ";color:#ffb020;font-weight:700}
+/* activity history */
+.actm{min-width:min(860px,92vw)}
+.actl{max-height:62vh;overflow:auto;margin-top:12px;border:1px solid var(--line);border-radius:12px}
+.actday{position:sticky;top:0;z-index:1;padding:6px 14px;font-size:11.5px;font-weight:600;color:var(--mut);background:rgba(var(--pn),.97);border-bottom:1px solid var(--line)}
+.actr{display:flex;gap:12px;align-items:flex-start;padding:10px 14px;border-bottom:1px solid var(--line)}
+.actr:last-child{border-bottom:0}
+.acti{flex:0 0 28px;height:28px;border-radius:9px;display:grid;place-items:center;background:rgba(var(--wx),.06);color:var(--at)}
+.actr.failed .acti{color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,transparent)}
+.actb{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.actsrv{font-size:12px;padding:1px 7px;border-radius:6px;background:rgba(var(--wx),.07);color:var(--mut)}
+.actc{display:block;font:12px var(--mono);padding:4px 8px;border-radius:6px;background:rgba(var(--wx),.05);white-space:pre-wrap;word-break:break-all}
+/* smart alert settings */
+.algrid{display:grid;grid-template-columns:1fr 1fr;gap:8px 18px;margin:6px 0 4px}
+.alrow{display:flex!important;align-items:center;gap:8px;font-size:13px}
+.alrow>span:first-child{min-width:105px}
+.alrow input[type=number]{width:64px!important}
+/* workflows */
+.wfm{min-width:min(900px,92vw)}
+.wfcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;max-height:60vh;overflow:auto}
+.wfc{display:flex;flex-direction:column;gap:8px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--glass);min-height:170px}
+.wfch{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.wfsteps{margin:0;padding-left:18px;font-size:12.5px;color:var(--mut);display:flex;flex-direction:column;gap:3px}
+.wfsteps li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.wfsteps svg{vertical-align:-2px;color:var(--at)}
+.wfedit{display:flex;flex-direction:column;gap:10px;margin:12px 0;max-height:52vh;overflow:auto}
+.wfst{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;background:var(--glass)}
+.wfsth{display:flex;align-items:center;gap:7px;font-size:13px}
+.wfnum{width:20px;height:20px;border-radius:6px;display:grid;place-items:center;font-size:11px;font-weight:700;background:var(--grad);color:#fff}
+.wfsrv{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;max-height:90px;overflow:auto}
+.wfsrv label{display:inline-flex!important;align-items:center;gap:5px}.wfsrv input{width:auto!important}
+.wfrun{display:flex;flex-direction:column;gap:6px;max-height:60vh;overflow:auto}
+.wfrs{border:1px solid var(--line);border-radius:10px}
+.wfrsh{display:flex;align-items:center;gap:8px;padding:9px 12px;cursor:pointer;font-size:13px}
+.wfri{width:22px;height:22px;display:grid;place-items:center;border-radius:7px;background:rgba(var(--wx),.06);color:var(--dim)}
+.wfrs.ok .wfri{color:var(--ok)}.wfrs.failed .wfri{color:var(--bad)}.wfrs.failed{border-color:color-mix(in srgb,var(--bad) 45%,transparent)}
+.wfrs.skipped{opacity:.55}
+.wfout{margin:0;padding:10px 12px;border-top:1px solid var(--line);font:12px var(--mono);white-space:pre-wrap;max-height:260px;overflow:auto;background:rgba(0,0,0,.18)}
+/* deployment center */
+.dpm{min-width:min(1080px,94vw)}
+.dptabs{margin:0;border:0;flex-basis:auto!important}
+.dpb{margin-top:12px;max-height:56vh;overflow:auto}
+.dpbar{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.dpb .gotab td{white-space:nowrap;vertical-align:top}
+.dpout{margin-top:10px;border:1px solid var(--line);border-radius:10px;max-height:200px}
+/* vault */
+.vlm{min-width:min(820px,92vw)}
+.vlb{margin-top:12px;min-height:200px}
+.vllist{max-height:56vh;overflow:auto;border:1px solid var(--line);border-radius:12px}
+.vlr{display:flex;gap:12px;align-items:flex-start;padding:10px 14px;border-bottom:1px solid var(--line)}
+.vlr:last-child{border-bottom:0}
+.vlval{margin:4px 0 0;padding:6px 9px;border-radius:7px;background:rgba(var(--wx),.05);font:12px var(--mono);white-space:pre-wrap;word-break:break-all;max-height:200px;overflow:auto}
+.vlgate{display:flex;flex-direction:column;align-items:center;gap:10px;max-width:360px;margin:20px auto;text-align:center}
+.vlgate input{width:100%}
+.nck{color:var(--dim);font-style:italic}
+/* big tool windows (workflows, deployments, vault, activity) and switches inside forms */
+.box.xwide{width:min(1100px,95vw);max-height:92vh;overflow:auto}
+.box.xwide .wfm,.box.xwide .dpm,.box.xwide .vlm,.box.xwide .actm{min-width:0}
+.form label.toggle{display:flex;margin:8px 0;font-size:13px}
+.form .alrow{margin:4px 0}

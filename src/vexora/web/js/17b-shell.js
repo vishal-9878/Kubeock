@@ -5,6 +5,7 @@
 // what you did in Vexora (activity) and alerts worked out from all of it.
 const D={idx:null,me:null,loading:false,t:null,alerts:[]};
 $$('#sb .mi,.top .mi').forEach(x=>x.innerHTML=ic(x.dataset.i,x.closest('.top')?17:18));
+$$('#sb [data-nav]').forEach(a=>{const l=a.querySelector('.sb-l');if(l&&!a.title)a.title=l.textContent.trim()});   // tooltips when the sidebar is folded to icons
 
 // ---- sidebar ----
 function sbSync(){const cur=!EMBED&&WT.cur?null:S.view==='dash'?'dash':S.page;$$('#sbnav [data-nav]').forEach(a=>a.classList.toggle('on',a.dataset.nav===cur))}
@@ -22,7 +23,7 @@ if(!EMBED){
     rs.onpointerup=rs.onpointercancel=()=>{rs.onpointermove=null;document.body.classList.remove('sbdrag');dispatchEvent(new Event('resize'))}};
   $('#sbrs').ondblclick=()=>{sbMin(false);sbW(248)};
   $('#sb').addEventListener('click',e=>{const a=e.target.closest('[data-nav]');if(!a)return;const n=a.dataset.nav;
-    if(n==='dash')return openDash();if(n==='keys')return openKeys();if(n==='new')return openWhatsNew(WHATSNEW.slice(0,4),true);
+    if(n==='dash')return openDash();if(n==='keys')return openKeys();if(n==='activity')return openActivity();if(n==='workflows')return openWorkflows();if(n==='deploy')return openDeploy();if(n==='vault')return openVault();if(n==='new')return openWhatsNew(WHATSNEW.slice(0,4),true);
     if(!EMBED&&WT.cur)wtShow(null);const t=document.querySelector(`#ptabs [data-pg="${n}"]`);if(t)t.click()});
   $('#logo').onclick=()=>openDash();
   $('#sbme').onclick=openSettings;
@@ -80,13 +81,25 @@ function dashData(){const j=D.idx||{servers:[],containers:[],pm2:[],pages:{docke
   const kc=K.clusters.filter(c=>!c.hidden),ks=kc.map(c=>kState(K.info[c.id])),kok=ks.filter(s=>s==='ok').length,kwarn=ks.filter(s=>s==='warn'||s==='lock').length,kbad=ks.filter(s=>s==='bad').length,kwait=ks.filter(s=>s==='wait').length;
   const nodes=kc.reduce((a,c)=>{const i=K.info[c.id];if(i&&i.nodes){a[0]+=i.ready;a[1]+=i.nodes}return a},[0,0]);
   return {sv,on,off,unk,cpu:avg('cpu'),mem:avg('mem'),disk:avg('disk'),cs,cr,pm,pon,perr,kc,kok,kwarn,kbad,kwait,nodes}}
-function dashAlerts(x){const A=[],add=(lv,t,s,go)=>A.push({lv,t,s,go});
+// smart alerts: thresholds and desktop notifications (this computer only)
+const ALDEF={cpu:90,mem:90,disk:80,diskBad:90,ctr:true,pod:true,notify:false,every:5};
+function alCfg(){try{return {...ALDEF,...JSON.parse(localStorage.getItem('vexora.alerts')||'{}')}}catch(_){return {...ALDEF}}}
+// "Exited (137) 12 minutes ago" -> crashed recently (non-zero exit within a day); "Restarting" -> crash loop; "(unhealthy)"
+function ctrAlert(c){const st=c.status||'';if(/^k8s_/.test(c.name))return null;   // kubelet's own containers on a Kubernetes node come and go by design
+  if(/^Restarting/i.test(st))return ['bad','restarting again and again'];if(/\(unhealthy\)/i.test(st))return ['warn','health check failing'];
+  const m=st.match(/^Exited \((\d+)\) (.+) ago/i);if(!m||m[1]==='0')return null;
+  const recent=/second|minute|hour/i.test(m[2])&&!/(\d+) hours/.test(m[2])||/(\d+) hours/.test(m[2])&&+m[2].match(/(\d+) hours/)[1]<24||/About an hour/i.test(m[2]);
+  return recent?['bad',`exited with code ${m[1]} ${m[2]} ago`]:null}
+function dashAlerts(x){const A=[],add=(lv,t,s,go)=>A.push({lv,t,s,go}),C=alCfg();
   x.off.forEach(s=>add('bad',`${s.name} is offline`,s.error||'not reachable',{srv:s.name}));
-  x.on.forEach(s=>{const m=s.m||{},c=cpuPct(m);if(m.disk>=90)add('bad',`Disk ${clamp(m.disk)}% full`,s.name,{srv:s.name});else if(m.disk>=80)add('warn',`Disk ${clamp(m.disk)}% full`,s.name,{srv:s.name});
-    if(c!=null&&c>=90)add('warn',`High CPU (${clamp(c)}%)`,s.name,{srv:s.name});if(m.mem>=90)add('warn',`High memory (${clamp(m.mem)}%)`,s.name,{srv:s.name});
+  x.on.forEach(s=>{const m=s.m||{},c=cpuPct(m);if(m.disk>=C.diskBad)add('bad',`Disk ${clamp(m.disk)}% full`,s.name,{srv:s.name});else if(m.disk>=C.disk)add('warn',`Disk ${clamp(m.disk)}% full`,s.name,{srv:s.name});
+    if(c!=null&&c>=C.cpu)add('warn',`High CPU (${clamp(c)}%)`,s.name,{srv:s.name});if(m.mem>=C.mem)add(m.mem>=97?'bad':'warn',`${m.mem>=97?'Memory critical':'High memory'} (${clamp(m.mem)}%)`,s.name,{srv:s.name});
     if(s.state==='need_password')add('warn','sudo password needed',s.name,{srv:s.name})});
   x.kc.forEach(c=>{const i=K.info[c.id];if(!i)return;if(i.error)add('bad',`${kShort(c.name)}: ${kWhy(i.error)}`,'Kubernetes cluster',{k8s:c.id});
-    else if(i.nodes&&i.ready<i.nodes)add('warn',`${kShort(c.name)}: ${i.nodes-i.ready} node${i.nodes-i.ready==1?'':'s'} not ready`,'Kubernetes cluster',{k8s:c.id})});
+    else if(i.nodes&&i.ready<i.nodes)add('warn',`${kShort(c.name)}: ${i.nodes-i.ready} node${i.nodes-i.ready==1?'':'s'} not ready`,'Kubernetes cluster',{k8s:c.id});
+    if(C.pod&&i.pods&&!i.error){if(i.pods.failed)add('bad',`${kShort(c.name)}: ${i.pods.failed} pod${i.pods.failed==1?'':'s'} failed`,'Kubernetes cluster',{k8s:c.id});
+      if(i.pods.pending)add('warn',`${kShort(c.name)}: ${i.pods.pending} pod${i.pods.pending==1?'':'s'} pending`,'Kubernetes cluster',{k8s:c.id})}});
+  if(C.ctr)x.cs.forEach(c=>{const a=ctrAlert(c);if(a)add(a[0],`Container ${c.name}: ${a[1]}`,c.server,{srv:c.server})});
   x.pm.filter(p=>/err/.test(p.status||'')).forEach(p=>add('bad',`PM2 ${p.name} errored`,`${p.server} · ${p.user}`,{srv:p.server,pm2:1}));
   const lv={bad:0,warn:1,info:2};return A.sort((a,b)=>lv[a.lv]-lv[b.lv])}
 
@@ -165,13 +178,47 @@ function bellOpen(){let p=$('#bellp');if(p){p._close();return}
   setTimeout(()=>{addEventListener('pointerdown',off,true);addEventListener('keydown',k,true)});
   p.dataset.loading='1';bellList();dashLoad().finally(()=>{p.dataset.loading='';bellList()})}
 function bellList(){const p=$('#bellp');if(!p)return;const A=D.alerts||[],x=dashData();
-  p.innerHTML=`<div class="bph"><b>Alerts</b>${A.length?`<span class="dcount ${A.some(a=>a.lv==='bad')?'bad':'warn'}">${A.length}</span>`:''}${p.dataset.loading?'<span class="spin" style="margin-left:6px"></span>':''}<a data-bp="dash">Dashboard ${ic('arrowr',12)}</a></div>
+  p.innerHTML=`<div class="bph"><b>Alerts</b>${A.length?`<span class="dcount ${A.some(a=>a.lv==='bad')?'bad':'warn'}">${A.length}</span>`:''}${p.dataset.loading?'<span class="spin" style="margin-left:6px"></span>':''}<button class="icon-btn sm" data-bp="cfg" title="Alert settings: thresholds, desktop notifications">${ic('cog',14)}</button><a data-bp="dash">Dashboard ${ic('arrowr',12)}</a></div>
     <div class="bpl">${A.length?A.slice(0,30).map((a,i)=>`<div class="drow al ${a.lv}" data-bal="${i}"><span class="dali">${ic(a.lv==='bad'?'alert':'info',14)}</span><div class="drt"><b>${esc(a.t)}</b><small>${esc(a.s)}</small></div></div>`).join('')
       :`<div class="dempty ok">${ic('check',20)}<b>No alerts</b>${p.dataset.loading?'Checking…':'Every checked server and cluster looks fine.'}</div>`}</div>
     ${x.unk.length?`<div class="bpf">${x.unk.length} server${x.unk.length==1?'':'s'} not checked <button class="btn sm" data-bp="chk">${ic('restart',12)} Check all now</button></div>`:''}`;
   p.querySelectorAll('[data-bal]').forEach(b=>b.onclick=()=>{const a=A[+b.dataset.bal];p._close();if(a.go.k8s)wtOpen(a.go.k8s,'k8s');else if(a.go.srv)wtOpen(a.go.srv,a.go.pm2?'pm2':srvPage(a.go.srv))});
   const d=p.querySelector('[data-bp="dash"]');if(d)d.onclick=()=>{p._close();openDash()};
-  const c=p.querySelector('[data-bp="chk"]');if(c)c.onclick=()=>{p.dataset.loading='1';bellList();dashCheckAll().finally(()=>{p.dataset.loading='';bellList()})}}
+  const c=p.querySelector('[data-bp="chk"]');if(c)c.onclick=()=>{p.dataset.loading='1';bellList();dashCheckAll().finally(()=>{p.dataset.loading='';bellList()})};
+  const g=p.querySelector('[data-bp="cfg"]');if(g)g.onclick=()=>{p._close();alSettings()}}
+function alSettings(){const C=alCfg(),num=(k,l,suf)=>`<label class="alrow"><span>${l}</span><input type="number" min="1" max="100" id="al_${k}" value="${C[k]}"><span class="dim">${suf}</span></label>`;
+  const perm=window.Notification?Notification.permission:'unsupported';
+  modal(`<div class="form"><h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('bell',18)}</span> Smart alerts</h3>
+   <p class="dim small" style="margin-top:-4px">Worked out from the last check of your servers and clusters. Saved on this computer.</p>
+   <div class="algrid">${num('cpu','High CPU at','%')}${num('mem','High memory at','%')}${num('disk','Disk warning at','%')}${num('diskBad','Disk critical at','%')}</div>
+   <label class="toggle" style="margin-top:6px"><input type="checkbox" id="al_ctr" ${C.ctr?'checked':''}><span></span><div>Containers that crashed (non-zero exit in the last day), keep restarting or fail their health check</div></label>
+   <label class="toggle"><input type="checkbox" id="al_pod" ${C.pod?'checked':''}><span></span>Kubernetes pods failed or pending</label>
+   <div class="msep"></div>
+   <label class="toggle"><input type="checkbox" id="al_notify" ${C.notify?'checked':''}><span></span><div><b>Watch in the background</b> and show a desktop notification for each new alert</div></label>
+   <label class="alrow" style="margin-left:46px"><span>Check every</span><input type="number" min="1" max="120" id="al_every" value="${C.every}"><span class="dim">minutes (connects to your servers over SSH)</span></label>
+   <div class="dim small" style="margin-left:46px">${perm==='denied'?'<span class="kc-warn">Notifications are blocked for Vexora — new alerts still show in the bell and as a message here.</span>':perm==='unsupported'?'This window cannot show desktop notifications — new alerts show in the bell and as a message.':''}</div>
+   <div class="row end" style="gap:8px;margin-top:12px"><button class="btn ghost" id="altest">Test notification</button><button class="btn ghost" id="mno">Cancel</button><button class="btn primary" id="myes">${ic('check',14)} Save</button></div></div>`);
+  $('#mno').onclick=closeModal;$('#altest').onclick=()=>alNotify([{lv:'warn',t:'Test alert from Vexora',s:'Notifications work',go:{}}],true);
+  $('#myes').onclick=async()=>{const n={};for(const k of ['cpu','mem','disk','diskBad','every']){const v=Math.round(+$('#al_'+k).value);if(!(v>=1&&v<=(k==='every'?120:100))){toast('Check the numbers (1–100, minutes 1–120)','bad');return}n[k]=v}
+    for(const k of ['ctr','pod','notify'])n[k]=$('#al_'+k).checked;
+    if(n.notify&&window.Notification&&Notification.permission==='default')try{await Notification.requestPermission()}catch(_){}
+    try{localStorage.setItem('vexora.alerts',JSON.stringify(n))}catch(_){}closeModal();alWatch();if(D.idx)renderDash();toast('Alert settings saved','ok')}}
+// background watch: check every N minutes, notify only alerts that were not there before
+const ALSEEN=new Set((()=>{try{return JSON.parse(localStorage.getItem('vexora.alseen')||'[]')}catch(_){return []}})());
+const alKey=a=>a.lv+'|'+a.t.replace(/\d+(\.\d+)?%/g,'#')+'|'+a.s;     // "Disk 91%" and "Disk 92%" are the same alert
+function alNotify(list,test){for(const a of list.slice(0,5)){const body=a.s||'';
+    if(window.Notification&&Notification.permission==='granted'){try{const n=new Notification((a.lv==='bad'?'⛔ ':'⚠️ ')+a.t,{body,tag:test?'vx-test':alKey(a),icon:'/logo.svg'});
+        n.onclick=()=>{window.focus();if(a.go&&a.go.k8s)wtOpen(a.go.k8s,'k8s');else if(a.go&&a.go.srv)wtOpen(a.go.srv,a.go.pm2?'pm2':srvPage(a.go.srv));n.close()}}catch(_){}}
+    toast(`${ic(a.lv==='bad'?'alert':'info',14)} <b>${esc(a.t)}</b>${body?' · '+esc(body):''}`,a.lv==='bad'?'bad':'info',6000)}
+  if(list.length>5)toast(`…and ${list.length-5} more alerts — see the bell`,'info',6000)}
+function alCheck(){let first=false;try{first=localStorage.getItem('vexora.alseen')==null}catch(_){}
+  const now=D.alerts||[],keys=now.map(alKey),fresh=first?[]:now.filter(a=>!ALSEEN.has(alKey(a)));   // the first check only learns what is already there
+  ALSEEN.clear();keys.forEach(k=>ALSEEN.add(k));try{localStorage.setItem('vexora.alseen',JSON.stringify(keys))}catch(_){}
+  if(fresh.length&&alCfg().notify)alNotify(fresh)}
+let ALT=null;
+function alWatch(){clearInterval(ALT);ALT=null;const C=alCfg();if(EMBED||!C.notify)return;
+  ALT=setInterval(async()=>{if(LOCKUI)return;await dashLoad(true);alCheck()},C.every*60000)}
+if(!EMBED)setTimeout(alWatch,5000);
 function bell(A){const b=$('#bellc');if(!b)return;const n=A.length;b.textContent=n>9?'9+':n;b.classList.toggle('hidden',!n);b.classList.toggle('bad',A.some(a=>a.lv==='bad'))}
 
 // ---- load ----

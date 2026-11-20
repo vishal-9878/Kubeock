@@ -25,6 +25,10 @@
     <button class="btn ghost" id="toprun" title="Run a command on one or many servers"></button>
     <button class="btn ghost hidden" id="termbtn" title="Show open terminals"><i id="tbtnic"></i><span class="sb-l">Terminal</span></button>
     <button class="btn ghost sm hidden" id="toptun" title="Open port forwards (tunnels)"></button>
+    <a data-nav="deploy"><span class="mi" data-i="upload"></span><span class="sb-l">Deployments</span></a>
+    <a data-nav="workflows"><span class="mi" data-i="layers"></span><span class="sb-l">Workflows</span></a>
+    <a data-nav="vault"><span class="mi" data-i="lock"></span><span class="sb-l">Vault</span></a>
+    <a data-nav="activity"><span class="mi" data-i="activity"></span><span class="sb-l">Activity</span></a>
     <a data-nav="keys"><span class="mi" data-i="keyb"></span><span class="sb-l">Shortcuts</span></a>
     <a data-nav="new"><span class="mi" data-i="gift"></span><span class="sb-l">What's new</span></a>
   </nav>
@@ -90,11 +94,13 @@
 <div id="bulkbar" class="hidden"></div>
 <div id="modal" class="hidden"><div class="box" id="mbox"></div></div>
 <div id="modal2" class="hidden"><div class="box" id="mbox2"></div></div>
-<div id="pal" class="hidden"><div class="palbox"><div class="search"><span id="palic"></span><input id="palq" placeholder="Search servers, containers, PM2 processes, ports (e.g. 6015)…" autocomplete="off"></div><div id="palres"></div>
+<div id="pal" class="hidden"><div class="palbox"><div class="search"><span id="palic"></span><input id="palq" placeholder="Search or act: servers, containers, PM2, clusters, ports — or restart api, ssh prod, kubectl staging…" autocomplete="off"></div><div id="palres"></div>
   <div class="palfoot"><span><kbd>↑</kbd> <kbd>↓</kbd> navigate</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span></div></div></div>
 <div id="termp" class="hidden"><div class="tpbox">
   <div class="tphead"><div id="ttabs"></div><span class="grow"></span>
     <button class="btn ghost sm hidden" id="trecon">Reconnect</button>
+    <button class="btn ghost sm" id="tsnip" title="Saved commands: type one into the terminal (Enter is up to you)">Snippets</button>
+    <label class="toggle tauto hidden" id="tbcl" title="Broadcast: what you type goes to every terminal shown in the split view"><input type="checkbox" id="tbc"><span></span>Broadcast</label>
     <button class="btn ghost sm" id="tfiles" title="Browse / download files of this server">Files</button>
     <button class="btn ghost sm" id="tsudo" title="Become root on this server (asks your sudo password in the terminal)">sudo -i</button>
     <label class="toggle tauto" title="Selected text is copied to the clipboard automatically. Ctrl+Shift+C copies, Ctrl+Shift+V or right-click pastes."><input type="checkbox" id="tauto"><span></span>Copy on select</label>

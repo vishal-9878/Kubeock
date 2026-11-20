@@ -47,15 +47,17 @@ const kGroup=st=>st==='ok'?'ok':st==='warn'||st==='lock'?'warn':st==='bad'?'bad'
 function kSummary(){const el=$('#ksum');if(!el)return;const cs=K.clusters.filter(c=>K.showHidden||!c.hidden),n={ok:0,warn:0,bad:0,wait:0};
   cs.forEach(c=>n[kGroup(kState(K.info[c.id]))]++);
   const chip=(k,l)=>n[k]||K.sfilter===k?`<button class="ksc ${k} ${K.sfilter===k?'on':''}" data-ks="${k}"><i></i><b>${n[k]}</b> ${l}</button>`:'';
-  el.innerHTML=chip('ok','healthy')+chip('warn','limited')+chip('bad','unreachable')+(n.wait?`<span class="ksc wait"><span class="spin"></span> ${n.wait} checking</span>`:'');
+  el.innerHTML=chip('ok','healthy')+chip('warn','limited')+chip('bad','unreachable')+(n.wait?`<span class="ksc wait"><span class="spin"></span> ${n.wait} checking</span>`:'');kVerSel();
   el.querySelectorAll('[data-ks]').forEach(b=>b.onclick=()=>{K.sfilter=K.sfilter===b.dataset.ks?'':b.dataset.ks;renderK8Home()})}
 function renderK8Home(){
   const all=K.clusters,hid=all.filter(c=>c.hidden).length,f=K.cfilter.toLowerCase();
-  const vis=all.filter(c=>(K.showHidden||!c.hidden)&&(!f||(c.name+' '+c.sub).toLowerCase().includes(f))&&(!K.sfilter||kGroup(kState(K.info[c.id]))===K.sfilter));
+  const fav=kFavs(),vis=all.filter(c=>(K.showHidden||!c.hidden)&&(!f||(c.name+' '+c.sub).toLowerCase().includes(f))&&(!K.sfilter||kGroup(kState(K.info[c.id]))===K.sfilter)
+      &&(!K.ffav||fav.has(c.id))&&(!K.vfilter||kMinor(K.info[c.id]&&K.info[c.id].version)===K.vfilter))
+    .map((c,i)=>[c,i]).sort((a,b)=>(fav.has(b[0].id)-fav.has(a[0].id))||a[1]-b[1]).map(x=>x[0]);
   $('#k8v').innerHTML=`<div class="k8home">${pageHead('k8s','Kubernetes clusters',all.length,`From your kubeconfig${K.clusters.some(c=>c.type==='ssh')?' and servers over SSH':''}${K.kubectl?'':' · <span class="kc-warn">kubectl not found on this computer</span>'}`,
       `<button class="btn primary" id="k8add">${ic('plus',15)} Add cluster from a server</button>`)}
     ${!K.kubectl?`<div class="note warn" style="margin-bottom:14px">kubectl is not installed on this computer, so clusters from your kubeconfig can't be shown. Install kubectl, or add a server that runs kubectl / k3s / microk8s with <b>Add cluster from a server</b>.</div>`:''}
-    <div class="toolbar" style="padding:0 0 16px"><div class="search" style="max-width:420px"><span>${ic('search',15)}</span><input id="k8cq" placeholder="Filter clusters…" value="${esc(K.cfilter)}" autocomplete="off"></div><div class="ksum" id="ksum"></div><span class="grow"></span>
+    <div class="toolbar" style="padding:0 0 16px"><div class="search" style="max-width:420px"><span>${ic('search',15)}</span><input id="k8cq" placeholder="Filter clusters…" value="${esc(K.cfilter)}" autocomplete="off"></div><div class="ksum" id="ksum"></div>${fav.size||K.ffav?`<button class="ksc fav ${K.ffav?'on':''}" id="k8ff" title="Show only your favourite clusters">${ic('star',12)} <b>${fav.size}</b> favourites</button>`:''}<select id="k8ver" class="ksel" title="Filter by Kubernetes version"></select><span class="grow"></span>
       ${hid?`<label class="toggle"><input type="checkbox" id="k8sh" ${K.showHidden?'checked':''}><span></span>Show hidden (${hid})</label>`:''}
       <button class="btn ghost" id="k8rel">${ic('restart',15)} Refresh</button></div>
     <div class="kgrid">${vis.map((c,i)=>kCard(c,i)).join('')||(f?`<div class="empty ecard"><div class="bigic">${ic('search',22)}</div><b>No clusters match “${esc(f)}”</b><div>Try a different filter.</div></div>`
@@ -66,10 +68,29 @@ function renderK8Home(){
   $('#k8add').onclick=k8AddSsh;$('#k8rel').onclick=()=>{K.info={};k8Home()};kSummary();
   $('#k8cq').oninput=e=>{K.cfilter=e.target.value;const p=e.target.selectionStart;renderK8Home();const i=$('#k8cq');i.focus();i.setSelectionRange(p,p)};
   $('#k8sh')&&($('#k8sh').onchange=e=>{K.showHidden=e.target.checked;renderK8Home();k8Infos()});
-  $$('#k8v .kc').forEach(el=>{const c=K.clusters.find(x=>x.id===el.dataset.cid);
-    el.onclick=e=>{if(e.target.closest('[data-kmenu]'))return k8CMenu(c);if(e.target.closest('[data-kunlock]'))return k8Unlock(c);
-      if(EMBED)return k8Open(c.id);wtOpen(c.id,'k8s',!(e.ctrlKey||e.metaKey))};      // each cluster opens in its own tab, like servers
-    el.onauxclick=e=>{if(e.button===1&&!EMBED){e.preventDefault();wtOpen(c.id,'k8s',false)}}})}
+  $('#k8ff')&&($('#k8ff').onclick=()=>{K.ffav=!K.ffav;renderK8Home()});
+  $('#k8ver').onchange=e=>{K.vfilter=e.target.value;renderK8Home()};
+  renderK8HomeWire()}
+// drag the right edge of a column header to resize it; double-click the edge to reset (widths kept per kind)
+function colResize(tb,key){if(!tb)return;let W={};try{W=JSON.parse(localStorage.getItem(key)||'{}')}catch(_){}
+  tb.classList.add('rsz');
+  tb.querySelectorAll('th[data-s]').forEach(th=>{const id=th.dataset.s;if(W[id])th.style.width=th.style.minWidth=th.style.maxWidth=W[id]+'px';
+    const h=document.createElement('span');h.className='colrs';h.title='Drag to resize · double-click to reset';th.appendChild(h);
+    h.onclick=e=>e.stopPropagation();
+    h.ondblclick=e=>{e.stopPropagation();delete W[id];th.style.width=th.style.minWidth=th.style.maxWidth='';try{localStorage.setItem(key,JSON.stringify(W))}catch(_){}};
+    h.onpointerdown=e=>{e.preventDefault();e.stopPropagation();h.setPointerCapture(e.pointerId);const x0=e.clientX,w0=th.getBoundingClientRect().width;document.body.classList.add('colrsing');
+      h.onpointermove=ev=>{const w=Math.max(48,Math.min(900,Math.round(w0+ev.clientX-x0)));th.style.width=th.style.minWidth=th.style.maxWidth=w+'px';W[id]=w};
+      h.onpointerup=h.onpointercancel=()=>{h.onpointermove=null;document.body.classList.remove('colrsing');try{localStorage.setItem(key,JSON.stringify(W))}catch(_){}}}})}
+// favourites (this computer only), kubectl terminal, version filter
+const kFavs=()=>{try{return new Set(JSON.parse(localStorage.getItem('vexora.k8fav')||'[]'))}catch(_){return new Set()}};
+function kFavToggle(cid){const f=kFavs();f.has(cid)?f.delete(cid):f.add(cid);try{localStorage.setItem('vexora.k8fav',JSON.stringify([...f]))}catch(_){}}
+function k8Shell(c){if(!c||!c.id)return;openTerm(kShort(c.name),{container:'kubectl',k8s:{cid:c.id,shell:1}})}
+const kMinor=v=>{const m=String(v||'').match(/v?(\d+)\.(\d+)/);return m?`v${m[1]}.${m[2]}`:''};
+function kVerSel(){const el=$('#k8ver');if(!el)return;const n={};
+  K.clusters.filter(c=>K.showHidden||!c.hidden).forEach(c=>{const m=kMinor(K.info[c.id]&&K.info[c.id].version);if(m)n[m]=(n[m]||0)+1});
+  const vs=Object.keys(n).sort((a,b)=>b.localeCompare(a,undefined,{numeric:true}));if(K.vfilter&&!n[K.vfilter])vs.unshift(K.vfilter);
+  const h=`<option value="">All versions</option>`+vs.map(v=>`<option value="${esc(v)}" ${v===K.vfilter?'selected':''}>${esc(v)} (${n[v]||0})</option>`).join('');
+  if(el.dataset.h!==h){el.dataset.h=h;el.innerHTML=h}el.style.display=vs.length>1||K.vfilter?'':'none'}
 // ---- cluster cards: provider badge, short names, status chip, nodes meter ----
 const KPROV=[[/arn:aws:eks|-eks-|\.eks\.amazonaws/i,'EKS','eks'],[/gke_|-gke\.|\.gke\./i,'GKE','gke'],[/azmk8s|\baks\b/i,'AKS','aks'],[/\+rke2|rke2/i,'RKE2','rke'],
   [/\+k3s|k3s/i,'K3s','k3s'],[/minikube/i,'minikube','mk'],[/^kind-|kind-/i,'kind','kind'],[/microk8s/i,'MicroK8s','mk8s'],[/docker-desktop/i,'Docker','dd'],[/openshift|ocp/i,'OpenShift','ocp']];
@@ -91,21 +112,25 @@ function kCard(c,i){const inf=K.info[c.id],st=kState(inf),pv=kProv(c,inf),sub=kS
   else if(st==='bad')foot=`<span class="kc-chip bad" title="${esc(inf.error)}">${ic('alert',12)} ${esc(kWhy(inf.error))}</span>`;
   else{const v=kVer(inf.version);
     foot=`<span class="kc-ver" title="${esc(inf.version)}">${esc(v||'?')}</span>`+(inf.limited?`<span class="kc-chip warn" title="${esc(inf.limited)}">${ic('lock',12)} Limited access</span>`
-      :`<span class="kc-nodes" title="${inf.ready} of ${inf.nodes} nodes ready"><i><b style="width:${inf.nodes?Math.round(inf.ready/inf.nodes*100):0}%"></b></i><span><b>${inf.ready}</b>/${inf.nodes} nodes</span></span>`)}
+      :`<span class="kc-nodes" title="${inf.ready} of ${inf.nodes} nodes ready"><i><b style="width:${inf.nodes?Math.round(inf.ready/inf.nodes*100):0}%"></b></i><span><b>${inf.ready}</b>/${inf.nodes} nodes</span></span>`)
+      +(inf.health!=null?`<span class="kc-health ${inf.health>=90?'ok':inf.health>=60?'warn':'bad'}" title="Health: half for nodes ready, half for pods running or finished fine">${inf.health}%</span>`:'')}
+  const P=inf&&inf.pods,pods=P&&(st==='ok'||st==='warn')?`<div class="kc-pods" title="Pods in the whole cluster">${ic('box',11)}<span class="ok"><i></i>${P.running} running</span>${P.pending?`<span class="warn"><i></i>${P.pending} pending</span>`:''}${P.failed?`<span class="bad"><i></i>${P.failed} failed</span>`:''}${P.succeeded?`<span class="dim"><i></i>${P.succeeded} done</span>`:''}</div>`:'';
+  const fav=kFavs().has(c.id);
   return `<div class="kc ${'st-'+st}" data-cid="${esc(c.id)}" style="--d:${Math.min(i,12)*30}ms">
    <div class="kc-h"><span class="kc-prov p-${pv.k}" title="${esc(pv.n)}">${esc(pv.n)}</span>
      <div class="kc-t"><div class="kc-n" title="${esc(c.name)}"><span class="kc-dot"></span>${c.protected?`<span class="kc-shield" title="Protected">${ic('shield',13)}</span>`:''}${esc(kShort(c.name))}</div>
        <div class="kc-s" title="${esc(c.sub)}">${esc(sub||'—')}</div></div>
+     <button class="icon-btn sm kc-fav ${fav?'on':''}" data-kfav title="${fav?'Remove from favourites':'Add to favourites (shown first)'}">${ic('star',14)}</button>
      <button class="icon-btn sm" data-kmenu title="Options">${ic('more',15)}</button></div>
-   <div class="kc-tags">${c.type==='ssh'?`<span class="kc-tag ssh">${ic('server',11)} SSH</span>`:''}${c.current?'<span class="kc-tag cur">current</span>':''}${c.hidden?'<span class="kc-tag">hidden</span>':''}${c.namespace?`<span class="kc-tag" title="Default namespace">${ic('folder',11)} ${esc(c.namespace)}</span>`:''}</div>
-   <div class="kc-f">${foot}</div></div>`}
+   <div class="kc-tags">${c.type==='ssh'?`<span class="kc-tag ssh">${ic('server',11)} SSH</span>`:''}${c.current?'<span class="kc-tag cur">current</span>':''}${c.hidden?'<span class="kc-tag">hidden</span>':''}${c.namespace?`<span class="kc-tag" title="Default namespace">${ic('folder',11)} ${esc(c.namespace)}</span>`:''}${inf&&inf.t?`<span class="kc-ago" title="Last health check: ${esc(new Date(inf.t*1000).toLocaleString())}">${ic('clock',11)} ${ago(inf.t*1000)}</span>`:''}</div>
+   ${pods}<div class="kc-f">${foot}</div></div>`}
 async function k8Infos(){const list=K.clusters.filter(c=>(K.showHidden||!c.hidden)&&!K.info[c.id]);let i=0;
   const work=async()=>{while(i<list.length){const c=list[i++];let r;
       try{const j=await raw('/api/k8s_info',{cid:c.id});r=j.need_sudo?{locked:true}:j.ok?j:{error:j.error}}catch(e){r={error:e.message}}
       K.info[c.id]=r;if(S.view==='k8s'&&!K.cid){const el=$(`#k8v .kc[data-cid="${CSS.escape(c.id)}"]`);if(el){const idx=[...el.parentNode.children].indexOf(el);el.outerHTML=kCard(c,idx);const nel=$(`#k8v .kc[data-cid="${CSS.escape(c.id)}"]`);if(nel)nel.classList.add('na');renderK8HomeWire();kSummary()}}}};
   await Promise.all([work(),work(),work(),work()])}
 function renderK8HomeWire(){$$('#k8v .kc').forEach(el=>{const c=K.clusters.find(x=>x.id===el.dataset.cid);
-    el.onclick=e=>{if(e.target.closest('[data-kmenu]'))return k8CMenu(c);if(e.target.closest('[data-kunlock]'))return k8Unlock(c);
+    el.onclick=e=>{if(e.target.closest('[data-kfav]')){kFavToggle(c.id);renderK8Home();return}if(e.target.closest('[data-kmenu]'))return k8CMenu(c);if(e.target.closest('[data-kunlock]'))return k8Unlock(c);
       if(EMBED)return k8Open(c.id);wtOpen(c.id,'k8s',!(e.ctrlKey||e.metaKey))};      // each cluster opens in its own tab, like servers
     el.onauxclick=e=>{if(e.button===1&&!EMBED){e.preventDefault();wtOpen(c.id,'k8s',false)}}})}
 async function k8Unlock(c){if(await askSudo(c.name)){delete K.info[c.id];k8Infos()}}
@@ -116,9 +141,11 @@ function k8CMenu(c){
       <div class="grow small">${c.protected?'<b>Protected.</b> Delete, scale, restart, edit YAML… ask you to type the name first.':'<b>Protect this cluster</b> (e.g. production): every change asks you to type its name first.'}</div>
       <button class="btn sm" id="kmprot">${c.protected?'Remove protection':'Protect'}</button></div>
     <div class="msep"></div>
+    <div class="row" style="gap:10px;align-items:center"><span class="shield">${ic('term',18)}</span><div class="grow small"><b>kubectl terminal</b> — a shell where <code>kubectl</code>, <code>k</code> and <code>helm</code> already talk to this cluster.</div><button class="btn sm" id="kmsh">${ic('term',13)} Open</button></div>
+    <div class="msep"></div>
     <div class="row end" style="gap:8px">${c.type==='ctx'?`<button class="btn" id="kmhide">${c.hidden?'Show this context again':'Hide from this page'}</button>`:`<button class="btn danger" id="kmrm">${ic('x',14)} Remove cluster</button>`}
     <button class="btn ghost" id="mno">Close</button></div></div>`);
-  $('#mno').onclick=closeModal;
+  $('#mno').onclick=closeModal;$('#kmsh').onclick=()=>{closeModal();k8Shell(c)};
   $('#kmprot').onclick=async()=>{try{await api('/api/k8s_cfg',{op:'protect',cid:c.id,on:!c.protected});c.protected=!c.protected;closeModal();
     toast(c.protected?`${ic('shield',14)} <b>${esc(kShort(c.name))}</b> is now protected`:`Protection removed from <b>${esc(kShort(c.name))}</b>`,'ok');S.view==='k8s'&&(K.cid?renderK8Nav():renderK8Home())}catch(e){toast(esc(e.message),'bad')}};
   $('#kmhide')&&($('#kmhide').onclick=async()=>{await api('/api/k8s_cfg',{op:c.hidden?'unhide':'hide',cid:c.id}).catch(e=>toast(esc(e.message),'bad'));c.hidden=!c.hidden;closeModal();renderK8Home();k8Infos()});
@@ -211,11 +238,12 @@ function renderK8Head(){const c=kCl(),nsd=kNamespaced()&&K.kind!=='helm';
    ${!['overview','pf'].includes(K.kind)?`<div class="search"><span>${ic('search',15)}</span><input id="k8q" placeholder="Filter…" value="${esc(K.q)}" autocomplete="off"><kbd>/</kbd></div>`:''}
    <label class="toggle" title="Refresh automatically"><input type="checkbox" id="k8live" ${K.live?'checked':''}><span></span>Live</label>
    <button class="btn ghost" id="k8ref" title="Refresh">${ic('restart',15)}</button>
+   <button class="btn ghost" id="k8kt" title="kubectl terminal: kubectl, k and helm already set to this cluster">${ic('term',14)} kubectl</button>
    <button class="btn" id="k8new" title="Create a resource from YAML">${ic('plus',14)} Create</button>
    <button class="icon-btn" id="k8cm" title="Cluster options">${ic('more',16)}</button>
    ${(()=>{const g=!K.cr&&KNAV.find(([,a])=>a.some(([k])=>k===K.kind));return g&&g[1].length>1?`<nav class="ksub" id="k8sub">${g[1].map(([k,t])=>`<a data-kk="${k}" class="${K.kind===k?'on':''}">${t}</a>`).join('')}</nav>`:''})()}`;
   $('#k8sub')&&($('#k8sub').onclick=e=>{const a=e.target.closest('[data-kk]');if(a&&a.dataset.kk!==K.kind)kGoKind(a.dataset.kk)});
-  $('#k8back').onclick=async()=>{if(!await k8CloseD())return;if(EMBED){try{parent.wtCloseFrame(window)}catch(_){}return}k8Home()};$('#k8ref').onclick=()=>k8Load();$('#k8new').onclick=k8Create;$('#k8cm').onclick=()=>k8CMenu(c);
+  $('#k8back').onclick=async()=>{if(!await k8CloseD())return;if(EMBED){try{parent.wtCloseFrame(window)}catch(_){}return}k8Home()};$('#k8ref').onclick=()=>k8Load();$('#k8new').onclick=k8Create;$('#k8cm').onclick=()=>k8CMenu(c);$('#k8kt').onclick=()=>k8Shell(c);
   $('#k8live').onchange=e=>{K.live=e.target.checked};
   $('#k8crb')&&($('#k8crb').onclick=()=>{K.cr=null;K.data=null;renderK8Head();k8Load()});
   $('#k8ns')&&($('#k8ns').onclick=e=>{e.stopPropagation();kNsPick()});
@@ -294,6 +322,7 @@ function renderK8Table(){const d=K.data;if(!d||!$('#k8body'))return;
   const tb=$('#k8body tbody');if(!tb)return;
   $('#kcolb').onclick=e=>{e.stopPropagation();kColMenu(e.currentTarget)};
   $$('#k8body th[data-s]').forEach(t=>t.onclick=()=>{const k=t.dataset.s,kk=isNaN(+k)?k:+k;K.sort=K.sort&&K.sort.k===kk?{k:kk,dir:-K.sort.dir}:{k:kk,dir:1};renderK8Table()});
+  colResize($('#k8body table.kt'),'vexora.kw.'+kColKey().replace('vexora.kcols.',''));
   $('#kall')&&($('#kall').onchange=e=>{lim.forEach(r=>{const k=r.ns+'/'+r.name;e.target.checked?K.pick.add(k):K.pick.delete(k)});renderK8Table()});
   tb.onclick=e=>{const tr=e.target.closest('tr');if(!tr)return;const r=K.view[+tr.dataset.i];if(!r)return;
     const pk=e.target.closest('[data-pk]');if(pk){pk.checked?K.pick.add(pk.dataset.pk):K.pick.delete(pk.dataset.pk);tr.classList.toggle('pk',pk.checked);kBulk();return}
@@ -324,11 +353,29 @@ function renderK8Over(o){if(!$('#k8body'))return;$('#k8cnt').textContent=K.ns?kN
     ${res('CPU',o.cpu,fc)}${res('Memory',o.mem,fm)}</div>
    ${wk.length?`<div class="kov">${wk.map(([k,v])=>`<div class="kbox" style="cursor:pointer" data-wk="${esc(KIND_OF[k]||'')}"><h4>${ic('layers',14)} ${esc(k)}s</h4><div class="big">${v.total}</div>
      <div class="kdots" style="margin-top:6px">${v.ok?`<span><i style="background:var(--ok)"></i>${v.ok} ok</span>`:''}${v.warn?`<span><i style="background:var(--warn)"></i>${v.warn} not ready</span>`:''}${v.bad?`<span><i style="background:var(--bad)"></i>${v.bad} failing</span>`:''}</div></div>`).join('')}</div>`:''}
+   ${kOvNs(o,fc,fm)}${kOvNodes(o,fc,fm)}
    <h3 style="margin:18px 0 10px;font-size:15px;display:flex;gap:8px;align-items:center">${ic('alert',16)} Warnings <span class="pill">${o.warnings.length}</span></h3>
    ${o.warnings.length?`<table class="kt"><thead><tr><th>Object</th>${kNs1()?'':'<th>Namespace</th>'}<th>Reason</th><th>Message</th><th>Count</th><th>Last seen</th></tr></thead><tbody>
      ${o.warnings.map(w=>`<tr><td class="kn"><i class="warn"></i>${esc(w.obj)}</td>${kNs1()?'':`<td>${esc(w.ns)}</td>`}<td class="kc-warn">${esc(w.reason)}</td><td class="msg">${esc(w.msg)}</td><td>${esc(w.count)}</td><td>${kAgo(w.t)}</td></tr>`).join('')}</tbody></table>`
      :`<div class="note good">No warning events${K.ns?(kNs1()?' in this namespace':' in these namespaces'):''}. 🎉</div>`}`;
-  $$('#k8body [data-wk]').forEach(b=>b.onclick=()=>{const k=b.dataset.wk;if(!k)return;$(`#k8nav [data-kk="${k}"]`)?.click()})}
+  $$('#k8body [data-wk]').forEach(b=>b.onclick=()=>{const k=b.dataset.wk;if(!k)return;$(`#k8nav [data-kk="${k}"]`)?.click()});
+  $$('#k8body [data-ovns]').forEach(a=>a.onclick=()=>kNsSet([a.dataset.ovns]));
+  $$('#k8body [data-ovnode]').forEach(a=>a.onclick=()=>kGo({kind:'Node',name:a.dataset.ovnode},''))}
+// namespaces: pods by state as one bar, and what they request (like a cluster summary)
+function kOvNs(o,fc,fm){const L=o.namespaces||[];if(!L.length)return '';const mx=Math.max(1,...L.map(n=>n.ok+n.warn+n.bad+n.dim));
+  const seg=(n,k,c)=>n[k]?`<i class="${c}" style="flex:${n[k]}" title="${n[k]} ${{ok:'running',warn:'pending',bad:'failing',dim:'completed'}[k]}"></i>`:'';
+  return `<h3 class="kovh">${ic('folder',16)} Namespaces <span class="pill">${L.length}</span><span class="grow"></span><span class="kovleg"><span><i class="ok"></i>Running</span><span><i class="warn"></i>Pending</span><span><i class="bad"></i>Failing</span><span><i class="dim"></i>Completed</span></span></h3>
+   <div class="kovt"><table class="kt"><thead><tr><th>Name</th><th>Status</th><th style="width:44%">Pods</th><th>CPU requests</th><th>Memory requests</th></tr></thead><tbody>
+   ${L.map(n=>{const t=n.ok+n.warn+n.bad+n.dim;return `<tr><td class="kn"><a class="klink" data-ovns="${esc(n.name)}" title="Show only this namespace">${esc(n.name)}</a></td><td class="${n.status==='Active'||!n.status?'':'kc-warn'}">${esc(n.status||'—')}</td>
+     <td>${t?`<div class="kpbar"><div style="width:${Math.max(4,t/mx*100)}%">${seg(n,'ok','ok')}${seg(n,'warn','warn')}${seg(n,'bad','bad')}${seg(n,'dim','dim')}</div><span>${t}</span></div>`:'<span class="dim small">No pods</span>'}</td>
+     <td>${n.cpu?fc(n.cpu):'<span class="dim">—</span>'}</td><td>${n.mem?fm(n.mem):'<span class="dim">—</span>'}</td></tr>`}).join('')}</tbody></table></div>`}
+function kOvNodes(o,fc,fm){const L=o.nodelist||[];if(!L.length)return '';
+  const bar=(u,a,f)=>u==null?`<span class="dim">${f(a)}</span>`:`<div class="kubar"><i><b style="width:${clamp(a?u/a*100:0)}%;background:${pgrad(a?u/a*100:0)}"></b></i><span>${f(u)} / ${f(a)}</span></div>`;
+  return `<h3 class="kovh">${ic('server',16)} Nodes <span class="pill">${L.length}</span>${o.metrics?'':'<span class="dim small" style="font-weight:400">· live CPU / memory needs metrics-server</span>'}</h3>
+   <div class="kovt"><table class="kt"><thead><tr><th>Name</th><th>Health</th><th>CPU</th><th>Memory</th><th>Pods</th><th>IP</th><th>Version</th><th>OS</th></tr></thead><tbody>
+   ${L.map(n=>`<tr><td class="kn"><i class="${n.ready?(n.cordon||n.pressure.length?'warn':'ok'):'bad'}"></i><a class="klink" data-ovnode="${esc(n.name)}">${esc(n.name)}</a>${n.roles.length?` <span class="dim small">${esc(n.roles.join(', '))}</span>`:''}</td>
+     <td class="${n.ready?(n.cordon||n.pressure.length?'kc-warn':'kc-ok'):'kc-bad'}">${n.ready?(n.pressure.length?esc(n.pressure.join(', ')):n.cordon?'Cordoned':'Ready'):'Not ready'}</td>
+     <td>${bar(n.ucpu,n.cpu,fc)}</td><td>${bar(n.umem,n.mem,fm)}</td><td>${n.pods} <span class="dim">/ ${n.podcap}</span></td><td class="mono small">${esc(n.ip)}</td><td>${esc(n.ver)}</td><td class="small">${esc(n.os)}</td></tr>`).join('')}</tbody></table></div>`}
 
 // ---- port forwards ----
 function renderK8Pf(list){if(!$('#k8body'))return;$('#k8cnt').textContent=list.length;

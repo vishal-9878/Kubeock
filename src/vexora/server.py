@@ -131,12 +131,15 @@ class H(BaseHTTPRequestHandler):
                 return self._send(403, "forbidden", "text/plain")
             if qs.get("k8s"):
                 try:
-                    if qs.get("node"):
+                    if qs.get("shell"):
+                        argv = K8S.kubectl_shell_argv(qs["k8s"][0])
+                    elif qs.get("node"):
                         argv = K8S.node_shell_argv(qs["k8s"][0], qs["node"][0], qs.get("confirm", [""])[0])
                     else:
                         argv = K8S.exec_argv(qs["k8s"][0], qs.get("ns", [""])[0], qs.get("pod", [""])[0], qs.get("c", [""])[0])
                 except Exception as e:
                     return self._send(400, str(e), "text/plain")
+                AUDIT.terminal("", qs.get("pod", qs.get("node", ["kubectl"]))[0], qs["k8s"][0])
                 return terminal(self, None, argv=argv)
             server = qs.get("server", [""])[0]
             if server not in servers():
@@ -146,10 +149,12 @@ class H(BaseHTTPRequestHandler):
                     cmd, ans = db_shell_cmd(server, qs["db"][0], qs.get("dbn", [""])[0])
                 except RemoteError as e:
                     return self._send(400, str(e), "text/plain")
+                AUDIT.terminal(server, "db " + qs["db"][0])
                 return terminal(self, server, None, cmd, ans)
             ctr = qs.get("container", [""])[0] or None
             if ctr and (server, ctr) not in CONTAINERS:
                 return self._send(404, "unknown container", "text/plain")
+            AUDIT.terminal(server, ctr or "")
             return terminal(self, server, ctr)
         self._send(404, "not found", "text/plain")
 
@@ -183,6 +188,7 @@ class H(BaseHTTPRequestHandler):
         fn = ROUTES.get(self.path)
         if not fn:
             return self._send(404, "not found", "text/plain")
+        d = {}
         try:
             n = int(self.headers.get("Content-Length", 0))
             d = json.loads(self.rfile.read(n) or b"{}")
@@ -195,6 +201,7 @@ class H(BaseHTTPRequestHandler):
             res = {"ok": False, "danger": e.reasons}
         except Exception as e:
             res = {"ok": False, "error": str(e)}
+        AUDIT.record(self.path, d, res)
         self._send(200, json.dumps(res), "application/json")
 
 
@@ -239,6 +246,12 @@ class _Shared:
 
 K8S.init(_Shared())
 ROUTES.update(K8S.ROUTES)
+from vexora import audit as AUDIT      # activity history (changes only, safe fields only)
+ROUTES.update(AUDIT.ROUTES)
+from vexora import workflows as WF        # saved multi-step runs
+ROUTES.update(WF.ROUTES)
+from vexora import vault as VAULT        # encrypted secrets + SSH keys
+ROUTES.update(VAULT.ROUTES)
 
 
 def _icon_path():

@@ -457,7 +457,14 @@ def row_deployments(o, top):
     want, rd, st = _replicas(o)
     cls = "ok" if rd >= want else ("bad" if want and not st.get("availableReplicas") else "warn")
     return [C(f"{rd}/{want}", cls), str(st.get("updatedReplicas", 0) or 0), str(st.get("availableReplicas", 0) or 0),
-            images(o["spec"]["template"]["spec"])], cls, {"replicas": want}
+            images(o["spec"]["template"]["spec"])], cls, {"replicas": want, "ctrs": ctr_images(o)}
+
+
+def ctr_images(o):
+    return [[c.get("name", ""), c.get("image", "")] for c in ((o.get("spec") or {}).get("template") or {}).get("spec", {}).get("containers") or []]
+
+
+IMAGE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._\-/:@]{0,250}")
 
 
 def row_statefulsets(o, top):
@@ -825,7 +832,36 @@ def r_info(d):
                         "mode": KMODE.get(name, "") if kind == "ssh" else ""}
             raise
     ready = sum(1 for n in nodes if any(c["type"] == "Ready" and c["status"] == "True" for c in n.get("status", {}).get("conditions") or []))
-    return {"version": v, "nodes": len(nodes), "ready": ready, "mode": KMODE.get(name, "") if kind == "ssh" else ""}
+    pods = pod_phases(cid)
+    return {"version": v, "nodes": len(nodes), "ready": ready, "mode": KMODE.get(name, "") if kind == "ssh" else "",
+            "pods": pods, "health": health(len(nodes), ready, pods), "t": time.time()}
+
+
+def pod_phases(cid):
+    """Pods by phase in the whole cluster - only the phase column (light even on big clusters); None if not allowed."""
+    try:
+        rc, out, _ = kexec(cid, ["get", "pods", "-A", "--request-timeout=20s", "-o", "jsonpath={range .items[*]}{.status.phase}{\"\\n\"}{end}"], timeout=25)
+    except (KErr, U.RemoteError):
+        return None
+    if rc != 0:
+        return None
+    n = {"running": 0, "pending": 0, "failed": 0, "succeeded": 0, "unknown": 0}
+    for l in out.decode("utf-8", "replace").split():
+        k = l.strip().lower()
+        n[k if k in n else "unknown"] += 1
+    return n
+
+
+def health(nodes, ready, pods):
+    """0-100: half for nodes ready, half for pods that are running or finished fine (only nodes if pods are unknown)."""
+    if not nodes:
+        return None
+    h = ready / nodes
+    if pods:
+        tot = sum(pods.values())
+        if tot:
+            h = (h + (pods["running"] + pods["succeeded"]) / tot) / 2
+    return round(h * 100)
 
 
 def r_ns(d):
@@ -866,7 +902,12 @@ def r_overview(d):
         fe = ex.submit(kjson_ns, cid, ["get", "events", "--field-selector", "type=Warning"], nsl, 40)
         fw = ex.submit(kjson_ns, cid, ["get", "deployments.apps,statefulsets.apps,daemonsets.apps,jobs.batch,cronjobs.batch"], nsl, 40)
         ft = ex.submit(top, cid, "nodes")
+        fs = ex.submit(kjson, cid, ["get", "namespaces"], 30)
         nodes, pods = fn.result().get("items", []), fp.result().get("items", [])
+        try:
+            nsitems = fs.result().get("items", [])
+        except KErr:
+            nsitems = []
         try:
             evs = fe.result().get("items", [])
         except KErr:
@@ -881,17 +922,47 @@ def r_overview(d):
     cap_pods = sum(int((n.get("status") or {}).get("allocatable", {}).get("pods", 0) or 0) for n in nodes)
     req_cpu = req_mem = lim_cpu = lim_mem = 0.0
     phase = {"ok": 0, "warn": 0, "bad": 0, "dim": 0}
+    per_ns, per_node = {}, {}
+    for n in nsitems:
+        m = n.get("metadata") or {}
+        if not nsl or m.get("name") in nsl:
+            per_ns[m.get("name", "")] = {"name": m.get("name", ""), "status": (n.get("status") or {}).get("phase", ""),
+                                         "ok": 0, "warn": 0, "bad": 0, "dim": 0, "cpu": 0.0, "mem": 0.0}
     for p in pods:
         reason, cls, *_ = pod_state(p)
         phase[cls] = phase.get(cls, 0) + 1
+        pns = (p.get("metadata") or {}).get("namespace", "")
+        e = per_ns.setdefault(pns, {"name": pns, "status": "", "ok": 0, "warn": 0, "bad": 0, "dim": 0, "cpu": 0.0, "mem": 0.0})
+        e[cls] = e.get(cls, 0) + 1
         if (p.get("status") or {}).get("phase") in ("Succeeded", "Failed"):
             continue
+        nn = (p.get("spec") or {}).get("nodeName")
+        if nn:
+            per_node[nn] = per_node.get(nn, 0) + 1
         for c in (p.get("spec") or {}).get("containers") or []:
             r = c.get("resources") or {}
-            req_cpu += cpu_m((r.get("requests") or {}).get("cpu"))
-            req_mem += mem_b((r.get("requests") or {}).get("memory"))
+            rc_, rm_ = cpu_m((r.get("requests") or {}).get("cpu")), mem_b((r.get("requests") or {}).get("memory"))
+            req_cpu += rc_
+            req_mem += rm_
+            e["cpu"] += rc_
+            e["mem"] += rm_
             lim_cpu += cpu_m((r.get("limits") or {}).get("cpu"))
             lim_mem += mem_b((r.get("limits") or {}).get("memory"))
+    node_rows = []
+    for n in nodes:
+        meta, st = n.get("metadata") or {}, n.get("status") or {}
+        conds = {c["type"]: c.get("status") for c in st.get("conditions") or []}
+        al, ni = st.get("allocatable") or {}, st.get("nodeInfo") or {}
+        u = tp.get(meta.get("name")) if tp else None
+        pres = [k for k in ("MemoryPressure", "DiskPressure", "PIDPressure") if conds.get(k) == "True"]
+        node_rows.append({"name": meta.get("name", ""), "ready": conds.get("Ready") == "True",
+                          "cordon": bool((n.get("spec") or {}).get("unschedulable")), "pressure": pres,
+                          "cpu": cpu_m(al.get("cpu")), "mem": mem_b(al.get("memory")),
+                          "ucpu": u[0] if u else None, "umem": u[1] if u else None,
+                          "pods": per_node.get(meta.get("name"), 0), "podcap": int(al.get("pods", 0) or 0),
+                          "ip": next((a["address"] for a in st.get("addresses") or [] if a.get("type") == "InternalIP"), ""),
+                          "os": ni.get("osImage", ""), "ver": ni.get("kubeletVersion", ""),
+                          "roles": [k.split("/", 1)[1] for k in (meta.get("labels") or {}) if k.startswith("node-role.kubernetes.io/")]})
     ready = sum(1 for n in nodes if any(c["type"] == "Ready" and c["status"] == "True" for c in (n.get("status") or {}).get("conditions") or []))
     use_cpu = sum(v[0] for v in tp.values()) if tp else None
     use_mem = sum(v[1] for v in tp.values()) if tp else None
@@ -909,6 +980,8 @@ def r_overview(d):
             "cpu": {"alloc": alloc_cpu, "req": req_cpu, "lim": lim_cpu, "use": use_cpu},
             "mem": {"alloc": alloc_mem, "req": req_mem, "lim": lim_mem, "use": use_mem},
             "metrics": tp is not None,
+            "namespaces": sorted(per_ns.values(), key=lambda e: (-(e["ok"] + e["warn"] + e["bad"] + e["dim"]), e["name"])),
+            "nodelist": sorted(node_rows, key=lambda e: (e["ready"], e["name"])),
             "warnings": [{"ns": o["metadata"].get("namespace", ""), "reason": o.get("reason", ""), "msg": (o.get("message") or "").strip(),
                           "obj": f"{(o.get('involvedObject') or {}).get('kind', '')}/{(o.get('involvedObject') or {}).get('name', '')}",
                           "count": o.get("count") or 1, "t": ev_time(o)} for o in evs[:40]]}
@@ -968,7 +1041,8 @@ def r_action(d):
     what = {"delete": f"delete {len(items)} {KINDS.get(kind, (kind,))[0] if len(items) > 1 else items[0]['name']}",
             "scale": f"scale {items[0]['name']}", "restart": f"restart {items[0]['name']}", "trigger": f"run job from {items[0]['name']}",
             "suspend": f"suspend {items[0]['name']}", "resume": f"resume {items[0]['name']}", "cordon": f"cordon node {items[0]['name']}",
-            "uncordon": f"uncordon node {items[0]['name']}", "drain": f"drain node {items[0]['name']}"}.get(op)
+            "uncordon": f"uncordon node {items[0]['name']}", "drain": f"drain node {items[0]['name']}",
+            "image": f"change the image of {items[0]['name']}", "undo": f"roll back {items[0]['name']}"}.get(op)
     if not what:
         raise KErr("bad action")
     U.guard(d, gkey(cid), what)
@@ -997,6 +1071,13 @@ def r_action(d):
                                       json.dumps({"spec": {"suspend": op == "suspend"}})] + nsa).strip()}
     if op in ("cordon", "uncordon"):
         return {"output": kcall(cid, [op, it["name"]]).strip()}
+    if op == "image":                         # kubectl set image <kind>/<name> <container>=<image>
+        ctr, img = chk_name(d.get("container", "")), str(d.get("image", "")).strip()
+        if not IMAGE_RE.fullmatch(img):
+            raise KErr("not a valid image name")
+        return {"output": kcall(cid, ["set", "image", f"{res}/{it['name']}", f"{ctr}={img}"] + nsa).strip()}
+    if op == "undo":
+        return {"output": kcall(cid, ["rollout", "undo", f"{res}/{it['name']}"] + nsa).strip()}
     if op == "drain":
         return {"output": kcall(cid, ["drain", it["name"], "--ignore-daemonsets", "--delete-emptydir-data", "--timeout=120s"],
                                 timeout=150).strip()}
@@ -1255,6 +1336,40 @@ def node_shell_argv(cid, node, confirm=""):
     i = cmd.index("BatchMode=yes")
     del cmd[i - 1:i + 1]
     return cmd + ["-tt"] + U.target(name) + ["sh -c " + q(sh)]
+
+
+def kubectl_shell_argv(cid):
+    """A shell where `kubectl` (and `k`, `helm`) already talk to this cluster - like Lens' terminal. Local contexts:
+    bash on this computer with kubectl pinned to the context (the kubeconfig's current context is not changed).
+    SSH clusters: bash on that server with kubectl / k3s / microk8s (sudo asks in the terminal if needed)."""
+    kind, name = parse_cid(cid)
+    boot = 'exec bash --rcfile <(printf %s "$0") -i'
+    common = ("unalias kubectl k helm 2>/dev/null; alias k=kubectl; "
+              "source <(kubectl completion bash 2>/dev/null) 2>/dev/null && complete -o default -F __start_kubectl kubectl k; "
+              "PS1='\\[\\e[1;35m\\]k8s ${VX_CTX}\\[\\e[0m\\] \\w \\$ '; "
+              "printf '\\033[2mkubectl, k and helm here talk to %s - type exit to close\\033[0m\\n' \"$VX_CTX\"\n")
+    if kind == "ctx":
+        kb = kubectl_bin()
+        if not kb:
+            raise KErr("kubectl is not installed on this computer")
+        rc = (f"[ -f ~/.bashrc ] && . ~/.bashrc; VX_CTX={q(name)}; "
+              f"kubectl(){{ command {q(kb)} --context \"$VX_CTX\" \"$@\"; }}; helm(){{ command helm --kube-context \"$VX_CTX\" \"$@\"; }}; " + common)
+        bash = shutil.which("bash")
+        if not bash:
+            raise KErr("bash is not installed on this computer")
+        return [bash, "-c", boot, rc]
+    m = kmode(name)
+    pfx, hpfx = PFX[m].replace("$S", "sudo"), HELM_PFX[m].replace("$S", "sudo")
+    if pfx == "kubectl":
+        pfx = "command kubectl"
+    if hpfx == "helm":
+        hpfx = "command helm"
+    rc = (f"[ -f ~/.bashrc ] && . ~/.bashrc; {RPATH}VX_CTX={q(name)}; "
+          f"kubectl(){{ {pfx} \"$@\"; }}; helm(){{ {hpfx} \"$@\"; }}; " + common)
+    cmd = U.SSH[:]
+    i = cmd.index("BatchMode=yes")
+    del cmd[i - 1:i + 1]
+    return cmd + ["-tt"] + U.target(name) + [RPATH + "exec bash -c " + q(boot) + " " + q(rc)]
 
 
 # ---------------- files inside a pod, or on a node (kubectl exec) ----------------
