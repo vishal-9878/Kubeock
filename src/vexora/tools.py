@@ -215,7 +215,8 @@ def r_index(d):
             continue
         for dm in dd["daemons"]:
             procs += [{"server": sv, "user": dm["user"], "home": dm["home"], "id": p.get("id"), "name": p.get("name"),
-                       "status": p.get("status"), "script": p.get("script") or "", "cwd": p.get("cwd") or ""} for p in dm["procs"]]
+                       "status": p.get("status"), "script": p.get("script") or "", "cwd": p.get("cwd") or "",
+                       "restarts": p.get("restarts") or 0, "unstable": p.get("unstable") or 0, "uptime": p.get("uptime")} for p in dm["procs"]]
     with LOCK:
         cs = list(CONTAINERS.values())
     return {"containers": cs, "pm2": procs, "pages": {"docker": page_servers(lay, "docker"), "pm2": pm}, "servers": server_list()}

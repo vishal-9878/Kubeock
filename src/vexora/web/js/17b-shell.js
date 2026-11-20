@@ -123,9 +123,12 @@ function renderDash(){const x0=dashData();D.alerts=dashAlerts(x0);bell(D.alerts)
   const kpct=x.kc.length?Math.round(x.kok/Math.max(1,x.kc.length-x.kwait)*100):null;
   const kRows=x.kc.slice().sort((a,b)=>{const o={bad:0,warn:1,lock:1,wait:2,ok:3};return o[kState(K.info[a.id])]-o[kState(K.info[b.id])]}).slice(0,5).map(c=>{const st=kState(K.info[c.id]),i=K.info[c.id]||{};
       return `<div class="drow" data-k8s="${esc(c.id)}"><span class="ddot ${st==='lock'?'warn':st}"></span><div class="drt"><b>${esc(kShort(c.name))}</b><small>${st==='ok'||st==='warn'&&!i.error?esc(kVer(i.version)||'')+(i.nodes?` · ${i.ready}/${i.nodes} nodes`:i.limited?' · limited access':''):st==='wait'?'checking…':esc(kWhy(i.error))}</small></div></div>`}).join('');
-  const byServer=(list,key)=>{const m={};list.forEach(i=>{m[i.server]=m[i.server]||[0,0];m[i.server][1]++;if(key(i))m[i.server][0]++});return Object.entries(m).sort((a,b)=>b[1][1]-a[1][1]).slice(0,8)};
-  const pmBars=byServer(x.pm,p=>p.status==='online'),dkBars=byServer(x.cs,c=>c.running);
-  const bars=(list,col)=>list.length?`<div class="dbars">${list.map(([n,[a,t]])=>`<div class="dbar" title="${esc(n)}: ${a} of ${t}"><i style="height:${Math.max(8,t/Math.max(...list.map(l=>l[1][1]))*100)}%"><b style="height:${t?a/t*100:0}%;background:${col}"></b></i><span>${esc(n)}</span></div>`).join('')}</div>`:'';
+  const dkAtt=dkAttention(x.cs),pmAtt=pmAttention(x.pm);D.att={dk:dkAtt,pm:pmAtt};
+  const attList=(L,kind,okTxt,more)=>L.length?`<div class="datt">${L.slice(0,5).map((a,i)=>`<div class="drow datr" data-att="${kind}:${i}" title="Open ${esc(a.name)}"><span class="ddot ${a.lv}"></span>
+      <div class="drt"><b>${esc(a.name)}</b><small><span class="dats ${a.lv}">${esc(a.why)}</span> · ${esc(a.server)}${a.user?' · '+esc(a.user):''}</small></div>
+      <button class="icon-btn sm" data-attdo="${kind}:${i}" title="${a.act==='start'?'Start':'Restart'} ${esc(a.name)}">${ic(a.act==='start'?'play':'restart',14)}</button></div>`).join('')}
+      ${L.length>5?`<a class="dmore" data-go="${more}">+ ${L.length-5} more — open ${more==='docker'?'Docker':'PM2'} ${ic('arrowr',12)}</a>`:''}</div>`
+    :`<div class="dempty ok">${ic('check',20)}<br><b>${okTxt}</b></div>`;
   const html=`<div class="dwrap ${D.shown?'':'first'}">
   <div class="dhead"><div><h1>${hello()}${D.me&&D.me.user?', '+esc(D.me.user.split(' ')[0]):''}</h1><p>Your infrastructure at a glance — ${x.sv.length} server${x.sv.length==1?'':'s'}, ${x.kc.length} cluster${x.kc.length==1?'':'s'}.</p></div>
     <div class="dhr">${status}<span class="dupd">${D.t?'Updated '+D.t.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):''}</span><button class="icon-btn" id="drel" title="Check again">${ic('restart',16)}</button></div></div>
@@ -148,13 +151,13 @@ function renderDash(){const x0=dashData();D.alerts=dashAlerts(x0);bell(D.alerts)
   <div class="drow3">
     <div class="dc"><div class="dch"><h3>${ic('box',16)} Docker</h3><a data-go="docker">Open ${ic('arrowr',13)}</a></div>
       <div class="dstats"><div><b>${x.cs.length}</b><span>containers</span></div><div class="ok"><b>${x.cr}</b><span>running</span></div><div class="mut"><b>${x.cs.length-x.cr}</b><span>stopped</span></div><div><b>${new Set(x.cs.map(c=>c.server)).size}</b><span>servers</span></div></div>
-      ${bars(dkBars,'var(--a2)')||'<div class="dempty">No containers seen yet.</div>'}</div>
+      ${x.cs.length?`<div class="dath">Needs attention${dkAtt.length?` <span class="dcount ${dkAtt.some(a=>a.lv==='bad')?'bad':'warn'}">${dkAtt.length}</span>`:''}</div>${attList(dkAtt,'dk',`All ${x.cr} containers are running`,'docker')}`:'<div class="dempty">No containers seen yet.</div>'}</div>
     <div class="dc"><div class="dch"><h3>${ic('k8s',16)} Kubernetes health</h3><a data-go="k8s">Open ${ic('arrowr',13)}</a></div>
       ${x.kc.length?`<div class="dkh">${dRing(kpct,'healthy','#22e3a1')}<div class="dstats sm"><div class="ok"><b>${x.kok}</b><span>healthy</span></div><div class="warn"><b>${x.kwarn}</b><span>limited</span></div><div class="bad"><b>${x.kbad}</b><span>unreachable</span></div><div><b>${x.nodes[1]?x.nodes[0]+'/'+x.nodes[1]:'—'}</b><span>nodes ready</span></div></div></div>${kRows}`
         :`<div class="dempty">No clusters in your kubeconfig.<br><a data-go="k8s">Add one from a server ${ic('arrowr',12)}</a></div>`}</div>
     <div class="dc"><div class="dch"><h3>${ic('bolt',16)} PM2</h3><a data-go="pm2">Open ${ic('arrowr',13)}</a></div>
       <div class="dstats"><div><b>${x.pm.length}</b><span>processes</span></div><div class="ok"><b>${x.pon}</b><span>online</span></div><div class="mut"><b>${x.pm.length-x.pon-x.perr}</b><span>stopped</span></div><div class="bad"><b>${x.perr}</b><span>errored</span></div></div>
-      ${bars(pmBars,'var(--ok)')||'<div class="dempty">No PM2 processes seen yet.</div>'}</div>
+      ${x.pm.length?`<div class="dath">Needs attention${pmAtt.length?` <span class="dcount ${pmAtt.some(a=>a.lv==='bad')?'bad':'warn'}">${pmAtt.length}</span>`:''}</div>${attList(pmAtt,'pm',`All ${x.pon} processes are online and stable`,'pm2')}`:'<div class="dempty">No PM2 processes seen yet.</div>'}</div>
   </div></div>`;
   if(html===D.html&&el.firstElementChild)return;      // same data: leave the page alone (no flicker)
   const sy=el.scrollTop;el.innerHTML=html;el.scrollTop=sy;D.html=html;D.shown=true;
@@ -166,7 +169,33 @@ function renderDash(){const x0=dashData();D.alerts=dashAlerts(x0);bell(D.alerts)
   el.querySelectorAll('[data-srv]').forEach(b=>b.onclick=()=>wtOpen(b.dataset.srv,srvPage(b.dataset.srv)));
   el.querySelectorAll('[data-k8s]').forEach(b=>b.onclick=()=>wtOpen(b.dataset.k8s,'k8s'));
   el.querySelectorAll('[data-al]').forEach(b=>b.onclick=()=>{const a=A[+b.dataset.al];if(a.go.k8s)wtOpen(a.go.k8s,'k8s');else if(a.go.srv)wtOpen(a.go.srv,a.go.pm2?'pm2':srvPage(a.go.srv))});
+  el.querySelectorAll('[data-att]').forEach(r=>r.onclick=e=>{if(e.target.closest('[data-attdo]'))return;const [k,i]=r.dataset.att.split(':'),a=D.att[k][+i];
+    if(k==='dk')wtOpen(a.server,'docker',true,{c:a.name});else wtOpen(a.server,'pm2',true,{pu:a.user,pn:a.name})});
+  el.querySelectorAll('[data-attdo]').forEach(b=>b.onclick=e=>{e.stopPropagation();const [k,i]=b.dataset.attdo.split(':');attDo(k,D.att[k][+i])});
   const cl=el.querySelector('[data-act="clear"]');if(cl)cl.onclick=()=>{ACT.length=0;try{localStorage.removeItem('vexora.activity')}catch(_){}renderDash()}}
+// dashboard "needs attention": what is not running as it should, worst first (the rest is fine and not listed)
+function dkAttention(cs){const L=[];
+  for(const c of cs){const st=c.status||'',m=st.match(/^Exited \((\d+)\) (.+) ago/i);let lv,why,rank;
+    if(/^k8s_/.test(c.name))continue;
+    if(/^Restarting/i.test(st)){lv='bad';why='restarting again and again';rank=0}
+    else if(/\(unhealthy\)/i.test(st)){lv='warn';why='health check failing';rank=2}
+    else if(m&&m[1]!=='0'){lv='bad';why=`crashed (exit ${m[1]}) ${m[2]} ago`;rank=1}
+    else if(!c.running){lv='dim';why=m?`stopped ${m[2]} ago`:st.split(' ')[0].toLowerCase()||'stopped';rank=3}
+    else continue;
+    L.push({name:c.name,server:c.server,lv,why,rank,act:c.running||/^Restarting/i.test(st)?'restart':'start'})}
+  return L.sort((a,b)=>a.rank-b.rank||byName(a.name,b.name))}
+function pmAttention(ps){const L=[];
+  for(const p of ps){const st=p.status||'';let lv,why,rank;
+    if(/err/i.test(st)){lv='bad';why='errored';rank=0}
+    else if(st==='online'&&(p.unstable>0||p.restarts>=10)){lv='warn';why=`↻ ${p.restarts} restarts${p.unstable?` · ${p.unstable} unstable`:''}`;rank=1}
+    else if(st!=='online'){lv='dim';why=st||'stopped';rank=2}
+    else continue;
+    L.push({name:p.name,server:p.server,user:p.user,p,lv,why,rank,act:st==='online'?'restart':'start'})}
+  return L.sort((a,b)=>a.rank-b.rank||byName(a.name,b.name))}
+async function attDo(k,a){const v=a.act;
+  if(k==='dk')await palAct(`<b>${v}</b> container <code>${esc(a.name)}</code> on <b>${esc(a.server)}</b>?`,v,a.name,()=>api('/api/action',{server:a.server,name:a.name,action:v}));
+  else await palAct(`<b>pm2 ${v}</b> <code>${esc(a.name)}</code> (user <b>${esc(a.user)}</b>) on <b>${esc(a.server)}</b>?`,v,a.name,()=>api('/api/pm2_action',{...pArgs(a.p),action:v}));
+  dashLoad(true)}
 // the page a server lives on (Docker unless it is only on the PM2 page)
 function srvPage(n){const p=(D.idx||{}).pages||{};return (p.docker||[]).includes(n)||!(p.pm2||[]).includes(n)?'docker':'pm2'}
 // ---- the bell's dropdown ----

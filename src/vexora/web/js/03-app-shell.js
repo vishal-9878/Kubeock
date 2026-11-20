@@ -122,6 +122,7 @@ function openKeys(){const km=keymap(),K=k=>`<kbd>${esc(k)}</kbd>`;
 
 // ---------- what's new ----------
 const WHATSNEW=[
+  {v:'1.0.9',items:['<b>Dashboard</b>: the Docker and PM2 cards now list what needs attention — crashed, restarting, unhealthy or stopped containers, errored, restart-looping or stopped PM2 processes — worst first, with Start / Restart on each row and a click to open it; “all running” when nothing is wrong']},
   {v:'1.0.8',items:['<b>Kubernetes</b>: cluster cards show health %, running / pending / failed pods and the last check; <b>favourite</b> clusters (★, shown first) and a Kubernetes version filter; a <b>kubectl terminal</b> per cluster (<code>kubectl</code>, <code>k</code>, <code>helm</code> already set to it); the Overview lists namespaces (pods by state, requests) and nodes (health, CPU / memory, pods); drag column edges to <b>resize</b> them',
     '<b>Ctrl+K does things</b>: <code>restart api</code>, <code>stop redis</code>, <code>ssh prod</code>, <code>logs web</code>, <code>kubectl staging</code>, and opens clusters and pages',
     '<b>Group overview</b> on the servers page: combined CPU, RAM, disk and containers per group',
