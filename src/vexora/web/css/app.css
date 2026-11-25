@@ -936,3 +936,8 @@ a.btn{color:var(--fg)}
 .tmnotes{cursor:pointer;color:var(--at)}
 .tmn.t-container .tmni{color:#a78bfa}.tme.k-depends{stroke-dasharray:2 4;stroke:color-mix(in srgb,var(--mut) 80%,transparent)}
 .tme.live.k-depends,.tme.live.k-inferred{stroke-dasharray:none;stroke:var(--ok)}.tme.live.bad{stroke:var(--bad)}
+/* the terminal panel is always dark (its screen is #05060a): give its header the dark theme's colours in every theme,
+   so tab names, Snippets, toggles, split buttons, + New and Minimize stay readable in light themes */
+.tpbox{color-scheme:dark;color:#eceef6;--fg:#eceef6;--mut:#8a8fa8;--dim:#5d627a;--line:rgba(255,255,255,.07);--line2:rgba(255,255,255,.12);
+  --glass:rgba(20,23,36,.62);--glass2:rgba(30,34,52,.55);--wx:255,255,255;--dx:8,10,18;--at:#a8b4ff;--badt:#ff8aa0;--bg:#06070c;--bg2:#0b0d15}
+.tpbox .btn.ghost{color:var(--mut)}.tpbox .btn.ghost:hover{color:var(--fg);background:rgba(255,255,255,.06)}

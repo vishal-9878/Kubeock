@@ -122,6 +122,7 @@ function openKeys(){const km=keymap(),K=k=>`<kbd>${esc(k)}</kbd>`;
 
 // ---------- what's new ----------
 const WHATSNEW=[
+  {v:'1.0.12',items:['<b>Fixed:</b> in light themes the terminal\'s top bar (tab names, Snippets, Copy on select, Suggestions, split buttons, + New, Minimize) was dark on dark and could not be read']},
   {v:'1.0.11',items:['<b>Traffic map</b> for Kubernetes: Internet → Ingress → Service → pods → the services they call, with live traffic from Cilium Hubble — connections, HTTP requests and status codes, dropped packets and why — or from Prometheus\' Hubble metrics (Kubernetes header › Traffic map)',
     '<b>Traffic map</b> for Docker servers: published ports, compose depends_on, links found in container settings, and the connections open right now between containers, to outside addresses and to containers on your other servers',
     'Click anything on the map to see its pods / containers, what calls it and what it calls, with Logs, Troubleshoot and Open buttons; links found only in settings are dashed, errors and drops are red']},
