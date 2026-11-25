@@ -1,6 +1,10 @@
 name: Build installers
 
-# Push a tag like v0.1.0  ->  builds .deb, Windows setup .exe and macOS .pkg, and publishes a GitHub Release.
+# Push a tag like v0.1.0  ->  builds .deb, Windows setup .exe and macOS .pkg and publishes a GitHub Release.
+#   Each build uploads its installer straight to a *draft* release of that tag; the release is published only when
+#   every build passed (a half-built release is worse than none). No Actions artifacts are used for tags, so the
+#   artifact storage quota cannot block a release (it did for 1.0.10 / 1.0.11). Re-running a failed job replaces
+#   its file on the draft.
 # "Run workflow" by hand  ->  builds them as downloadable artifacts only (no release).
 on:
   push:
@@ -14,10 +18,30 @@ defaults:
   run:
     shell: bash
 
+env:
+  GH_TOKEN: ${{ github.token }}
+  IS_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
+
 jobs:
+  draft:
+    name: Draft release
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create the draft (or reuse it when re-running)
+        run: |
+          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+
   deb:
     name: Ubuntu / Debian (.deb)
+    needs: [draft]
+    if: ${{ !cancelled() && (needs.draft.result == 'success' || needs.draft.result == 'skipped') }}
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - name: Set version
@@ -38,12 +62,22 @@ jobs:
           adheera --version     # old names still work
           dctl --version
           test -f /usr/share/applications/vexora.desktop
+      # only vexora_*.deb goes on the release; the transitional dynakube / adheera / dctl packages are only for the
+      # APT repository (the apt job builds them again)
+      - name: Upload to the draft release
+        if: ${{ env.IS_TAG == 'true' }}
+        run: gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber "dist/vexora_${VER}_all.deb"
       - uses: actions/upload-artifact@v4
+        if: ${{ env.IS_TAG != 'true' }}
         with: { name: deb, path: dist/*.deb, retention-days: 1 }
 
   windows:
     name: Windows (setup .exe)
+    needs: [draft]
+    if: ${{ !cancelled() && (needs.draft.result == 'success' || needs.draft.result == 'skipped') }}
     runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -61,11 +95,17 @@ jobs:
           ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
           [ -f "$ISCC" ] || choco install innosetup -y --no-progress
           "$ISCC" "//DVersion=$VER" packaging/windows/vexora.iss
+      - name: Upload to the draft release
+        if: ${{ env.IS_TAG == 'true' }}
+        run: gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber dist/*.exe
       - uses: actions/upload-artifact@v4
+        if: ${{ env.IS_TAG != 'true' }}
         with: { name: windows, path: dist/*.exe, retention-days: 1 }
 
   macos:
     name: macOS ${{ matrix.arch }} (.pkg)
+    needs: [draft]
+    if: ${{ !cancelled() && (needs.draft.result == 'success' || needs.draft.result == 'skipped') }}
     strategy:
       fail-fast: false
       matrix:
@@ -73,6 +113,8 @@ jobs:
           - { os: macos-15, arch: arm64 }
           - { os: macos-15-intel, arch: x86_64 }
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -84,30 +126,32 @@ jobs:
           python3 -m pip install pyinstaller==6.11.1 pywebview==6.1
           packaging/macos/build-pkg.sh "$VER"
           build/mac/dist/vexora.app/Contents/MacOS/vexora --version
+      - name: Upload to the draft release
+        if: ${{ env.IS_TAG == 'true' }}
+        run: gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber dist/*.pkg
       - uses: actions/upload-artifact@v4
-        with:
-          name: macos-${{ matrix.arch }}
-          path: dist/*.pkg
-          retention-days: 1    # only passed on to the release job; installers live on the Releases page
+        if: ${{ env.IS_TAG != 'true' }}
+        with: { name: "macos-${{ matrix.arch }}", path: dist/*.pkg, retention-days: 1 }
 
   release:
     name: Publish release
-    # only when every build passed: a half-built release (one installer missing) is worse than none
+    # only when every build passed: a half-built release (one installer missing) is worse than none - it stays a draft
     if: ${{ startsWith(github.ref, 'refs/tags/v') && success() }}
     needs: [deb, windows, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
-        with: { path: dist, merge-multiple: true }
-      # the transitional dynakube / adheera / dctl packages are only for the APT repository (old installs move to vexora);
-      # on the Releases page it only confuses (it cannot be installed alone)
-      - run: rm -f dist/dynakube_*_all.deb dist/adheera_*_all.deb dist/dctl_*_all.deb && ls -la dist
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: dist/*
-          generate_release_notes: true
+      - name: Check all installers are there, then publish
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          have=$(gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name')
+          echo "$have"
+          for f in "vexora_${VER}_all.deb" "vexora-${VER}-macos-arm64.pkg" "vexora-${VER}-macos-x86_64.pkg"; do
+            echo "$have" | grep -qx "$f" || { echo "::error::$f is missing on the draft release"; exit 1; }
+          done
+          echo "$have" | grep -q '\.exe$' || { echo "::error::the Windows installer is missing on the draft release"; exit 1; }
+          gh release edit "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --draft=false --latest
 
   # Signed APT repository on GitHub Pages (gh-pages branch), so Ubuntu users get updates with `apt upgrade`.
   # Needs the APT_GPG_PRIVATE_KEY secret (packaging/apt/make-key.sh); skipped with a warning without it.
@@ -115,7 +159,7 @@ jobs:
     name: APT repository (GitHub Pages)
     if: ${{ startsWith(github.ref, 'refs/tags/v') && !cancelled() && needs.release.result == 'success' }}
     needs: [release]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     env:
@@ -127,11 +171,11 @@ jobs:
         run: |
           if [ -n "$APT_GPG_PRIVATE_KEY" ]; then echo "ok=1" >> "$GITHUB_OUTPUT"
           else echo "::warning::APT_GPG_PRIVATE_KEY secret is not set, so the APT repository was not updated (see README)."; fi
-      - uses: actions/download-artifact@v4
+      - name: Build the packages again (vexora + the transitional ones)
         if: steps.key.outputs.ok
-        with:
-          name: deb
-          path: debs
+        run: |
+          packaging/build-deb.sh "$(python3 packaging/version.py)"
+          mkdir -p debs && cp dist/*.deb debs/
       - name: Build and publish to gh-pages
         if: steps.key.outputs.ok
         run: |
@@ -158,11 +202,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: macos-*
-          path: pkgs
-          merge-multiple: true
+      - name: Download the macOS installers from the release
+        run: gh release download "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --pattern '*.pkg' --dir pkgs
       - name: Update Casks/vexora.rb
         run: |
           VER="${GITHUB_REF_NAME#v}"
