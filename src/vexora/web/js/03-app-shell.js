@@ -122,6 +122,9 @@ function openKeys(){const km=keymap(),K=k=>`<kbd>${esc(k)}</kbd>`;
 
 // ---------- what's new ----------
 const WHATSNEW=[
+  {v:'1.0.11',items:['<b>Traffic map</b> for Kubernetes: Internet → Ingress → Service → pods → the services they call, with live traffic from Cilium Hubble — connections, HTTP requests and status codes, dropped packets and why — or from Prometheus\' Hubble metrics (Kubernetes header › Traffic map)',
+    '<b>Traffic map</b> for Docker servers: published ports, compose depends_on, links found in container settings, and the connections open right now between containers, to outside addresses and to containers on your other servers',
+    'Click anything on the map to see its pods / containers, what calls it and what it calls, with Logs, Troubleshoot and Open buttons; links found only in settings are dashed, errors and drops are red']},
   {v:'1.0.10',items:['<b>Logs</b>: search Docker, PM2, system journal and Kubernetes pod logs on every server at once — text or regex, time range, errors only, live refresh, stack traces highlighted, export',
     '<b>Pod troubleshooter</b>: why pods crash, run out of memory, cannot pull their image, miss a ConfigMap / Secret or cannot be scheduled — with the evidence, the last run\'s logs and what to do (Kubernetes header › Troubleshoot)',
     '<b>Alerts</b> go to Telegram, Slack, Discord or any webhook; <b>maintenance mode</b> silences a server for a while; websites down, SSL certificates expiring and disks filling up are alerts too',

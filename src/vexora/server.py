@@ -256,6 +256,10 @@ from vexora import logsx as LOGSX        # logs explorer (read-only search acros
 ROUTES.update(LOGSX.ROUTES)
 from vexora import k8sdiag as K8DIAG     # pod troubleshooter (read-only)
 ROUTES.update(K8DIAG.ROUTES)
+from vexora import k8smap as K8MAP       # cluster traffic map (static + Cilium Hubble / Prometheus)
+ROUTES.update(K8MAP.ROUTES)
+from vexora import dockmap as DKMAP      # Docker traffic map (static + open connections)
+ROUTES.update(DKMAP.ROUTES)
 from vexora import alerts as ALERTS      # alert channels (Telegram / Slack / Discord / webhook) + maintenance mode
 ROUTES.update(ALERTS.ROUTES)
 from vexora import monitors as MON       # uptime monitors (HTTP + SSL expiry)

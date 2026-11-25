@@ -143,10 +143,11 @@ function k8CMenu(c){
     <div class="msep"></div>
     <div class="row" style="gap:10px;align-items:center"><span class="shield">${ic('term',18)}</span><div class="grow small"><b>kubectl terminal</b> — a shell where <code>kubectl</code>, <code>k</code> and <code>helm</code> already talk to this cluster.</div><button class="btn sm" id="kmsh">${ic('term',13)} Open</button></div>
     <div class="row" style="gap:10px;align-items:center;margin-top:8px"><span class="shield">${ic('alert',18)}</span><div class="grow small"><b>Pod troubleshooter</b> — why pods crash, run out of memory, cannot pull their image or cannot be scheduled.</div><button class="btn sm" id="kmdoc">${ic('search',13)} Check</button></div>
+    <div class="row" style="gap:10px;align-items:center;margin-top:8px"><span class="shield">${ic('activity',18)}</span><div class="grow small"><b>Traffic map</b> — Internet → Ingress → Service → pods → other services, with live traffic from Cilium Hubble.</div><button class="btn sm" id="kmtm">${ic('activity',13)} Open</button></div>
     <div class="msep"></div>
     <div class="row end" style="gap:8px">${c.type==='ctx'?`<button class="btn" id="kmhide">${c.hidden?'Show this context again':'Hide from this page'}</button>`:`<button class="btn danger" id="kmrm">${ic('x',14)} Remove cluster</button>`}
     <button class="btn ghost" id="mno">Close</button></div></div>`);
-  $('#mno').onclick=closeModal;$('#kmsh').onclick=()=>{closeModal();k8Shell(c)};if($('#kmdoc'))$('#kmdoc').onclick=()=>openPodDoctor(c.id,'');
+  $('#mno').onclick=closeModal;$('#kmsh').onclick=()=>{closeModal();k8Shell(c)};if($('#kmdoc'))$('#kmdoc').onclick=()=>openPodDoctor(c.id,'');if($('#kmtm'))$('#kmtm').onclick=()=>openTrafficMap(c.id,'');
   $('#kmprot').onclick=async()=>{try{await api('/api/k8s_cfg',{op:'protect',cid:c.id,on:!c.protected});c.protected=!c.protected;closeModal();
     toast(c.protected?`${ic('shield',14)} <b>${esc(kShort(c.name))}</b> is now protected`:`Protection removed from <b>${esc(kShort(c.name))}</b>`,'ok');S.view==='k8s'&&(K.cid?renderK8Nav():renderK8Home())}catch(e){toast(esc(e.message),'bad')}};
   $('#kmhide')&&($('#kmhide').onclick=async()=>{await api('/api/k8s_cfg',{op:c.hidden?'unhide':'hide',cid:c.id}).catch(e=>toast(esc(e.message),'bad'));c.hidden=!c.hidden;closeModal();renderK8Home();k8Infos()});
@@ -240,12 +241,13 @@ function renderK8Head(){const c=kCl(),nsd=kNamespaced()&&K.kind!=='helm';
    <label class="toggle" title="Refresh automatically"><input type="checkbox" id="k8live" ${K.live?'checked':''}><span></span>Live</label>
    <button class="btn ghost" id="k8ref" title="Refresh">${ic('restart',15)}</button>
    <button class="btn ghost" id="k8kt" title="kubectl terminal: kubectl, k and helm already set to this cluster">${ic('term',14)} kubectl</button>
+   <button class="btn ghost" id="k8tm" title="Traffic map: how requests flow from the Internet through Ingresses and Services to pods (live from Cilium Hubble)">${ic('activity',14)} Traffic map</button>
    <button class="btn ghost" id="k8doc" title="Pod troubleshooter: why pods crash, run out of memory or do not start">${ic('alert',14)} Troubleshoot</button>
    <button class="btn" id="k8new" title="Create a resource from YAML">${ic('plus',14)} Create</button>
    <button class="icon-btn" id="k8cm" title="Cluster options">${ic('more',16)}</button>
    ${(()=>{const g=!K.cr&&KNAV.find(([,a])=>a.some(([k])=>k===K.kind));return g&&g[1].length>1?`<nav class="ksub" id="k8sub">${g[1].map(([k,t])=>`<a data-kk="${k}" class="${K.kind===k?'on':''}">${t}</a>`).join('')}</nav>`:''})()}`;
   $('#k8sub')&&($('#k8sub').onclick=e=>{const a=e.target.closest('[data-kk]');if(a&&a.dataset.kk!==K.kind)kGoKind(a.dataset.kk)});
-  $('#k8back').onclick=async()=>{if(!await k8CloseD())return;if(EMBED){try{parent.wtCloseFrame(window)}catch(_){}return}k8Home()};$('#k8ref').onclick=()=>k8Load();$('#k8new').onclick=k8Create;$('#k8cm').onclick=()=>k8CMenu(c);$('#k8kt').onclick=()=>k8Shell(c);$('#k8doc').onclick=()=>openPodDoctor(c.id,kNs1());
+  $('#k8back').onclick=async()=>{if(!await k8CloseD())return;if(EMBED){try{parent.wtCloseFrame(window)}catch(_){}return}k8Home()};$('#k8ref').onclick=()=>k8Load();$('#k8new').onclick=k8Create;$('#k8cm').onclick=()=>k8CMenu(c);$('#k8kt').onclick=()=>k8Shell(c);$('#k8doc').onclick=()=>openPodDoctor(c.id,kNs1());$('#k8tm').onclick=()=>openTrafficMap(c.id,kNs1());
   $('#k8live').onchange=e=>{K.live=e.target.checked};
   $('#k8crb')&&($('#k8crb').onclick=()=>{K.cr=null;K.data=null;renderK8Head();k8Load()});
   $('#k8ns')&&($('#k8ns').onclick=e=>{e.stopPropagation();kNsPick()});
