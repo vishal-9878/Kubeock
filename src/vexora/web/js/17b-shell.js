@@ -23,7 +23,7 @@ if(!EMBED){
     rs.onpointerup=rs.onpointercancel=()=>{rs.onpointermove=null;document.body.classList.remove('sbdrag');dispatchEvent(new Event('resize'))}};
   $('#sbrs').ondblclick=()=>{sbMin(false);sbW(248)};
   $('#sb').addEventListener('click',e=>{const a=e.target.closest('[data-nav]');if(!a)return;const n=a.dataset.nav;
-    if(n==='dash')return openDash();if(n==='keys')return openKeys();if(n==='activity')return openActivity();if(n==='workflows')return openWorkflows();if(n==='deploy')return openDeploy();if(n==='vault')return openVault();if(n==='new')return openWhatsNew(WHATSNEW.slice(0,4),true);
+    if(n==='dash')return openDash();if(n==='keys')return openKeys();if(n==='activity')return openActivity();if(n==='workflows')return openWorkflows();if(n==='deploy')return openDeploy();if(n==='vault')return openVault();if(n==='cleanup')return openFleetClean();if(n==='logs')return openLogs();if(n==='alerts')return alSettings();if(n==='monitors')return openMonitors();if(n==='security')return openSecurity();if(n==='metrics')return openMetrics();if(n==='backups')return openBackups();if(n==='map')return openMap();if(n==='assistant')return openAssistant();if(n==='new')return openWhatsNew(WHATSNEW.slice(0,4),true);
     if(!EMBED&&WT.cur)wtShow(null);const t=document.querySelector(`#ptabs [data-pg="${n}"]`);if(t)t.click()});
   $('#logo').onclick=()=>openDash();
   $('#sbme').onclick=openSettings;
@@ -101,7 +101,8 @@ function dashAlerts(x){const A=[],add=(lv,t,s,go)=>A.push({lv,t,s,go}),C=alCfg()
       if(i.pods.pending)add('warn',`${kShort(c.name)}: ${i.pods.pending} pod${i.pods.pending==1?'':'s'} pending`,'Kubernetes cluster',{k8s:c.id})}});
   if(C.ctr)x.cs.forEach(c=>{const a=ctrAlert(c);if(a)add(a[0],`Container ${c.name}: ${a[1]}`,c.server,{srv:c.server})});
   x.pm.filter(p=>/err/.test(p.status||'')).forEach(p=>add('bad',`PM2 ${p.name} errored`,`${p.server} · ${p.user}`,{srv:p.server,pm2:1}));
-  const lv={bad:0,warn:1,info:2};return A.sort((a,b)=>lv[a.lv]-lv[b.lv])}
+  alMonAlerts().forEach(a=>A.push(a));
+  const lv={bad:0,warn:1,info:2};return A.filter(a=>!(a.go&&alInMaint(a.go.srv))).sort((a,b)=>lv[a.lv]-lv[b.lv])}
 
 // ---- render ----
 const hello=()=>{const h=new Date().getHours();return h<5?'Good night':h<12?'Good morning':h<17?'Good afternoon':'Good evening'};
@@ -168,7 +169,7 @@ function renderDash(){const x0=dashData();D.alerts=dashAlerts(x0);bell(D.alerts)
   el.querySelectorAll('[data-term]').forEach(b=>b.onclick=e=>{e.stopPropagation();openTerm(b.dataset.term)});
   el.querySelectorAll('[data-srv]').forEach(b=>b.onclick=()=>wtOpen(b.dataset.srv,srvPage(b.dataset.srv)));
   el.querySelectorAll('[data-k8s]').forEach(b=>b.onclick=()=>wtOpen(b.dataset.k8s,'k8s'));
-  el.querySelectorAll('[data-al]').forEach(b=>b.onclick=()=>{const a=A[+b.dataset.al];if(a.go.k8s)wtOpen(a.go.k8s,'k8s');else if(a.go.srv)wtOpen(a.go.srv,a.go.pm2?'pm2':srvPage(a.go.srv))});
+  el.querySelectorAll('[data-al]').forEach(b=>b.onclick=()=>{const a=A[+b.dataset.al];if(a.go.mon)openMonitors();else if(a.go.k8s)wtOpen(a.go.k8s,'k8s');else if(a.go.srv)wtOpen(a.go.srv,a.go.pm2?'pm2':srvPage(a.go.srv))});
   el.querySelectorAll('[data-att]').forEach(r=>r.onclick=e=>{if(e.target.closest('[data-attdo]'))return;const [k,i]=r.dataset.att.split(':'),a=D.att[k][+i];
     if(k==='dk')wtOpen(a.server,'docker',true,{c:a.name});else wtOpen(a.server,'pm2',true,{pu:a.user,pn:a.name})});
   el.querySelectorAll('[data-attdo]').forEach(b=>b.onclick=e=>{e.stopPropagation();const [k,i]=b.dataset.attdo.split(':');attDo(k,D.att[k][+i])});
@@ -211,7 +212,7 @@ function bellList(){const p=$('#bellp');if(!p)return;const A=D.alerts||[],x=dash
     <div class="bpl">${A.length?A.slice(0,30).map((a,i)=>`<div class="drow al ${a.lv}" data-bal="${i}"><span class="dali">${ic(a.lv==='bad'?'alert':'info',14)}</span><div class="drt"><b>${esc(a.t)}</b><small>${esc(a.s)}</small></div></div>`).join('')
       :`<div class="dempty ok">${ic('check',20)}<b>No alerts</b>${p.dataset.loading?'Checking…':'Every checked server and cluster looks fine.'}</div>`}</div>
     ${x.unk.length?`<div class="bpf">${x.unk.length} server${x.unk.length==1?'':'s'} not checked <button class="btn sm" data-bp="chk">${ic('restart',12)} Check all now</button></div>`:''}`;
-  p.querySelectorAll('[data-bal]').forEach(b=>b.onclick=()=>{const a=A[+b.dataset.bal];p._close();if(a.go.k8s)wtOpen(a.go.k8s,'k8s');else if(a.go.srv)wtOpen(a.go.srv,a.go.pm2?'pm2':srvPage(a.go.srv))});
+  p.querySelectorAll('[data-bal]').forEach(b=>b.onclick=()=>{const a=A[+b.dataset.bal];p._close();if(a.go.mon)openMonitors();else if(a.go.k8s)wtOpen(a.go.k8s,'k8s');else if(a.go.srv)wtOpen(a.go.srv,a.go.pm2?'pm2':srvPage(a.go.srv))});
   const d=p.querySelector('[data-bp="dash"]');if(d)d.onclick=()=>{p._close();openDash()};
   const c=p.querySelector('[data-bp="chk"]');if(c)c.onclick=()=>{p.dataset.loading='1';bellList();dashCheckAll().finally(()=>{p.dataset.loading='';bellList()})};
   const g=p.querySelector('[data-bp="cfg"]');if(g)g.onclick=()=>{p._close();alSettings()}}
@@ -223,10 +224,11 @@ function alSettings(){const C=alCfg(),num=(k,l,suf)=>`<label class="alrow"><span
    <label class="toggle" style="margin-top:6px"><input type="checkbox" id="al_ctr" ${C.ctr?'checked':''}><span></span><div>Containers that crashed (non-zero exit in the last day), keep restarting or fail their health check</div></label>
    <label class="toggle"><input type="checkbox" id="al_pod" ${C.pod?'checked':''}><span></span>Kubernetes pods failed or pending</label>
    <div class="msep"></div>
-   <label class="toggle"><input type="checkbox" id="al_notify" ${C.notify?'checked':''}><span></span><div><b>Watch in the background</b> and show a desktop notification for each new alert</div></label>
+   <label class="toggle"><input type="checkbox" id="al_notify" ${C.notify?'checked':''}><span></span><div><b>Watch in the background</b> and show a desktop notification for each new alert <small class="dim">(alert channels below are watched either way)</small></div></label>
    <label class="alrow" style="margin-left:46px"><span>Check every</span><input type="number" min="1" max="120" id="al_every" value="${C.every}"><span class="dim">minutes (connects to your servers over SSH)</span></label>
    <div class="dim small" style="margin-left:46px">${perm==='denied'?'<span class="kc-warn">Notifications are blocked for Vexora — new alerts still show in the bell and as a message here.</span>':perm==='unsupported'?'This window cannot show desktop notifications — new alerts show in the bell and as a message.':''}</div>
-   <div class="row end" style="gap:8px;margin-top:12px"><button class="btn ghost" id="altest">Test notification</button><button class="btn ghost" id="mno">Cancel</button><button class="btn primary" id="myes">${ic('check',14)} Save</button></div></div>`);
+   <div class="row end" style="gap:8px;margin-top:12px"><button class="btn ghost" id="altest">Test notification</button><button class="btn ghost" id="mno">Cancel</button><button class="btn primary" id="myes">${ic('check',14)} Save</button></div></div>`,'xwide');
+  const ax=document.createElement('div');ax.id='alx';$('#mbox .form .row.end').before(ax);alExtra();
   $('#mno').onclick=closeModal;$('#altest').onclick=()=>alNotify([{lv:'warn',t:'Test alert from Vexora',s:'Notifications work',go:{}}],true);
   $('#myes').onclick=async()=>{const n={};for(const k of ['cpu','mem','disk','diskBad','every']){const v=Math.round(+$('#al_'+k).value);if(!(v>=1&&v<=(k==='every'?120:100))){toast('Check the numbers (1–100, minutes 1–120)','bad');return}n[k]=v}
     for(const k of ['ctr','pod','notify'])n[k]=$('#al_'+k).checked;
@@ -237,16 +239,17 @@ const ALSEEN=new Set((()=>{try{return JSON.parse(localStorage.getItem('vexora.al
 const alKey=a=>a.lv+'|'+a.t.replace(/\d+(\.\d+)?%/g,'#')+'|'+a.s;     // "Disk 91%" and "Disk 92%" are the same alert
 function alNotify(list,test){for(const a of list.slice(0,5)){const body=a.s||'';
     if(window.Notification&&Notification.permission==='granted'){try{const n=new Notification((a.lv==='bad'?'⛔ ':'⚠️ ')+a.t,{body,tag:test?'vx-test':alKey(a),icon:'/logo.svg'});
-        n.onclick=()=>{window.focus();if(a.go&&a.go.k8s)wtOpen(a.go.k8s,'k8s');else if(a.go&&a.go.srv)wtOpen(a.go.srv,a.go.pm2?'pm2':srvPage(a.go.srv));n.close()}}catch(_){}}
+        n.onclick=()=>{window.focus();if(a.go&&a.go.mon)openMonitors();else if(a.go&&a.go.k8s)wtOpen(a.go.k8s,'k8s');else if(a.go&&a.go.srv)wtOpen(a.go.srv,a.go.pm2?'pm2':srvPage(a.go.srv));n.close()}}catch(_){}}
     toast(`${ic(a.lv==='bad'?'alert':'info',14)} <b>${esc(a.t)}</b>${body?' · '+esc(body):''}`,a.lv==='bad'?'bad':'info',6000)}
   if(list.length>5)toast(`…and ${list.length-5} more alerts — see the bell`,'info',6000)}
 function alCheck(){let first=false;try{first=localStorage.getItem('vexora.alseen')==null}catch(_){}
   const now=D.alerts||[],keys=now.map(alKey),fresh=first?[]:now.filter(a=>!ALSEEN.has(alKey(a)));   // the first check only learns what is already there
   ALSEEN.clear();keys.forEach(k=>ALSEEN.add(k));try{localStorage.setItem('vexora.alseen',JSON.stringify(keys))}catch(_){}
-  if(fresh.length&&alCfg().notify)alNotify(fresh)}
+  if(fresh.length&&alCfg().notify)alNotify(fresh);
+  if(fresh.length)alSend(fresh)}
 let ALT=null;
-function alWatch(){clearInterval(ALT);ALT=null;const C=alCfg();if(EMBED||!C.notify)return;
-  ALT=setInterval(async()=>{if(LOCKUI)return;await dashLoad(true);alCheck()},C.every*60000)}
+function alWatch(){clearInterval(ALT);ALT=null;const C=alCfg();if(EMBED||!(C.notify||AL.ch.some(c=>c.on)))return;
+  ALT=setInterval(async()=>{if(LOCKUI)return;await alLoadSrv();await dashLoad(true);alCheck()},C.every*60000)}
 if(!EMBED)setTimeout(alWatch,5000);
 function bell(A){const b=$('#bellc');if(!b)return;const n=A.length;b.textContent=n>9?'9+':n;b.classList.toggle('hidden',!n);b.classList.toggle('bad',A.some(a=>a.lv==='bad'))}
 
@@ -274,3 +277,8 @@ async function openDash(){if(!EMBED&&WT.cur)wtShow(null);if(!await closeDetail()
   else renderDash();await dashLoad()}
 if(!EMBED)setInterval(()=>{if(S.view==='dash'&&!document.hidden&&!LOCKUI&&!WT.cur)dashLoad()},60000);
 if(!EMBED)setTimeout(()=>{if(!D.idx&&!LOCKUI)dashLoad()},4000);   // the bell has something to show even when another page opened first
+
+// sidebar sections fold open / closed (remembered); the folded sidebar shows every item as an icon
+(()=>{let F={};try{F=JSON.parse(localStorage.getItem('vexora.sbfold')||'{}')}catch(_){}
+  const apply=()=>$$('#sb [data-sec]').forEach(h=>{const k=h.dataset.sec,n=document.querySelector(`#sb [data-secn="${k}"]`);h.classList.toggle('fold',!!F[k]);if(n)n.classList.toggle('fold',!!F[k])});
+  $$('#sb [data-sec]').forEach(h=>{h.title='Click to fold / unfold';h.onclick=()=>{const k=h.dataset.sec;F[k]=!F[k];try{localStorage.setItem('vexora.sbfold',JSON.stringify(F))}catch(_){}apply()}});apply()})();

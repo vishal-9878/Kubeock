@@ -11,7 +11,8 @@ async function openWorkflows(){
 async function wfList(){let j;try{j=await api('/api/workflow',{op:'list'})}catch(e){$('#wfl')&&($('#wfl').innerHTML=`<div class="err">${esc(e.message)}</div>`);return}
   WFX.list=j.workflows;WFX.runs=j.runs;const el=$('#wfl');if(!el)return;
   el.innerHTML=j.workflows.length?`<div class="wfcards">${j.workflows.map(w=>{const r=j.runs.find(x=>x.wid===w.id);
-      return `<div class="wfc"><div class="wfch"><b>${esc(w.name)}</b>${r?`<span class="gst ${r.status==='ok'?'ok':r.status==='running'?'warn':'bad'}" title="${esc(new Date(r.t0*1000).toLocaleString())}">${r.status==='running'?'running…':r.status==='ok'?'last run ok':'last run '+r.status}</span>`:''}</div>
+      return `<div class="wfc"><div class="wfch"><b>${esc(w.name)}</b>${r?`<span class="gst ${r.status==='ok'?'ok':r.status==='running'?'warn':'bad'}" title="${esc(new Date(r.t0*1000).toLocaleString())}">${(r.status==='running'?'running…':r.status==='ok'?'last run ok':'last run '+r.status)+(r.trigger==='schedule'?' (scheduled)':'')}</span>`:''}</div>
+        ${w.schedule&&w.schedule.on?`<div class="wfsch">${ic('clock',12)} ${esc(wfSchedText(w.schedule))}${w.next?` · <span class="dim">next ${esc(wfIn(w.next))}</span>`:''}${w.missed?` <span class="gst warn" title="Vexora was closed or the computer was asleep">missed ${esc(new Date(w.missed*1000).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}))}</span>`:''}</div>`:''}
         ${w.note?`<div class="dim small">${esc(w.note)}</div>`:''}
         <ol class="wfsteps">${w.steps.slice(0,6).map(s=>`<li>${ic(WFT[s.type][1],12)} ${esc(wfDesc(s))}</li>`).join('')}${w.steps.length>6?`<li class="dim">…${w.steps.length-6} more</li>`:''}</ol>
         <div class="row" style="gap:6px;margin-top:auto"><button class="btn primary sm" data-wfrun="${esc(w.id)}">${ic('play',12)} Run</button>${r?`<button class="btn ghost sm" data-wfsee="${esc(r.id)}">Last run</button>`:''}<span class="grow"></span>
@@ -21,9 +22,13 @@ async function wfList(){let j;try{j=await api('/api/workflow',{op:'list'})}catch
     if(b.dataset.wfrun)return wfRun(w);if(b.dataset.wfsee)return wfWatch(b.dataset.wfsee);if(b.dataset.wfed)return wfEdit(w);
     if(b.dataset.wfdup)return wfEdit({...JSON.parse(JSON.stringify(w)),id:null,name:w.name+' (copy)'});
     if(b.dataset.wfdel){closeModal();if(await confirmBox(`Delete the workflow <b>${esc(w.name)}</b>? Its steps are not run.`,'Delete',true)){try{await api('/api/workflow',{op:'delete',id:w.id});toast('Workflow deleted','ok')}catch(er){toast(esc(er.message),'bad')}}openWorkflows()}}}
+const WFD=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+function wfSchedText(c){if(!c||!c.on)return '';if(c.kind==='interval'){const m=c.minutes;return m%1440===0?`every ${m/1440} day${m>1440?'s':''}`:m%60===0?`every ${m/60} h`:`every ${m} min`}
+  const d=c.days||[];return `${d.length===7?'daily':d.join()==='0,1,2,3,4'?'weekdays':d.map(x=>WFD[x]).join(' ')} at ${c.time}`}
+function wfIn(t){const s=Math.round(t-Date.now()/1000);if(s<60)return 'in <1 min';if(s<3600)return `in ${Math.round(s/60)} min`;if(s<86400){const m=Math.round(s/60);return `in ${Math.floor(m/60)} h${m%60?` ${m%60} min`:''}`}return new Date(t*1000).toLocaleString([],{weekday:'short',hour:'2-digit',minute:'2-digit'})}
 function wfDesc(s){return s.type==='cmd'?`${s.servers.join(', ')}: ${s.cmd}`:s.type==='docker'?`${s.action} ${s.name} on ${s.server}`:s.type==='k8s'?`${s.op==='restart'?'rollout restart':'scale to '+s.replicas} ${s.ns}/${s.name} · ${kShort(String(s.cid).replace(/^(ctx|ssh):/,''))}`:`wait ${s.seconds} s`}
 // ---- editor ----
-async function wfEdit(w){w=w?JSON.parse(JSON.stringify(w)):{id:null,name:'',note:'',steps:[],stop_on_error:true};
+async function wfEdit(w){w=w?JSON.parse(JSON.stringify(w)):{id:null,name:'',note:'',steps:[],stop_on_error:true};w.schedule=Object.assign({on:false,kind:'daily',time:'02:00',days:[0,1,2,3,4,5,6],minutes:60},w.schedule||{});
   modal(`<div class="form wfm"><h3>${ic('layers',18)} ${w.id?'Edit workflow':'New workflow'}</h3><div class="dim" style="padding:10px"><span class="spin"></span> loading servers and clusters…</div></div>`,'xwide');
   await wfRefs();
   const draw=()=>{$('#mbox').innerHTML=`<div class="form wfm"><h3>${ic('layers',18)} ${w.id?'Edit workflow':'New workflow'}</h3>
@@ -31,22 +36,36 @@ async function wfEdit(w){w=w?JSON.parse(JSON.stringify(w)):{id:null,name:'',note
     <div id="wfs" class="wfedit">${w.steps.map((s,i)=>wfStepForm(s,i,w.steps.length)).join('')||'<div class="dim small" style="padding:14px">No steps yet — add one below.</div>'}</div>
     <div class="row" style="gap:6px;flex-wrap:wrap">${Object.entries(WFT).map(([k,[l,i]])=>`<button class="btn sm" data-wfadd="${k}">${ic(i,12)} ${l}</button>`).join('')}</div>
     <label class="toggle" style="margin-top:10px"><input type="checkbox" id="wfstop" ${w.stop_on_error!==false?'checked':''}><span></span>Stop at the first step that fails</label>
+    ${wfSchedForm(w.schedule)}
     <div id="wferr" class="err"></div>
     <div class="row end" style="gap:8px;margin-top:8px"><button class="btn ghost" id="wfback">Back</button><button class="btn primary" id="wfsave">${ic('check',14)} Save</button></div></div>`;
     const sync=()=>{w.name=$('#wfn').value;w.note=$('#wfnote').value;w.stop_on_error=$('#wfstop').checked;
+      const c=w.schedule;c.on=$('#wfson').checked;c.kind=$('#wfsk').value;c.time=$('#wfst').value||'02:00';c.minutes=Math.round((+$('#wfsm').value||1)*(+$('#wfsu').value));c.days=$$('[data-wday].on').map(b=>+b.dataset.wday);
       $$('#wfs [data-si]').forEach(el=>{const s=w.steps[+el.dataset.si],v=k=>{const x=el.querySelector(`[data-f="${k}"]`);return x?(x.type==='checkbox'?x.checked:x.value):undefined};
         if(s.type==='cmd'){s.servers=[...el.querySelectorAll('[data-srv]:checked')].map(x=>x.dataset.srv);s.cmd=v('cmd');s.sudo=v('sudo');s.timeout=+v('timeout')||300}
         else if(s.type==='docker'){s.server=v('server');s.name=v('name');s.action=v('action')}
         else if(s.type==='k8s'){s.cid=v('cid');s.kind=v('kind');s.ns=v('ns');s.name=v('name');s.op=v('op');s.replicas=+v('replicas')||0}
         else s.seconds=+v('seconds')||10})};
     $('#wfback').onclick=openWorkflows;
+    $('#wfson').onchange=$('#wfsk').onchange=()=>{sync();draw()};
+    $$('[data-wday]').forEach(b=>b.onclick=()=>{b.classList.toggle('on');if(!$$('[data-wday].on').length)b.classList.add('on')});
     $$('[data-wfadd]').forEach(b=>b.onclick=()=>{sync();const t=b.dataset.wfadd;
       w.steps.push(t==='cmd'?{type:t,servers:[],cmd:'',sudo:false,timeout:300}:t==='docker'?{type:t,server:WFX.srv[0]||'',name:'',action:'restart'}:t==='k8s'?{type:t,cid:(WFX.cl[0]||{}).id||'',kind:'deployments',ns:'default',name:'',op:'restart',replicas:1}:{type:'wait',seconds:10});draw()});
     $('#wfs').onclick=e=>{const b=e.target.closest('[data-sm]');if(!b)return;sync();const i=+b.dataset.i,m=b.dataset.sm;
       if(m==='up'&&i>0)[w.steps[i-1],w.steps[i]]=[w.steps[i],w.steps[i-1]];if(m==='down'&&i<w.steps.length-1)[w.steps[i+1],w.steps[i]]=[w.steps[i],w.steps[i+1]];if(m==='rm')w.steps.splice(i,1);draw()};
     $('#wfs').onchange=e=>{if(e.target.matches('[data-f="server"],[data-f="op"]')){sync();draw()}};
-    $('#wfsave').onclick=async()=>{sync();try{const j=await api('/api/workflow',{op:'save',...w});toast(`Workflow <b>${esc(j.workflow.name)}</b> saved`,'ok');openWorkflows()}catch(e){$('#wferr').textContent=e.message}}};
+    $('#wfsave').onclick=async()=>{sync();try{const j=await api('/api/workflow',{op:'save',...w});toast(`Workflow <b>${esc(j.workflow.name)}</b> saved${j.workflow.schedule.on?' · runs '+esc(wfSchedText(j.workflow.schedule)):''}`,'ok');openWorkflows()}catch(e){$('#wferr').textContent=e.message}}};
   draw()}
+function wfSchedForm(c){const u=c.minutes%1440===0?1440:c.minutes%60===0?60:1;
+  return `<div class="wfsched ${c.on?'on':''}"><label class="toggle"><input type="checkbox" id="wfson" ${c.on?'checked':''}><span></span><div><b>Run on a schedule</b> <small class="dim">— e.g. nightly cleanup, hourly health check</small></div></label>
+    <div class="row wfsrow" style="gap:8px;flex-wrap:wrap;align-items:center;${c.on?'':'display:none'}">
+      <select id="wfsk" style="width:auto"><option value="daily" ${c.kind!=='interval'?'selected':''}>At a time of day</option><option value="interval" ${c.kind==='interval'?'selected':''}>Every…</option></select>
+      <span class="${c.kind==='interval'?'hidden':''} row" style="gap:8px;align-items:center"><input id="wfst" type="time" value="${esc(c.time||'02:00')}" style="width:auto">
+        <span class="wdays">${WFD.map((d,i)=>`<button type="button" class="wday ${(c.days||[]).includes(i)?'on':''}" data-wday="${i}">${d.slice(0,2)}</button>`).join('')}</span></span>
+      <span class="${c.kind==='interval'?'':'hidden'} row" style="gap:6px;align-items:center"><input id="wfsm" type="number" min="1" value="${c.minutes/u}" style="width:80px!important">
+        <select id="wfsu" style="width:auto"><option value="1" ${u===1?'selected':''}>minutes</option><option value="60" ${u===60?'selected':''}>hours</option><option value="1440" ${u===1440?'selected':''}>days</option></select></span>
+    </div>
+    ${c.on?`<div class="dim small" style="margin-top:6px">${ic('info',12)} Runs only while Vexora is open, in this computer's time. A run missed by more than 15 min (Vexora closed, computer asleep) is skipped. Protected servers and risky commands are asked about now, on Save — that answer is used for the scheduled runs.</div>`:''}</div>`}
 function wfStepForm(s,i,n){const opt=(v,l,cur)=>`<option value="${esc(v)}" ${v===cur?'selected':''}>${esc(l)}</option>`;let body;
   if(s.type==='cmd')body=`<div class="wfsrv">${WFX.srv.map(x=>`<label><input type="checkbox" data-srv="${esc(x)}" ${s.servers.includes(x)?'checked':''}>${esc(x)}</label>`).join('')||'<span class="dim small">No servers</span>'}</div>
       <textarea data-f="cmd" class="mono" rows="2" spellcheck="false" placeholder="e.g. cd /srv/api && git pull">${esc(s.cmd)}</textarea>
@@ -83,3 +102,14 @@ async function wfWatch(rid){let open=new Set();
       ${s.output&&(open.has(i)||s.status==='failed')?`<pre class="wfout">${esc(s.output)}</pre>`:''}</div>`).join('')}</div>`;
     $('#wfr').onclick=e=>{const h=e.target.closest('[data-wo]');if(!h)return;const i=+h.dataset.wo;open.has(i)?open.delete(i):open.add(i);render(last)}};
   tick()}
+
+// ---- tell about finished scheduled runs (main window only) ----
+async function wfSchedWatch(){if(EMBED||LOCKUI)return;let j;try{j=await raw('/api/workflow',{op:'list'})}catch(_){return}if(!j||!j.runs)return;
+  let seen=null;try{const v=localStorage.getItem('vexora.wfseen');seen=v==null?null:+v}catch(_){}
+  const done=j.runs.filter(r=>r.trigger==='schedule'&&r.status!=='running'&&r.t1),top=Math.max(seen||0,Date.now()/1000-1,...done.map(r=>r.t1));
+  try{localStorage.setItem('vexora.wfseen',String(top))}catch(_){}
+  if(seen==null)return;                                    // the first look only learns what is there
+  for(const r of done.filter(r=>r.t1>seen).reverse()){const ok=r.status==='ok';
+    toast(`${ic('clock',14)} Scheduled workflow <b>${esc(r.name)}</b>: ${ok?'all steps done':esc(r.status)}`,ok?'ok':'bad',8000);
+    if(!ok&&alCfg().notify&&window.Notification&&Notification.permission==='granted'){try{const n=new Notification('⛔ Scheduled workflow failed',{body:r.name,tag:'vx-wf-'+r.id,icon:'/logo.svg'});n.onclick=()=>{window.focus();wfWatch(r.id);n.close()}}catch(_){}}}}
+if(!EMBED){setTimeout(wfSchedWatch,8000);setInterval(wfSchedWatch,60000)}

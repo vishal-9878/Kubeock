@@ -129,6 +129,183 @@ def r_cleanup(d):
     return {"rc": rc, "output": re.sub(r"@@FREE \d+\n?", "", t + err).strip(), "freed": freed}
 
 
+# ---------------- disk cleanup on many servers at once ----------------
+# scan: disks + logs + `docker system df` of every server in parallel, turned into "what can be freed" per action.
+# run:  chosen actions per server; protected servers are asked about before anything runs.
+SAFE_CLEAN = ("docker_builder", "clogs_big", "journal", "rotated", "docker_dangling")
+RISKY_CLEAN = ("docker_images", "docker_containers")
+
+
+def _fleet_one(sv):
+    try:
+        d = {}
+        for part in ("fast", "docker"):
+            d.update(r_disk({"server": sv, "part": part}))
+    except NeedSudo:
+        return {"server": sv, "need_sudo": True, "error": "sudo password needed"}
+    except Exception as e:                                  # noqa: BLE001 - one bad server must not stop the scan
+        return {"server": sv, "error": str(e)[:300]}
+    if not d.get("df"):
+        return {"server": sv, "error": "could not read the disk - server offline or SSH failed?"}
+    root = next((f for f in d.get("df", []) if f["mount"] == "/"), (d.get("df") or [None])[0])
+    dk = {x["type"]: x for x in d.get("docker") or []}
+    est = {
+        "docker_builder": (dk.get("Build Cache") or {}).get("reclaim", 0),
+        "clogs_big": sum(c["size"] for c in d.get("clogs", []) if c["size"] > 100e6),
+        "journal": max(0, d.get("journal", 0) - 200e6) if d.get("journal", 0) > 250e6 else 0,
+        "rotated": (d.get("rotated") or {}).get("size", 0),
+        "docker_images": (dk.get("Images") or {}).get("reclaim", 0),
+        "docker_containers": (dk.get("Containers") or {}).get("reclaim", 0),
+    }
+    im = dk.get("Images") or {}
+    return {"server": sv, "df": d.get("df", []), "root": root, "docker": d.get("has_docker", False), "elevated": d.get("elevated"),
+            "est": {k: int(v) for k, v in est.items()},
+            "images": {"total": im.get("total"), "active": im.get("active")}, "t": time.time()}
+
+
+def r_cleanup_fleet(d):
+    op = d.get("op", "scan")
+    known = servers()
+    if op == "scan":
+        srvs = [x for x in (d.get("servers") or known) if x in known][:100]
+        with ThreadPoolExecutor(8) as ex:
+            return {"results": list(ex.map(_fleet_one, srvs))}
+    if op == "run":
+        jobs = []
+        for j in d.get("jobs") or []:
+            acts = [a for a in (j.get("actions") or []) if a in SAFE_CLEAN + RISKY_CLEAN]
+            if j.get("server") in known and acts:
+                jobs.append((j["server"], list(dict.fromkeys(acts))))
+        if not jobs:
+            raise RemoteError("nothing chosen to clean up")
+        for sv, _ in jobs:                                  # every protected server is asked about first
+            guard(d, sv, "disk cleanup")
+        d["servers"] = [sv for sv, _ in jobs]               # names them in the activity history
+        d["action"] = ",".join(sorted({a for _, acts in jobs for a in acts}))
+
+        def one(job):
+            sv, acts = job
+            out, freed, ok = [], 0, True
+            for a in acts:
+                try:
+                    r = r_cleanup({"server": sv, "action": a, "confirm_server": d.get("confirm_server") or ""})
+                    ok = ok and r["rc"] == 0
+                    freed += max(0, r.get("freed") or 0)
+                    out.append(f"── {a}{'' if r['rc'] == 0 else ' (exit ' + str(r['rc']) + ')'}\n{r['output']}")
+                except NeedSudo:
+                    ok = False
+                    out.append(f"── {a}\nsudo password needed - unlock {sv} first")
+                    break
+                except Exception as e:                      # noqa: BLE001
+                    ok = False
+                    out.append(f"── {a}\n{e}")
+            return {"server": sv, "ok": ok, "freed": freed, "output": "\n".join(out)[-20000:]}
+        with ThreadPoolExecutor(8) as ex:
+            res = list(ex.map(one, jobs))
+        return {"results": res, "freed": sum(r["freed"] for r in res)}
+    raise RemoteError("bad op")
+
+
+# ---------------- big file finder ----------------
+# find: files over N MB under a folder (largest first). Each file gets a kind; Docker / database / system files can
+# never be deleted from here (checked again on delete). "Empty" truncates (frees space at once even while a program
+# keeps the file open); "Delete" refuses files a running program has open (fuser), since that frees nothing.
+BIG_LOCK = (("docker", r"^/var/lib/(docker|containerd)/", "managed by Docker - use Disk cleanup"),
+            ("db", r"^/var/lib/(mysql|mariadb|postgresql|pgsql|mongodb|mongo|redis|elasticsearch|opensearch|clickhouse|influxdb|cassandra|etcd|kubelet|rabbitmq)/",
+             "database / cluster data"),
+            ("system", r"^/(usr|bin|sbin|lib|lib32|lib64|libx32|boot|etc|snap|proc|sys|dev|run)/|^/var/lib/(snapd|dpkg|apt|rpm)/|^/(swapfile|swap\.img)$",
+             "system file"))
+BIG_MAX = 50
+
+
+def _elevated(s):
+    from .core import SUDO_PW
+    m = INFO.get(s, {}).get("sudo")
+    return m == "nopass" or (m == "pass" and SUDO_PW.get(s) is not None)
+
+
+def big_kind(p):
+    """-> (kind, can_delete, can_empty, hint)"""
+    if not p.startswith("/") or "\n" in p or "/../" in p + "/" or "/./" in p + "/":
+        return "bad", False, False, "bad path"
+    if re.search(r"^/var/lib/docker/containers/[0-9a-f]{64}/[0-9a-f]{64}-json\.log$", p):
+        return "clog", False, True, "container log - empty it"
+    for kind, rx, hint in BIG_LOCK:
+        if re.search(rx, p):
+            return kind, False, False, hint
+    if re.search(r"(^/var/log/|/\.pm2/logs/|\.log(\.\d+)?$|\.out$)", p):
+        return "log", True, True, "log file - empty keeps it in place"
+    if re.search(r"\.(t?gz|tar|zip|7z|bz2|xz|zst|rar|iso|img|qcow2|vmdk|sql|dump|bak|backup|old|snap)(\.\d+)?$", p, re.I):
+        return "archive", True, False, "backup / archive?"
+    if re.search(r"(^|/)core(\.\d+)?$|\.(core|hprof|dmp)$", p):
+        return "dump", True, False, "crash / heap dump"
+    return "file", True, True, ""
+
+
+def r_bigfiles(d):
+    s, op = d.get("server"), d.get("op", "find")
+    if s not in servers():
+        raise RemoteError("unknown server")
+    if op == "find":
+        path = str(d.get("path") or "/").strip() or "/"
+        if not path.startswith("/") or "\n" in path:
+            raise RemoteError("give an absolute folder, e.g. / or /home")
+        mb = max(10, min(int(d.get("min") or 1024), 1024 * 1024))
+        xdev = "-xdev " if d.get("xdev", True) else ""
+        script = (f"[ -d {q(path)} ] || {{ echo @@NODIR; exit 0; }}\n"
+                  f"echo @@DF; df -PB1 {q(path)} 2>/dev/null | awk 'NR==2{{print $6\"\\t\"$2\"\\t\"$3\"\\t\"$4}}'\n"
+                  f"echo @@FILES; $S timeout 100 find {q(path)} {xdev}\\( -path /proc -o -path /sys -o -path /dev -o -path /run \\) -prune "
+                  f"-o -type f -size +{mb}M -printf '%s\\t%T@\\t%u\\t%p\\n' 2>/dev/null | sort -rn | head -300\necho @@END\n")
+        rc, out, err = srun(s, script, timeout=130, lazy=True)     # without a sudo password: unreadable folders are skipped
+        t = text(out)
+        if "@@NODIR" in t:
+            raise RemoteError(f"{path}: no such folder on {s}")
+        if "@@END" not in t:
+            raise RemoteError((ANSI.sub("", err if isinstance(err, str) else err.decode("utf-8", "replace")).strip() or "the search did not finish")[:300])
+        df = re.search(r"@@DF\n([^\n]*)", t)
+        dfp = df[1].split("\t") if df and df[1].count("\t") == 3 else None
+        files = []
+        for line in t.split("@@FILES\n", 1)[-1].split("\n@@END")[0].splitlines():
+            parts = line.split("\t", 3)
+            if len(parts) != 4 or not parts[0].isdigit():
+                continue
+            kind, cdel, cempty, hint = big_kind(parts[3])
+            files.append({"size": int(parts[0]), "t": float(parts[1] or 0), "user": parts[2], "path": parts[3],
+                          "kind": kind, "del": cdel, "empty": cempty, "hint": hint})
+        return {"files": files, "path": path, "min": mb, "truncated": len(files) >= 300,
+                "df": {"mount": dfp[0], "size": int(dfp[1]), "used": int(dfp[2]), "free": int(dfp[3])} if dfp else None,
+                "elevated": _elevated(s), "can_sudo": INFO.get(s, {}).get("sudo") == "pass"}
+    if op in ("delete", "empty"):
+        paths = [str(x) for x in (d.get("paths") or [])][:BIG_MAX]
+        if not paths:
+            raise RemoteError("choose files")
+        for x in paths:
+            kind, cdel, cempty, hint = big_kind(x)
+            if not (cdel if op == "delete" else cempty):
+                raise RemoteError(f"{x}: cannot {op} from here ({hint})")
+        guard(d, s, f"{op} {len(paths)} file(s)")
+        lines = []
+        for i, x in enumerate(paths):
+            P = q(x)
+            act = f"$S truncate -s 0 -- {P}" if op == "empty" else f"$S rm -f -- {P}"
+            busy = (f"elif command -v fuser >/dev/null 2>&1 && $S fuser -s {P} 2>/dev/null; then echo '@@R {i} inuse'; "
+                    if op == "delete" else "")
+            lines.append(f"if ! $S test -f {P} || $S test -L {P}; then echo '@@R {i} skipped'; {busy}"
+                         f"elif {act}; then echo '@@R {i} ok'; else echo '@@R {i} failed'; fi")
+        where = q(os.path.dirname(paths[0]) or "/")             # freed space is measured on the disk the files are on
+        dfc = f"df -PB1 {where} 2>/dev/null | awk 'NR==2{{print \"@@FREE \"$4\" \"$6}}'"
+        script = dfc + "\n" + "\n".join(lines) + "\nsync; " + dfc + "\n"
+        rc, out, err = srun(s, script, timeout=300, lazy=True)
+        t = text(out)
+        st = dict(re.findall(r"@@R (\d+) (\w+)", t))
+        if "failed" in st.values() and not _elevated(s) and INFO.get(s, {}).get("sudo") == "pass":
+            raise NeedSudo(s)                               # probably root's files: ask for the password, the UI repeats
+        fr = re.findall(r"@@FREE (\d+) (\S+)", t)
+        return {"results": [{"path": x, "status": st.get(str(i), "failed")} for i, x in enumerate(paths)],
+                "freed": max(0, int(fr[-1][0]) - int(fr[0][0])) if len(fr) == 2 else None, "mount": fr[0][1] if fr else "", "error": (err if isinstance(err, str) else err.decode("utf-8", "replace")).strip()[-500:]}
+    raise RemoteError("bad op")
+
+
 # ---------------- run a command on many servers ----------------
 def r_multirun(d):
     srvs, cmd, sudo = d.get("servers") or [], (d.get("cmd") or "").strip(), bool(d.get("sudo"))

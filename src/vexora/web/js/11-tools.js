@@ -4,8 +4,8 @@ const hb=b=>fmtB(b);
 const DISKC={};let diskSeq=0;
 async function openDisk(server){
   modal(`<h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('disk',18)}</span> Disk cleanup · ${esc(server)}</h3><div id="dkstat" class="dim small" style="margin:-4px 0 10px"></div><div id="dkbody"><div class="mut" style="padding:30px 0;text-align:center"><span class="spin"></span> Analysing disk usage…</div></div>
-    <div class="row end" style="margin-top:12px"><button class="btn ghost" id="dkre" disabled>${ic('restart',14)} Refresh</button><button class="btn ghost" id="mno">Close</button></div>`,'xl');
-  $('#mno').onclick=closeModal;
+    <div class="row end" style="margin-top:12px"><a class="small" id="dkall" style="cursor:pointer;color:var(--at);margin-right:auto">All servers at once…</a><button class="btn ghost" id="dkre" disabled>${ic('restart',14)} Refresh</button><button class="btn ghost" id="mno">Close</button></div>`,'xl');
+  $('#mno').onclick=closeModal;$('#dkall').onclick=()=>{diskSeq++;openFleetClean()};
   const run=++diskSeq,alive=()=>diskSeq===run&&$('#dkbody');
   let prev=DISKC[server];
   if(!prev){try{const c=await api('/api/disk',{server,cached:1});if(c&&c.data&&c.t)prev=DISKC[server]={t:c.t*1000,d:c.data}}catch(_){}}
@@ -43,9 +43,10 @@ function renderDisk(server,d,pend){pend=pend||new Set();const wait=p=>pend.has(p
     +row(`Old rotated logs <span class="dim">· ${d.rotated.count} files (*.gz, *.1)</span>`,hb(d.rotated.size),d.rotated.count?btn('rotated','Delete'):'')
     +d.biglogs.slice(0,5).map(b=>row(`<span class="dim">big file</span>`,hb(b.size),'',esc(b.path))).join(''));
   if((d.pm2||[]).length)h+=sec('PM2 logs','bolt',d.pm2.map(p=>row(esc(p.path.replace('/.pm2/logs','')),hb(p.size),p.size>1e6?btn('pm2logs','Empty',0,p.path):'',esc(p.path))).join(''));
-  h+=sec('Biggest folders','folder',slowP?wait('slow'):(d.topdirs||[]).filter(t=>!['/var','/var/lib','/home','/opt','/srv','/root','/tmp','/usr/local'].includes(t.path)).slice(0,10).map(t=>row(`<span class="mono">${esc(t.path)}</span>`,hb(t.size),'')).join('')||'<div class="dim small">—</div>');
+  h+=sec(`Biggest folders <button class="btn sm ghost" data-bigf="1" style="margin-left:auto">${ic('search',12)} Find big files</button>`,'folder',slowP?wait('slow'):(d.topdirs||[]).filter(t=>!['/var','/var/lib','/home','/opt','/srv','/root','/tmp','/usr/local'].includes(t.path)).slice(0,10).map(t=>row(`<span class="mono">${esc(t.path)}</span>`,hb(t.size),'')).join('')||'<div class="dim small">—</div>');
   h+='</div>';
   $('#dkbody').innerHTML=h;
+  const bfb=$('#dkbody [data-bigf]');if(bfb)bfb.onclick=()=>{diskSeq++;openBigFiles(server)};
   $$('#dkbody [data-clean]').forEach(b=>b.onclick=async()=>{const a=b.dataset.clean,arg=b.dataset.arg;
     const what={docker_dangling:'remove dangling (untagged) Docker images',docker_images:'remove <b>ALL Docker images not used by a container</b> (they will be pulled again when needed)',
       docker_builder:'clear the Docker build cache',docker_containers:'<b>delete all STOPPED containers</b> (their compose/run config is gone; compose projects can recreate them with up -d)',

@@ -187,6 +187,17 @@ def r_fcompose(d):
     shown = pre.replace("$C", "docker compose")
     if op == "info":
         return {**t, "cmd": shown}
+    if op == "check" and d.get("content") is not None:          # the editor's unsaved text, checked with the project's other files
+        c = str(d["content"])
+        if len(c) > 300000:
+            raise RemoteError("the file is too big to check (300 KB)")
+        files = ["-" if x == t["path"] else x for x in t["files"]]
+        if "-" not in files:
+            files = ["-"]
+        pre2 = (f"$C --project-directory {q(t['workdir'])} " + (f"-p {q(t['project'])} " if t["project"] else "") + " ".join("-f " + q(x) for x in files))
+        b64 = base64.b64encode(c.encode()).decode()
+        rc, out, err = drun(s, f"cd {q(t['workdir'])} 2>/dev/null; printf %s {b64} | base64 -d | {pre2} config -q 2>&1", timeout=120)
+        return {**t, "cmd": shown, "valid": rc == 0, "output": (text(out) + err).strip()}
     if op == "check":
         rc, out, err = drun(s, pre + " config -q 2>&1", timeout=120)
         return {**t, "cmd": shown, "valid": rc == 0, "output": (text(out) + err).strip()}

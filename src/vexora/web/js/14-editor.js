@@ -85,6 +85,7 @@ function fbEdit(full,it){const dir=full.replace(/\/[^\/]*$/,'')||'/';
    <div class="row" style="gap:8px;margin-top:4px;flex-wrap:wrap"><button class="btn sm" id="edback">${ic('back',13)} Files</button>
      <span id="ednote" class="dim small grow"></span>
      <label class="toggle" title="Before saving, copy the current file to ${esc(it.name)}.bak.<date> next to it"><input type="checkbox" id="edbak" checked><span></span>Keep backup</label>
+     <button class="btn sm hidden" id="edval" title="Check the text in the editor with docker compose config (nothing is saved)">${ic('check',12)} Validate</button>
      <button class="btn sm hidden" id="edapply" title="Run docker compose up -d with this file (asks first)">${ic('play',12)} Apply compose</button>
      <button class="btn sm" id="edreload" title="Load the file again from the server">${ic('restart',13)} Reload</button>
      <button class="btn sm primary" id="edreview" disabled>${ic('check',13)} Review &amp; save</button></div>
@@ -96,6 +97,8 @@ function fbEdit(full,it){const dir=full.replace(/\/[^\/]*$/,'')||'/';
   $('#edreload').onclick=async()=>{if(await edLeave())edLoad()};
   $('#edreview').onclick=()=>edReview();
   $('#edapply').onclick=async()=>{if(edDirty()){toast('Save your changes first, then apply them','info');return}composePanel()};
+  $('#edval').onclick=e=>busy(e.currentTarget,async()=>{const r=await edValidate();if(!r)return;
+    if(r.valid)toast(`${ic('check',13)} The compose file is valid${edDirty()?' (not saved yet)':''}`,'ok');else edShowErr(r.output)});
   edLoad()}
 function isCompose(name,content){return /(^|[-_.])compose[^\/]*\.ya?ml$/i.test(name)||(/\.ya?ml$/i.test(name)&&/^services:\s*$/m.test(content||''))}
 async function composePanel(){const E=FB.ed;if(!E)return;const server=FB.server;
@@ -126,7 +129,7 @@ async function edLoad(){const E=FB.ed;if(!E)return;$('#edrev').classList.add('hi
   w.innerHTML='<div class="sk" style="height:62vh;border-radius:12px"></div>';$('#edreview').disabled=true;
   let j;try{j=await api('/api/fread',{server:FB.server,path:E.path})}catch(e){w.innerHTML=`<div class="note bad">${esc(e.message)}</div>`;return}
   if(FB.ed!==E)return;
-  E.orig=j.content;E.sha=j.sha;E.writable=j.writable;E.path=j.path||E.path;E.compose=isCompose(E.name,j.content);$('#edapply').classList.toggle('hidden',!E.compose);
+  E.orig=j.content;E.sha=j.sha;E.writable=j.writable;E.path=j.path||E.path;E.compose=isCompose(E.name,j.content);$('#edapply').classList.toggle('hidden',!E.compose);$('#edval').classList.toggle('hidden',!E.compose);
   const mode=await cmLoad(cmMode(E.name,E.path));
   const ro=j.writable==='no';
   const note=()=>{$('#ednote').innerHTML=[edDirty()&&'<b style="color:var(--warn)">● unsaved changes</b>',j.sudo&&`${ic('lock',12)} read with sudo`,
@@ -140,13 +143,22 @@ async function edLoad(){const E=FB.ed;if(!E)return;$('#edrev').classList.add('hi
     E.cm={getValue:()=>ta.value,refresh(){},focus:()=>ta.focus()};ta.oninput=()=>{$('#edreview').disabled=ro||!edDirty();note()};
     ta.onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key==='s'){e.preventDefault();edReview()}}}
   note()}
+// compose files: check the editor's text before it is saved
+async function edValidate(){const E=FB.ed;if(!E||!E.cm)return null;try{return await api('/api/fcompose',{server:FB.server,path:E.path,op:'check',content:E.cm.getValue()})}catch(er){toast(esc(er.message),'bad');return null}}
+function edShowErr(txt){const old=$('#edcperr');if(old)old.remove();const n=document.createElement('div');n.id='edcperr';n.className='note bad';n.style.margin='8px 0';
+  n.innerHTML=`${ic('alert',14)} <b>docker compose finds errors in this file:</b><pre class="term chrome" style="white-space:pre-wrap;margin:6px 0 0;max-height:160px;overflow:auto">${esc(txt||'')}</pre>`;const w=$('#edwrap');if(w)w.before(n);setTimeout(()=>n.isConnected&&n.remove(),30000)}
 async function edReview(){const E=FB.ed;if(!E||!E.cm||E.writable==='no')return;const content=E.cm.getValue();
   if(content===E.orig){toast('No changes to save','info',2000);return}
   let j;try{j=await api('/api/fdiff',{orig:E.orig,content,name:E.name})}catch(e){toast(esc(e.message),'bad');return}
   const r=$('#edrev');$('#edwrap').classList.add('hidden');r.classList.remove('hidden');const bak=$('#edbak').checked;
   r.innerHTML=`<div class="mut small" style="font-weight:600;letter-spacing:1px">CHANGES</div><pre class="term chrome diff">${diffHtml(j.diff)}</pre>
     <div class="note ${bak?'good':'warn'}" style="margin-top:8px">${bak?`A backup of the current file is saved next to it as <code>${esc(E.name)}.bak.&lt;date&gt;</code>.`:'<b>No backup</b> will be made (the "Keep backup" switch is off).'}${E.writable==='sudo'?' The file is saved with sudo; its owner and permissions stay the same.':' Its owner and permissions stay the same.'}</div>
+    ${E.compose?'<div id="edcpv" class="note" style="margin-top:8px"><span class="spin" style="width:10px;height:10px"></span> checking the compose file…</div>':''}
     <div class="row end" style="margin-top:8px"><button class="btn ghost" id="edback2">${ic('back',14)} Back to editor</button><button class="btn primary" id="edsave">${ic('check',15)} Save to server</button></div>`;
+  if(E.compose)edValidate().then(v=>{const n=$('#edcpv');if(!n)return;if(!v){n.remove();return}
+    n.className='note '+(v.valid?'good':'bad');n.innerHTML=v.valid?`${ic('check',14)} Valid compose file — safe to save and apply.`
+      :`${ic('alert',14)} <b>docker compose finds errors</b> — you can still save, but <i>Apply</i> will refuse to run:<pre class="term chrome" style="white-space:pre-wrap;margin:6px 0 0;max-height:160px;overflow:auto">${esc(v.output)}</pre>`;
+    if(!v.valid)$('#edsave').classList.replace('primary','danger')});
   $('#edback2').onclick=()=>{r.classList.add('hidden');$('#edwrap').classList.remove('hidden');E.cm.refresh();E.cm.focus()};
   $('#edsave').onclick=e=>edSave(e.currentTarget,content)}
 async function edSave(btn,content){const E=FB.ed;if(!E)return;

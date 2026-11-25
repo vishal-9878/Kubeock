@@ -122,6 +122,17 @@ function openKeys(){const km=keymap(),K=k=>`<kbd>${esc(k)}</kbd>`;
 
 // ---------- what's new ----------
 const WHATSNEW=[
+  {v:'1.0.10',items:['<b>Logs</b>: search Docker, PM2, system journal and Kubernetes pod logs on every server at once — text or regex, time range, errors only, live refresh, stack traces highlighted, export',
+    '<b>Pod troubleshooter</b>: why pods crash, run out of memory, cannot pull their image, miss a ConfigMap / Secret or cannot be scheduled — with the evidence, the last run\'s logs and what to do (Kubernetes header › Troubleshoot)',
+    '<b>Alerts</b> go to Telegram, Slack, Discord or any webhook; <b>maintenance mode</b> silences a server for a while; websites down, SSL certificates expiring and disks filling up are alerts too',
+    '<b>Monitors</b>: websites, APIs (status, response time, a word on the page) and SSL certificates, checked from this computer or through one of your servers',
+    '<b>Metrics</b>: CPU, memory and disk history for 7 days with charts, and a forecast of when a disk will be full',
+    '<b>Security</b>: a read-only check of every server — firewall, public ports, failed SSH logins, pending security updates, reboot needed, SSH settings, risky containers — with a score and how to fix each finding',
+    '<b>Backups</b>: PostgreSQL / MySQL / MongoDB containers, Docker volumes and folders, on a schedule, checked, old ones removed, one-click restore',
+    '<b>Infrastructure map</b>: every server, compose project, container, port, PM2 process, cluster, node and namespace on one screen',
+    '<b>Ask AI</b> (optional, off until you turn it on): questions about your infrastructure answered from read-only lookups; needs your Anthropic API key and the anthropic Python package',
+    '<b>Workflows on a schedule</b> (daily at a time or every N minutes); <b>disk cleanup on all servers at once</b>; <b>big file finder</b> with empty / delete',
+    'Compose files are checked before you save them; the sidebar is grouped into sections you can fold']},
   {v:'1.0.9',items:['<b>Dashboard</b>: the Docker and PM2 cards now list what needs attention — crashed, restarting, unhealthy or stopped containers, errored, restart-looping or stopped PM2 processes — worst first, with Start / Restart on each row and a click to open it; “all running” when nothing is wrong']},
   {v:'1.0.8',items:['<b>Kubernetes</b>: cluster cards show health %, running / pending / failed pods and the last check; <b>favourite</b> clusters (★, shown first) and a Kubernetes version filter; a <b>kubectl terminal</b> per cluster (<code>kubectl</code>, <code>k</code>, <code>helm</code> already set to it); the Overview lists namespaces (pods by state, requests) and nodes (health, CPU / memory, pods); drag column edges to <b>resize</b> them',
     '<b>Ctrl+K does things</b>: <code>restart api</code>, <code>stop redis</code>, <code>ssh prod</code>, <code>logs web</code>, <code>kubectl staging</code>, and opens clusters and pages',

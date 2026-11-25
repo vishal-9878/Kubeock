@@ -32,7 +32,7 @@ function dpDraw(){const el=$('#dpb');if(!el)return;$$('#dptabs [data-dt]').forEa
          <td>${esc(p.server)}</td><td><b style="color:${run===p.cs.length?'var(--ok)':run?'var(--warn)':'var(--bad)'}">${run}</b><span class="dim"> / ${p.cs.length} running</span></td>
          <td class="small" style="white-space:normal;max-width:260px">${imgs.slice(0,4).map(esc).join(', ')}${imgs.length>4?' …':''}</td>
          <td style="text-align:right"><div class="row end" style="gap:4px"><button class="btn primary sm" data-dc="pull" data-k="${esc(k)}" title="docker compose pull, then up -d">${ic('upload',12)} Redeploy</button>
-           <button class="btn sm" data-dc="up" data-k="${esc(k)}" title="docker compose up -d">Up</button><button class="btn sm" data-dc="recreate" data-k="${esc(k)}" title="up -d --force-recreate (whole project)">Recreate</button>
+           <button class="btn sm" data-dc="edit" data-k="${esc(k)}" title="Edit the compose file (checked before saving)">${ic('edit',12)}</button><button class="btn sm" data-dc="up" data-k="${esc(k)}" title="docker compose up -d">Up</button><button class="btn sm" data-dc="recreate" data-k="${esc(k)}" title="up -d --force-recreate (whole project)">Recreate</button>
            <button class="icon-btn sm" data-dc="open" data-k="${esc(k)}" title="Open the server">${ic('arrowr',13)}</button></div></td></tr>`}).join('')}</tbody></table></div>`
      :`<div class="empty" style="padding:40px">${DPC.q?'Nothing matches':'No Docker Compose projects found on the checked servers.'}</div>`;
     const all=$('#dpall');if(all)all.onchange=()=>{P.forEach(p=>all.checked?DPC.sel.add(p.server+'/'+p.project):DPC.sel.delete(p.server+'/'+p.project));dpDraw()};
@@ -57,6 +57,8 @@ async function dpK8s(){const todo=DPC.cl.filter(c=>!DPC.k8[c.id]);let i=0;
     if(DPC.tab==='k8s')dpDraw()}};await Promise.all([work(),work(),work()])}
 async function dpCompose(p,a,btn){const c=p.cs[0];
   if(a==='open'){closeModal();setPage('docker');wtOpen(p.server,'docker',true,{c:c.name});return}
+  if(a==='edit'){const f=(p.cs.find(x=>x.files&&x.files.length)||{}).files;if(!f){toast('The compose file of this project is not known','bad');return}
+    const path=f[0].startsWith('/')?f[0]:((c.workdir||'').replace(/\/$/,'')+'/'+f[0]);FB.server=p.server;FB.c=null;FB.q='';fbEdit(path,{name:path.split('/').pop()});return}
   const what={pull:'pull the images and redeploy (up -d)',up:'run up -d for',recreate:'recreate all containers of'}[a];
   closeModal();const ok=await confirmBox(`${what[0].toUpperCase()+what.slice(1)} <b>${esc(p.project)}</b> on <b>${esc(p.server)}</b>?`,a==='pull'?'Redeploy':a==='up'?'Up':'Recreate');openDeploy();if(!ok)return;
   dpOut(`$ docker compose ${a==='recreate'?'up -d --force-recreate':a==='pull'?'pull && up -d':'up -d'}   (${p.project} @ ${p.server})\n… running`);

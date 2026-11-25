@@ -12,7 +12,7 @@ from .servers import (PAGES, ensure_layout, export_servers, r_defaults, r_hist, 
 from .docker import (r_action, r_bulk, r_compose, r_discard, r_dres, r_dres_bulk, r_dres_rm, r_exec, r_file, r_inspect,
     r_logs, r_remove, r_save, r_sudo, r_validate)
 from .pm2 import r_pm2, r_pm2_action, r_pm2_logs, r_pm2_save, r_pm2_users
-from .tools import r_cleanup, r_cmds, r_disk, r_index, r_multirun
+from .tools import r_bigfiles, r_cleanup, r_cleanup_fleet, r_cmds, r_disk, r_index, r_multirun
 from .terminal import terminal
 from .files import (UPLOADS, _clean_path, _upname, download, download_c, r_chmod, r_cls, r_fcompose, r_fdiff, r_fread,
     r_fwrite, r_ls, r_upcheck, upload)
@@ -30,7 +30,7 @@ ROUTES = {"/api/servers": r_servers, "/api/server_add": r_server_add, "/api/serv
           "/api/scan": r_scan, "/api/stats": r_stats, "/api/hist": r_hist,"/api/sudo": r_sudo, "/api/file": r_file, "/api/validate": r_validate,
           "/api/save": r_save, "/api/discard": r_discard, "/api/action": r_action, "/api/remove": r_remove, "/api/bulk": r_bulk, "/api/dres": r_dres, "/api/dres_rm": r_dres_rm, "/api/dres_bulk": r_dres_bulk, "/api/compose": r_compose,
           "/api/logs": r_logs, "/api/inspect": r_inspect, "/api/exec": r_exec,
-          "/api/pm2": r_pm2, "/api/disk": r_disk, "/api/cleanup": r_cleanup, "/api/multirun": r_multirun, "/api/cmds": r_cmds, "/api/index": r_index, "/api/pm2_users": r_pm2_users, "/api/layout": r_layout, "/api/layout_get": lambda d: {"layout": ensure_layout()[d.get("page") if d.get("page") in PAGES else "docker"]}, "/api/pm2_action": r_pm2_action, "/api/pm2_save": r_pm2_save, "/api/pm2_logs": r_pm2_logs}
+          "/api/pm2": r_pm2, "/api/disk": r_disk, "/api/cleanup": r_cleanup, "/api/cleanup_fleet": r_cleanup_fleet, "/api/bigfiles": r_bigfiles, "/api/multirun": r_multirun, "/api/cmds": r_cmds, "/api/index": r_index, "/api/pm2_users": r_pm2_users, "/api/layout": r_layout, "/api/layout_get": lambda d: {"layout": ensure_layout()[d.get("page") if d.get("page") in PAGES else "docker"]}, "/api/pm2_action": r_pm2_action, "/api/pm2_save": r_pm2_save, "/api/pm2_logs": r_pm2_logs}
 
 
 ROUTES["/api/ls"] = r_ls
@@ -252,6 +252,22 @@ from vexora import workflows as WF        # saved multi-step runs
 ROUTES.update(WF.ROUTES)
 from vexora import vault as VAULT        # encrypted secrets + SSH keys
 ROUTES.update(VAULT.ROUTES)
+from vexora import logsx as LOGSX        # logs explorer (read-only search across servers / a cluster)
+ROUTES.update(LOGSX.ROUTES)
+from vexora import k8sdiag as K8DIAG     # pod troubleshooter (read-only)
+ROUTES.update(K8DIAG.ROUTES)
+from vexora import alerts as ALERTS      # alert channels (Telegram / Slack / Discord / webhook) + maintenance mode
+ROUTES.update(ALERTS.ROUTES)
+from vexora import monitors as MON       # uptime monitors (HTTP + SSL expiry)
+ROUTES.update(MON.ROUTES)
+from vexora import security as SECURITY  # security center (read-only checks over SSH)
+ROUTES.update(SECURITY.ROUTES)
+from vexora import metrics as METRICS    # metrics history + disk forecast
+ROUTES.update(METRICS.ROUTES)
+from vexora import backups as BACKUPS    # backup manager
+ROUTES.update(BACKUPS.ROUTES)
+from vexora import assistant as ASSIST   # AI assistant (optional, read-only tools)
+ROUTES.update(ASSIST.ROUTES)
 
 
 def _icon_path():
@@ -366,6 +382,10 @@ def main():
         raise SystemExit(f"vexora-ui: cannot listen on 127.0.0.1:{PORT} ({e.strerror}). "
                          f"Another program uses this port. Start on another one with VEXORA_PORT=9000 vexora-ui")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    WF.start_scheduler()           # scheduled workflows (only in the instance that owns the port)
+    MON.start()                    # uptime monitors
+    METRICS.start()                # metrics history sampler
+    BACKUPS.start_scheduler()      # scheduled backups
     if not IS_WIN:
         threading.Thread(target=_keeper, daemon=True).start()
 

@@ -19,7 +19,7 @@ MUT = {
     "server_add": "Add server", "server_remove": "Remove server", "server_edit": "Edit server", "servers_import": "Import servers",
     "save": "Save compose file", "discard": "Discard compose changes", "action": "Container", "remove": "Remove container",
     "bulk": "Containers (bulk)", "dres_rm": "Remove Docker resource", "dres_bulk": "Docker resources (bulk)", "compose": "Compose",
-    "pm2_action": "PM2", "pm2_save": "PM2 save", "cleanup": "Disk cleanup", "multirun": "Run command", "cmds": "Saved commands",
+    "pm2_action": "PM2", "pm2_save": "PM2 save", "cleanup": "Disk cleanup", "cleanup_fleet": "Disk cleanup (many servers)", "bigfiles": "Big files", "alerts": "Alert settings", "monitors": "Monitors", "metrics": "Metrics settings", "backups": "Backups", "multirun": "Run command", "cmds": "Saved commands",
     "fwrite": "Edit file", "chmod": "Change permissions", "tunnel": "Port forward", "settings": "Settings", "tag": "Server label",
     "protect": "Protection", "xfer": "Copy between servers", "svc_action": "System service", "db_query": "SQL query",
     "db_restore": "Restore database", "db_import": "Import database", "db_rmfile": "Delete backup file", "keep": "Keep connected",
@@ -28,10 +28,10 @@ MUT = {
     "workflow": "Workflow", "vault": "Vault", "sshkeys": "SSH keys", "deploy": "Deployment",
 }
 READ_OPS = {"list", "ls", "get", "history", "manifest", "notes", "values", "ports", "read", "status", "close", "preview",
-            "check", "show", "unlock", "lock", ""}
+            "check", "show", "unlock", "lock", "scan", "find", "notify", "summary", "now", "detect", "files", ""}
 SAFE = ("server", "servers", "name", "host", "names", "action", "op", "kind", "cid", "ns", "user", "id", "path", "dest", "src",
         "target", "image", "replicas", "project", "file", "db", "dbn", "cmd", "sql", "group", "tag", "on", "force", "to",
-        "from", "arg", "container", "release", "chart", "workflow", "step", "key", "port", "lport")
+        "from", "arg", "container", "release", "chart", "workflow", "step", "key", "port", "lport", "paths")
 NEVER = ("password", "pw", "pass", "secret", "token", "content", "yaml", "data", "value", "values", "body", "env")
 
 

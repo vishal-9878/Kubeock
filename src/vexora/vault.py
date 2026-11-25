@@ -124,7 +124,7 @@ def _save():
 
 
 def _pub(it):
-    return {k: it.get(k) for k in ("id", "name", "kind", "tags", "user", "url", "t")} | {"size": len(it.get("value") or "")}
+    return {**{k: it.get(k) for k in ("id", "name", "kind", "tags", "user", "url", "t")}, "size": len(it.get("value") or "")}
 
 
 def r_vault(d):
