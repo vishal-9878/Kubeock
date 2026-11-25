@@ -39,7 +39,7 @@ jobs:
           dctl --version
           test -f /usr/share/applications/vexora.desktop
       - uses: actions/upload-artifact@v4
-        with: { name: deb, path: dist/*.deb }
+        with: { name: deb, path: dist/*.deb, retention-days: 1 }
 
   windows:
     name: Windows (setup .exe)
@@ -62,7 +62,7 @@ jobs:
           [ -f "$ISCC" ] || choco install innosetup -y --no-progress
           "$ISCC" "//DVersion=$VER" packaging/windows/vexora.iss
       - uses: actions/upload-artifact@v4
-        with: { name: windows, path: dist/*.exe }
+        with: { name: windows, path: dist/*.exe, retention-days: 1 }
 
   macos:
     name: macOS ${{ matrix.arch }} (.pkg)
@@ -88,6 +88,7 @@ jobs:
         with:
           name: macos-${{ matrix.arch }}
           path: dist/*.pkg
+          retention-days: 1    # only passed on to the release job; installers live on the Releases page
 
   release:
     name: Publish release
