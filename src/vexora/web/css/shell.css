@@ -175,3 +175,25 @@ body.sbdrag iframe{pointer-events:none}
 .sb-sec[data-sec].fold .sb-l::after{transform:rotate(-90deg)}
 .sb-nav.fold{display:none}
 body.sbmin .sb-nav.fold{display:flex}
+/* dashboard: docker group overview (collapsible) + watched servers */
+.dgov{margin-bottom:16px}
+.dgov>summary{cursor:pointer;list-style:none;user-select:none;gap:12px}
+.dgov>summary::-webkit-details-marker{display:none}
+.dgov>summary h3{display:flex;align-items:center;gap:7px}
+.dgov>summary h3>svg:first-child{color:var(--dim);transition:transform .15s}
+.dgov[open]>summary h3>svg:first-child{transform:rotate(90deg)}
+.dgov>summary .dim{flex:1}
+.dgov:not([open])>summary{margin-bottom:0}
+.dgov .gotab,.dwatch .gotab{margin-top:6px}
+.dgov tr[data-dgrp],.dwatch tr[data-wsrv]{cursor:pointer}
+.drow3 .dwatch{grid-column:span 2}
+.dwatch td,.dwatch th{padding-left:9px;padding-right:9px}
+.dwatch td.dwa{width:1%;text-align:right}.dwatch td.dwa .icon-btn+.icon-btn{margin-left:4px}
+.dwatch .gob i{width:48px}
+.dwatch .ddot{display:inline-block;vertical-align:middle;margin-right:2px}
+.dwatch .dempty b{color:var(--fg)}
+.dwpl{max-height:52vh;overflow:auto;display:flex;flex-direction:column;gap:2px;border:1px solid var(--line);border-radius:12px;padding:6px}
+.form .dwpi{display:grid!important;grid-template-columns:20px minmax(0,1fr) minmax(0,1fr) 60px;align-items:center;gap:10px;padding:7px 10px;border-radius:9px;cursor:pointer;margin:0}
+.dwpi:hover{background:rgba(var(--wx),.05)}
+.dwpi small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dwpi>span{text-align:right}
+@media (max-width:1100px){.drow3 .dwatch{grid-column:auto}}

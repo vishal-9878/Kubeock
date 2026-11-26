@@ -65,7 +65,7 @@ button,input,select{font:inherit;color:inherit}
 .btn:hover:not(:disabled){border-color:rgba(var(--a1rgb),.6);background:rgba(var(--a1rgb),.12);transform:translateY(-1px)}
 .btn:disabled{opacity:.4;cursor:not-allowed}
 .btn.primary{background:var(--grad);border-color:transparent;color:#fff;box-shadow:0 6px 24px -6px rgba(var(--amid),.7)}
-.btn.primary:hover:not(:disabled){filter:brightness(1.1);box-shadow:0 8px 30px -6px rgba(var(--amid),.9)}
+.btn.primary:hover:not(:disabled){background:var(--grad);filter:brightness(1.1);box-shadow:0 8px 30px -6px rgba(var(--amid),.9)}
 .btn.ghost{background:transparent}
 #mrm{color:var(--badt);border-color:rgba(255,77,109,.45)}
 .btn.danger:hover:not(:disabled){border-color:var(--bad);background:rgba(255,77,109,.12);color:var(--badt)}
@@ -986,3 +986,16 @@ a.btn{color:var(--fg)}
 .kcbkl{display:flex;flex-direction:column;max-height:260px;overflow:auto}
 .kcbk{display:flex;gap:10px;align-items:center;padding:6px 2px;border-top:1px solid var(--line)}.kcbk:first-child{border-top:0}
 @media (max-width:760px){.kcr{grid-template-columns:14px 1fr}.kca,.kcx,.kcb{grid-column:2}.kcb{justify-content:flex-start}.kcg{grid-template-columns:1fr}}
+/* kubeconfig: actions at the top so they are reachable with many clusters */
+.kctop{display:flex;align-items:center;gap:12px;flex-wrap:wrap;position:sticky;top:-24px;z-index:5;margin:-24px -24px 0;padding:20px 24px 12px;background:var(--bg2);border-radius:18px 18px 0 0;border-bottom:1px solid var(--line)}
+.kctop h3{flex:1;min-width:260px;margin-bottom:0}
+.kctopb{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#kcf:not(:empty){margin-top:12px}
+#kcf{scroll-margin-top:84px}
+/* group overview: collapsible, below the servers without a group */
+.gover>summary{cursor:pointer;list-style:none;user-select:none;width:max-content;max-width:100%}
+.gover>summary::-webkit-details-marker{display:none}
+.gover>summary svg{transition:transform .15s;color:var(--dim)}
+.gover[open]>summary svg{transform:rotate(90deg)}
+.gover>summary:hover{color:var(--fg)}
+.gover:not([open])>summary{margin-bottom:0}

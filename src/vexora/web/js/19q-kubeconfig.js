@@ -4,10 +4,10 @@ const kcHome=p=>String(p||'').replace(/^\/(home|Users)\/[^/]+/,'~');
 const kcDays=d=>d==null?'':d<0?`expired ${Math.ceil(-d)} d ago`:d<1?'expires today':`${Math.floor(d)} d left`;
 const kcLv=d=>d==null?'':d<7?'bad':d<30?'warn':'ok';
 async function openKubeconfig(){
-  modal(`<div class="form kcfgm"><h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('k8s',18)}</span> Kubeconfig <span class="dim small" style="font-weight:400" id="kcsub">clusters of this computer — add, update certificates, clean up</span></h3>
+  modal(`<div class="form kcfgm"><div class="kctop"><h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('k8s',18)}</span> Kubeconfig <span class="dim small" style="font-weight:400" id="kcsub">clusters of this computer — add, update certificates, clean up</span></h3>
+      <div class="kctopb"><button class="btn ghost sm" id="kcbk">${ic('archive',14)} Backups</button><button class="btn ghost sm" id="kcre">${ic('restart',14)} Refresh</button><button class="btn primary" id="kcadd">${ic('plus',14)} Add cluster</button></div></div>
     <div id="kcf"></div><div id="kcl"><div class="dim" style="padding:20px"><span class="spin"></span> reading kubeconfig…</div></div>
-    <div class="row" style="gap:8px;margin-top:12px;align-items:center"><button class="btn ghost" id="kcbk">${ic('archive',14)} Backups</button><button class="btn ghost" id="kcre">${ic('restart',14)} Refresh</button><span class="grow"></span>
-      <button class="btn ghost" id="kco">Close</button><button class="btn primary" id="kcadd">${ic('plus',14)} Add cluster</button></div></div>`,'xwide');
+    <div class="row" style="gap:8px;margin-top:12px;align-items:center"><span class="grow"></span><button class="btn ghost" id="kco">Close</button></div></div>`,'xwide');
   $('#kco').onclick=closeModal;$('#kcadd').onclick=kcAddForm;$('#kcbk').onclick=kcBackups;$('#kcre').onclick=()=>kcLoad(true);
   $('#kcl').onclick=kcClick;await kcLoad(true)}
 async function kcLoad(force){try{KC.v=await api('/api/kubeconfig',{op:'list',force:!!force});AL.kc=KC.v.expiring}catch(e){if($('#kcl'))$('#kcl').innerHTML=`<div class="err">${esc(e.message)}</div>`;return}kcDraw()}
@@ -69,7 +69,7 @@ function kcEdit(c){const el=$('#kcf'),cert=c.auth.kind==='cert';
     <div class="kcg"><div class="full ${cert||!c.auth.renews?'':'hidden'}" id="kccertw">${kcPem('kccrt','New client certificate'+(c.cert?` <span class="dim small">now: ${kcDays(c.cert.days)}</span>`:''),'-----BEGIN CERTIFICATE-----  (client.crt)')}${kcPem('kckey','Its private key','-----BEGIN … PRIVATE KEY-----  (client.key)')}</div>
       <div class="full"><label>${c.auth.kind==='token'?'New token':'Or switch to a token'} <span class="dim small">(replaces the user's current login)</span></label><input id="kctok" type="password" autocomplete="off" spellcheck="false" placeholder="${c.auth.kind==='token'?'paste the new token':'service-account or OIDC token'}"></div></div>
     <div class="row" style="gap:8px;margin-top:10px;align-items:center"><span class="grow err small" id="kcfe"></span><button class="btn ghost" id="kcfc">Cancel</button><button class="btn primary" id="kcsave">${ic('check',14)} Save changes</button></div></div>`;
-  kcFiles(el);el.scrollIntoView({block:'nearest'});const close=()=>{el.innerHTML=''};$('#kcfx').onclick=close;$('#kcfc').onclick=close;
+  kcFiles(el);el.scrollIntoView({block:'start',behavior:'smooth'});const close=()=>{el.innerHTML=''};$('#kcfx').onclick=close;$('#kcfc').onclick=close;
   $('#kcrn').onclick=async()=>{const n=$('#kcnm').value.trim();if(!n||n===c.name)return;try{await api('/api/kubeconfig',{op:'rename',path:c.path,ctx:c.name,new:n});toast(`Renamed to <b>${esc(n)}</b>`,'ok');kcChanged()}catch(er){$('#kcfe').textContent=er.message}};
   $('#kcsave').onclick=async()=>{const b=$('#kcsave'),d={op:'update',path:c.path,ctx:c.name,ca:$('#kcca').value,cert:$('#kccrt').value,key:$('#kckey').value,token:$('#kctok').value};
     if($('#kcsv').value.trim()!==c.server)d.server=$('#kcsv').value.trim();if($('#kcns').value.trim()!==c.namespace)d.namespace=$('#kcns').value.trim();
@@ -82,7 +82,7 @@ function kcAddForm(){const el=$('#kcf'),v=KC.v||{};let chk=null;
     <div class="kcmode"><label class="kcradio"><input type="radio" name="kcmode" value="file" checked><div><b>Its own file</b> <span class="kctag ok">recommended</span><div class="dim small">saved in <code>${esc(kcHome(v.dir||'~/.kube/configs'))}</code> — easy to update or remove later, other clusters are never touched</div></div></label>
       <label class="kcradio"><input type="radio" name="kcmode" value="merge"><div><b>Into ${esc(kcHome(((v.files||[])[0]||{}).path||'~/.kube/config'))}</b><div class="dim small">merged into your main file (backed up first)</div></div></label></div>
     <div class="row" style="gap:8px;margin-top:10px;align-items:center"><span class="grow err small" id="kcfe"></span><button class="btn ghost" id="kcfc">Cancel</button><button class="btn primary" id="kcsave" disabled>${ic('plus',14)} Add</button></div></div>`;
-  kcFiles(el);el.scrollIntoView({block:'nearest'});const close=()=>{el.innerHTML=''};$('#kcfx').onclick=close;$('#kcfc').onclick=close;
+  kcFiles(el);el.scrollIntoView({block:'start',behavior:'smooth'});const close=()=>{el.innerHTML=''};$('#kcfx').onclick=close;$('#kcfc').onclick=close;
   const ren=()=>{const r={};el.querySelectorAll('[data-kcren]').forEach(i=>{if(i.value.trim()&&i.value.trim()!==i.dataset.kcren)r[i.dataset.kcren]=i.value.trim()});return r};
   let tm=null;const check=async()=>{const txt=$('#kcin').value;$('#kcfe').textContent='';if(!txt.trim()){$('#kcchk').innerHTML='';$('#kcsave').disabled=true;return}
     try{chk=await api('/api/kubeconfig',{op:'check',content:txt,renames:ren()})}catch(er){chk=null;$('#kcchk').innerHTML=`<div class="err small">${esc(er.message)}</div>`;$('#kcsave').disabled=true;return}

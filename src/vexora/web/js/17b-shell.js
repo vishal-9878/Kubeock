@@ -73,6 +73,51 @@ function chart(){const pts=DH.filter(x=>Date.now()-x.t<3600e3&&(x.cpu!=null||x.m
     <g class="dgrid">${grid}</g><path d="${area('mem')}" fill="url(#dcg2)"/><path d="${line('mem')}" class="dl" stroke="#8b5cf6"/><path d="${area('cpu')}" fill="url(#dcg1)"/><path d="${line('cpu')}" class="dl" stroke="#1ea7ff"/><g class="dtick">${tick}</g></svg></div>`}
 
 // ---- the numbers ----
+const dWatch=()=>{try{const w=JSON.parse(localStorage.getItem('vexora.watch')||'[]');return Array.isArray(w)?w:[]}catch(_){return []}};
+function dWatchSet(w){try{localStorage.setItem('vexora.watch',JSON.stringify(w))}catch(_){}}
+// numbers of a set of servers from the last check (dashboard): online, CPU/RAM averages, fullest disk, containers, PM2
+function dStats(names){const j=D.idx||{servers:[],containers:[],pm2:[]},set=new Set(names),ss=j.servers.filter(s=>set.has(s.name));
+  const up=ss.filter(s=>!OFF.includes(s.state)&&s.state!=='unknown'),off=ss.filter(s=>OFF.includes(s.state));
+  const avg=f=>{const v=up.map(s=>f(s.m||{})).filter(x=>x!=null);return v.length?v.reduce((a,b)=>a+b,0)/v.length:null};
+  const disk=up.map(s=>[s,(s.m||{}).disk]).filter(x=>x[1]!=null).sort((a,b)=>b[1]-a[1])[0]||null;
+  const hot=up.map(s=>[s,cpuPct(s.m)]).filter(x=>x[1]!=null).sort((a,b)=>b[1]-a[1])[0]||null;
+  const cs=(j.containers||[]).filter(c=>set.has(c.server));let run=cs.filter(c=>c.running).length,tot=cs.length;
+  if(!tot)for(const s of up){const m=s.m||{};if(m.all!=null){run+=m.run||0;tot+=m.all}}
+  const pm=(j.pm2||[]).filter(x=>set.has(x.server));
+  return {ss,n:names.length,up:up.length,off:off.length,unk:ss.length-up.length-off.length,cpu:avg(m=>cpuPct(m)),mem:avg(m=>m.mem),disk,hot,run,tot,
+    pon:pm.filter(x=>x.status==='online').length,ptot:pm.length,perr:pm.filter(x=>/err/.test(x.status||'')).length}}
+function dGroups(){const L=D.lay;if(!L||!L.groups||!L.groups.length)return'';const top=L.groups.filter(g=>!g.parent);if(!top.length)return'';
+  let open=true;try{open=localStorage.getItem('vexora.dgover')!=='0'}catch(_){}
+  const rows=top.map(g=>[g,dStats(gAll(L,g))]);
+  return `<details class="dc dgov" ${open?'open':''}><summary class="dch"><h3>${ic('chev',14)} ${ic('box',16)} Docker group overview <span class="gcount">${top.length}</span></h3><span class="dim small">combined numbers from the last check</span><a data-go="docker">Open ${ic('arrowr',13)}</a></summary>
+   <div class="gotab"><table><thead><tr><th>Group</th><th>Online</th><th>Avg CPU</th><th>Avg RAM</th><th>Fullest disk</th><th>Containers running</th><th>Busiest</th></tr></thead><tbody>
+   ${rows.map(([g,x])=>`<tr data-dgrp="${esc(g.name)}" title="Open ${esc(g.name)}"><td><span class="godot" style="background:${g.color?TAGC[g.color]:avColor(g.name)}"></span><b>${esc(g.name)}</b></td>
+     <td><b style="color:${x.off?'var(--bad)':x.up?'var(--ok)':'var(--dim)'}">${x.up}</b><span class="dim"> / ${x.n}</span>${x.off?` <span class="gst bad">${x.off} off</span>`:''}${x.unk&&!x.up?` <span class="dim small">not checked</span>`:''}</td>
+     <td>${gBar(x.cpu)}</td><td>${gBar(x.mem)}</td><td>${x.disk?gBar(x.disk[1]):'<span class="dim">—</span>'}</td>
+     <td>${x.tot?`<b>${x.run}</b><span class="dim"> / ${x.tot}</span>${x.tot-x.run?` <span style="color:var(--warn)">· ${x.tot-x.run} stopped</span>`:''}`:'<span class="dim">—</span>'}</td>
+     <td>${x.hot?`<span class="dim">${esc(x.hot[0].name)}</span> ${Math.round(clamp(x.hot[1]))}%`:'<span class="dim">—</span>'}</td></tr>`).join('')}</tbody></table></div></details>`}
+function dWatched(){const w=dWatch(),j=D.idx||{servers:[]},by=Object.fromEntries(j.servers.map(s=>[s.name,s]));
+  const head=`<div class="dch"><h3>${ic('activity',16)} Watched servers ${w.length?`<span class="gcount">${w.length}</span>`:''}</h3><a data-wpick>${ic('edit',13)} ${w.length?'Change':'Choose servers'}</a></div>`;
+  if(!w.length)return `<div class="dc dwatch">${head}<div class="dempty">${ic('activity',22)}<br><b>Keep an eye on the servers that matter</b><br>Pick a few servers — they are checked every minute while the dashboard is open, even when the status check is off.<br><button class="btn primary sm" data-wpick style="margin-top:12px">${ic('plus',13)} Choose servers</button></div></div>`;
+  const rows=w.map(n=>{const s=by[n];if(!s)return `<tr class="dwgone"><td colspan="6"><span class="ddot dim"></span> <b>${esc(n)}</b> <span class="dim small">— not in Vexora any more</span></td><td class="dwa"><button class="icon-btn sm" data-wdel="${esc(n)}" title="Stop watching">${ic('x',13)}</button></td></tr>`;
+    const x=dStats([n]),st=OFF.includes(s.state)?'bad':s.state==='unknown'?'dim':s.state==='need_password'?'warn':'ok',m=s.m||{};
+    return `<tr data-wsrv="${esc(n)}" title="Open ${esc(n)}"><td><span class="ddot ${st}"></span> <b title="${esc(String(s.host||''))}">${esc(n)}</b>${st==='bad'?` <span class="gst bad">${esc(s.state==='no_access'?'no access':s.state)}</span>`:st==='dim'?' <span class="dim small">checking…</span>':''}</td>
+      <td>${gBar(cpuPct(m))}</td><td>${gBar(m.mem)}</td><td>${gBar(m.disk)}</td>
+      <td>${x.tot?`<b>${x.run}</b><span class="dim"> / ${x.tot}</span>${x.tot-x.run?` <span style="color:var(--warn)">· ${x.tot-x.run} stopped</span>`:''}`:'<span class="dim">—</span>'}</td>
+      <td>${x.ptot?`<b>${x.pon}</b><span class="dim"> / ${x.ptot}</span>${x.perr?` <span class="gst bad">${x.perr} errored</span>`:''}`:'<span class="dim">—</span>'}</td>
+      <td class="dwa"><button class="icon-btn sm" data-term="${esc(n)}" title="Open a terminal">${ic('term',14)}</button><button class="icon-btn sm" data-wdel="${esc(n)}" title="Stop watching">${ic('x',13)}</button></td></tr>`}).join('');
+  return `<div class="dc dwatch">${head}<div class="gotab"><table><thead><tr><th>Server</th><th>CPU</th><th>RAM</th><th>Disk</th><th>Containers</th><th>PM2</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>`}
+function dWatchPick(){const j=D.idx||{servers:[],pages:{docker:[],pm2:[]}},all=[...new Set([...(j.pages.docker||[]),...(j.pages.pm2||[])])].sort(byName),cur=new Set(dWatch());
+  const by=Object.fromEntries(j.servers.map(s=>[s.name,s]));
+  modal(`<div class="form"><h3>${ic('activity',18)} Watched servers</h3><p class="dim small" style="margin-top:-6px">Shown on the dashboard and checked every minute while it is open.</p>
+    <div class="search" style="margin:8px 0"><span>${ic('search',14)}</span><input id="dwq" placeholder="Filter servers…" autocomplete="off"></div>
+    <div class="dwpl" id="dwpl">${all.map(n=>`<label class="dwpi" data-n="${esc(n.toLowerCase()+' '+String((by[n]||{}).host||'').toLowerCase())}"><input type="checkbox" value="${esc(n)}" ${cur.has(n)?'checked':''}><b>${esc(n)}</b><small class="dim mono">${esc(String((by[n]||{}).host||'').split('@').pop())}</small><span class="dim small">${(j.pages.pm2||[]).includes(n)?'PM2':'Docker'}</span></label>`).join('')||'<div class="dim">No servers yet.</div>'}</div>
+    <div class="row" style="gap:8px;margin-top:14px;align-items:center"><span class="dim small" id="dwn"></span><span class="grow"></span><button class="btn ghost" id="dwc">Cancel</button><button class="btn primary" id="dws">${ic('check',14)} Save</button></div></div>`);
+  const cnt=()=>{$('#dwn').textContent=$$('#dwpl input:checked').length+' selected'};cnt();
+  $('#dwpl').onchange=cnt;$('#dwc').onclick=closeModal;
+  $('#dwq').oninput=e=>{const q=e.target.value.toLowerCase().trim();$$('#dwpl .dwpi').forEach(l=>l.style.display=!q||l.dataset.n.includes(q)?'':'none')};
+  $('#dws').onclick=()=>{const keep=dWatch().filter(n=>!all.includes(n)),w=[...keep,...$$('#dwpl input:checked').map(i=>i.value)];dWatchSet(w);closeModal();D.html='';renderDash();dashLoad(true)}}
+document.addEventListener('toggle',e=>{const d=e.target;if(d.classList&&d.classList.contains('dgov'))try{localStorage.setItem('vexora.dgover',d.open?'1':'0')}catch(_){}},true);
 function dashData(){const j=D.idx||{servers:[],containers:[],pm2:[],pages:{docker:[],pm2:[]}};
   const onPage=new Set([...(j.pages.docker||[]),...(j.pages.pm2||[])]),sv=j.servers.filter(s=>onPage.has(s.name));
   const on=sv.filter(s=>!OFF.includes(s.state)&&s.state!=='unknown'),off=sv.filter(s=>OFF.includes(s.state)),unk=sv.filter(s=>s.state==='unknown');
@@ -149,16 +194,12 @@ function renderDash(){const x0=dashData();D.alerts=dashAlerts(x0);bell(D.alerts)
     <div class="dc"><div class="dch"><h3>Recent activity</h3>${ACT.length?'<a data-act="clear">Clear</a>':''}</div>${actRows}</div>
     <div class="dc" id="dalerts"><div class="dch"><h3>Alerts ${A.length?`<span class="dcount ${bad?'bad':'warn'}">${A.length}</span>`:''}</h3></div>${alRows}</div>
   </div>
+  ${dGroups()}
   <div class="drow3">
-    <div class="dc"><div class="dch"><h3>${ic('box',16)} Docker</h3><a data-go="docker">Open ${ic('arrowr',13)}</a></div>
-      <div class="dstats"><div><b>${x.cs.length}</b><span>containers</span></div><div class="ok"><b>${x.cr}</b><span>running</span></div><div class="mut"><b>${x.cs.length-x.cr}</b><span>stopped</span></div><div><b>${new Set(x.cs.map(c=>c.server)).size}</b><span>servers</span></div></div>
-      ${x.cs.length?`<div class="dath">Needs attention${dkAtt.length?` <span class="dcount ${dkAtt.some(a=>a.lv==='bad')?'bad':'warn'}">${dkAtt.length}</span>`:''}</div>${attList(dkAtt,'dk',`All ${x.cr} containers are running`,'docker')}`:'<div class="dempty">No containers seen yet.</div>'}</div>
+    ${dWatched()}
     <div class="dc"><div class="dch"><h3>${ic('k8s',16)} Kubernetes health</h3><a data-go="k8s">Open ${ic('arrowr',13)}</a></div>
       ${x.kc.length?`<div class="dkh">${dRing(kpct,'healthy','#22e3a1')}<div class="dstats sm"><div class="ok"><b>${x.kok}</b><span>healthy</span></div><div class="warn"><b>${x.kwarn}</b><span>limited</span></div><div class="bad"><b>${x.kbad}</b><span>unreachable</span></div><div><b>${x.nodes[1]?x.nodes[0]+'/'+x.nodes[1]:'—'}</b><span>nodes ready</span></div></div></div>${kRows}`
         :`<div class="dempty">No clusters in your kubeconfig.<br><a data-go="k8s">Add one from a server ${ic('arrowr',12)}</a></div>`}</div>
-    <div class="dc"><div class="dch"><h3>${ic('bolt',16)} PM2</h3><a data-go="pm2">Open ${ic('arrowr',13)}</a></div>
-      <div class="dstats"><div><b>${x.pm.length}</b><span>processes</span></div><div class="ok"><b>${x.pon}</b><span>online</span></div><div class="mut"><b>${x.pm.length-x.pon-x.perr}</b><span>stopped</span></div><div class="bad"><b>${x.perr}</b><span>errored</span></div></div>
-      ${x.pm.length?`<div class="dath">Needs attention${pmAtt.length?` <span class="dcount ${pmAtt.some(a=>a.lv==='bad')?'bad':'warn'}">${pmAtt.length}</span>`:''}</div>${attList(pmAtt,'pm',`All ${x.pon} processes are online and stable`,'pm2')}`:'<div class="dempty">No PM2 processes seen yet.</div>'}</div>
   </div></div>`;
   if(html===D.html&&el.firstElementChild)return;      // same data: leave the page alone (no flicker)
   const sy=el.scrollTop;el.innerHTML=html;el.scrollTop=sy;D.html=html;D.shown=true;
@@ -168,6 +209,11 @@ function renderDash(){const x0=dashData();D.alerts=dashAlerts(x0);bell(D.alerts)
   el.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{const t=document.querySelector(`#ptabs [data-pg="${b.dataset.go}"]`);t&&t.click()});
   el.querySelectorAll('[data-term]').forEach(b=>b.onclick=e=>{e.stopPropagation();openTerm(b.dataset.term)});
   el.querySelectorAll('[data-srv]').forEach(b=>b.onclick=()=>wtOpen(b.dataset.srv,srvPage(b.dataset.srv)));
+  el.querySelectorAll('[data-wsrv]').forEach(b=>b.onclick=e=>{if(e.target.closest('button'))return;wtOpen(b.dataset.wsrv,srvPage(b.dataset.wsrv))});
+  el.querySelectorAll('[data-wpick]').forEach(b=>b.onclick=dWatchPick);
+  el.querySelectorAll('[data-wdel]').forEach(b=>b.onclick=e=>{e.stopPropagation();dWatchSet(dWatch().filter(n=>n!==b.dataset.wdel));D.html='';renderDash()});
+  el.querySelectorAll('[data-dgrp]').forEach(r=>r.onclick=()=>{const t=document.querySelector('#ptabs [data-pg="docker"]');if(t){S.hgNext=r.dataset.dgrp;t.click()}});
+  el.querySelectorAll('.dgov>summary a').forEach(a=>a.addEventListener('click',e=>e.preventDefault()));
   el.querySelectorAll('[data-k8s]').forEach(b=>b.onclick=()=>wtOpen(b.dataset.k8s,'k8s'));
   el.querySelectorAll('[data-al]').forEach(b=>b.onclick=()=>{const a=A[+b.dataset.al];if(a.go.kc)openKubeconfig();else if(a.go.mon)openMonitors();else if(a.go.k8s)wtOpen(a.go.k8s,'k8s');else if(a.go.srv)wtOpen(a.go.srv,a.go.pm2?'pm2':srvPage(a.go.srv))});
   el.querySelectorAll('[data-att]').forEach(r=>r.onclick=e=>{if(e.target.closest('[data-attdo]'))return;const [k,i]=r.dataset.att.split(':'),a=D.att[k][+i];
@@ -203,11 +249,11 @@ function srvPage(n){const p=(D.idx||{}).pages||{};return (p.docker||[]).includes
 function bellOpen(){let p=$('#bellp');if(p){p._close();return}
   p=document.createElement('div');p.id='bellp';p.className='bellp';document.body.appendChild(p);
   const r=$('#topbell').getBoundingClientRect();p.style.top=(r.bottom+8)+'px';p.style.right=Math.max(8,innerWidth-r.right)+'px';
-  const close=()=>{p.remove();removeEventListener('pointerdown',off,true);removeEventListener('keydown',k,true)};p._close=close;
+  const close=()=>{p.remove();setTimeout(()=>bell(D.alerts||[]));removeEventListener('pointerdown',off,true);removeEventListener('keydown',k,true)};p._close=close;
   const off=e=>{if(!p.contains(e.target)&&!e.target.closest('#topbell'))close()};const k=e=>{if(e.key==='Escape'){e.stopPropagation();close()}};
   setTimeout(()=>{addEventListener('pointerdown',off,true);addEventListener('keydown',k,true)});
-  p.dataset.loading='1';bellList();dashLoad().finally(()=>{p.dataset.loading='';bellList()})}
-function bellList(){const p=$('#bellp');if(!p)return;const A=D.alerts||[],x=dashData();
+  p.dataset.loading='1';bellList();bellSeen();dashLoad().finally(()=>{p.dataset.loading='';bellList();bellSeen()})}
+function bellList(){const p=$('#bellp');if(!p)return;const A=D.alerts||[],x=dashData();if(!p.dataset.loading)bellSeen();
   p.innerHTML=`<div class="bph"><b>Alerts</b>${A.length?`<span class="dcount ${A.some(a=>a.lv==='bad')?'bad':'warn'}">${A.length}</span>`:''}${p.dataset.loading?'<span class="spin" style="margin-left:6px"></span>':''}<button class="icon-btn sm" data-bp="cfg" title="Alert settings: thresholds, desktop notifications">${ic('cog',14)}</button><a data-bp="dash">Dashboard ${ic('arrowr',12)}</a></div>
     <div class="bpl">${A.length?A.slice(0,30).map((a,i)=>`<div class="drow al ${a.lv}" data-bal="${i}"><span class="dali">${ic(a.lv==='bad'?'alert':'info',14)}</span><div class="drt"><b>${esc(a.t)}</b><small>${esc(a.s)}</small></div></div>`).join('')
       :`<div class="dempty ok">${ic('check',20)}<b>No alerts</b>${p.dataset.loading?'Checking…':'Every checked server and cluster looks fine.'}</div>`}</div>
@@ -251,7 +297,10 @@ let ALT=null;
 function alWatch(){clearInterval(ALT);ALT=null;const C=alCfg();if(EMBED||!(C.notify||AL.ch.some(c=>c.on)))return;
   ALT=setInterval(async()=>{if(LOCKUI)return;await alLoadSrv();await dashLoad(true);alCheck()},C.every*60000)}
 if(!EMBED)setTimeout(alWatch,5000);
-function bell(A){const b=$('#bellc');if(!b)return;const n=A.length;b.textContent=n>9?'9+':n;b.classList.toggle('hidden',!n);b.classList.toggle('bad',A.some(a=>a.lv==='bad'))}
+const BSEEN=new Set((()=>{try{return JSON.parse(localStorage.getItem('vexora.bellseen')||'[]')}catch(_){return []}})());
+function bellSeen(){const k=(D.alerts||[]).map(alKey);BSEEN.clear();k.forEach(x=>BSEEN.add(x));try{localStorage.setItem('vexora.bellseen',JSON.stringify(k))}catch(_){}bell(D.alerts||[])}
+function bell(A){const b=$('#bellc');if(!b)return;const U=$('#bellp')?[]:A.filter(a=>!BSEEN.has(alKey(a))),n=U.length;   // only new alerts; seen ones stay in the list
+  b.textContent=n>9?'9+':n;b.classList.toggle('hidden',!n);b.classList.toggle('bad',U.some(a=>a.lv==='bad'))}
 
 // ---- load ----
 // cluster answers for the dashboard: missing ones (or all on Refresh), 4 at a time; each answer replaces
@@ -265,9 +314,9 @@ async function dashK8s(force){if(K.kubectl===false)return;const list=K.clusters.
 async function dashCheckAll(){try{await Promise.all(['docker','pm2'].map(pg=>api('/api/servers',{page:pg,check:true})))}catch(e){toast(esc(e.message),'bad')}
   await dashLoad(true)}
 async function dashLoad(force){if(D.loading)return;D.loading=true;
-  try{const [j]=await Promise.all([api('/api/index',{force:!!force}),
+  try{const [j,lay]=await Promise.all([api('/api/index',{force:!!force,watch:dWatch()}),api('/api/layout_get',{page:'docker'}).then(r=>r.layout).catch(()=>null),
       !K.clusters.length||force?api('/api/k8s_clusters').then(k=>Object.assign(K,{clusters:k.clusters,kubectl:k.kubectl,helm:k.helm,known:k.known})).catch(()=>{}):null]);
-    D.idx=j;D.t=new Date();
+    D.idx=j;D.t=new Date();if(lay)D.lay=lay;
   }catch(e){toast(esc(e.message),'bad')}finally{D.loading=false}
   renderDash();
   await dashK8s(force);

@@ -365,9 +365,18 @@ def r_cmds(d):
 
 # ---------------- global search index ----------------
 INDEX = {"t": 0}
+WATCH_T = {}      # server -> when the dashboard's "watched servers" box last had it checked
+
+
+def _pm2_quiet(sv):
+    try:
+        pm2_scan(sv)
+    except Exception:
+        pass
 
 
 def r_index(d):
+    done = set()
     if d.get("force") or time.time() - INDEX["t"] > 90:
         lay = ensure_layout()
         dk, pm = page_servers(lay, "docker"), page_servers(lay, "pm2")
@@ -375,15 +384,26 @@ def r_index(d):
             dk, pm = [x for x in dk if x in KEEP], [x for x in pm if x in KEEP]
         with ThreadPoolExecutor(16) as ex:
             list(ex.map(scan_one, dk))
-
-            def ps(sv):
-                try:
-                    pm2_scan(sv)
-                except Exception:
-                    pass
-            list(ex.map(ps, pm))
+            list(ex.map(_pm2_quiet, pm))
         INDEX["t"] = time.time()
+        done = set(dk) | set(pm)
     lay = ensure_layout()
+    # servers the user watches on the dashboard are checked even when the status check is off (at most once a minute)
+    watch = [x for x in (d.get("watch") or []) if isinstance(x, str)][:40]
+    if watch:
+        dk, pm, now = page_servers(lay, "docker"), page_servers(lay, "pm2"), time.time()
+        due = [x for x in watch if (x in dk or x in pm) and x not in done and (d.get("force") or now - WATCH_T.get(x, 0) > 50)]
+
+        def chk(sv):
+            WATCH_T[sv] = time.time()
+            if sv in dk:
+                scan_one(sv)
+            else:
+                probe(sv)
+                _pm2_quiet(sv)
+        if due:
+            with ThreadPoolExecutor(16) as ex:
+                list(ex.map(chk, due))
     pm = page_servers(lay, "pm2")
     procs = []
     for sv in pm:

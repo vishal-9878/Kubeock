@@ -15,7 +15,7 @@ function mergeFleet(list){const by=Object.fromEntries((list||[]).map(x=>[x.name,
 function renderPTabs(){$$('#ptabs a').forEach(a=>a.classList.toggle('on',a.dataset.pg===S.page))}
 $('#ptabs').onclick=async e=>{const a=e.target.closest('[data-pg]');if(!a)return;if(!EMBED&&WT.cur)wtShow(null);
   if(a.dataset.pg===S.page&&(S.view==='home'||S.view==='k8s'&&!K.cid))return;if(!await closeDetail())return;if(S.view==='k8s'&&!await k8CloseD())return;
-  S.page=a.dataset.pg;S.hgroup=null;S.hq='';S.sel=null;S.hstate=null;try{localStorage.setItem('vexora.page',S.page)}catch(_){}S.fleet=[];S.layout=null;loadHome()};
+  S.page=a.dataset.pg;S.hgroup=S.hgNext||null;S.hgNext=null;S.hq='';S.sel=null;S.hstate=null;try{localStorage.setItem('vexora.page',S.page)}catch(_){}S.fleet=[];S.layout=null;loadHome()};
 let scanning=false;
 async function bgScan(check){const pg=S.page,may=s=>HC||check||s.keep;   // status check off: leave the other servers alone
   const names=S.fleet.filter(s=>s.state!=='unreachable'&&s.state!=='unknown'&&may(s)).map(s=>s.name);if(!names.length)return;
@@ -56,8 +56,10 @@ function renderHome(quiet){
       ${gStrip(gStats(all.map(n=>by[n]).filter(Boolean)))}
       ${subs.length?`<section class="gsec"><div class="thd">Subgroups <span class="gcount">${subs.length}</span></div><div class="tgrid">${subs.map(x=>gtile(x,by,++i)).join('')}</div></section>
       <section class="gsec"><div class="thd">${g.servers.length?'Servers directly in '+esc(g.name):'Servers'} <span class="gcount">${g.servers.length}</span></div>${tiles(g.servers,g.name)}</section>`:tiles(g.servers,g.name)}`}
-  else{const top=L.groups.filter(g=>!g.parent);body=`${homeWidgets(L,by)}${top.length?`<section class="gsec"><div class="thd">Groups <span class="gcount">${top.length}</span></div><div class="tgrid">${top.map(g=>gtile(g,by,++i)).join('')}</div></section>${gOverview(L,top,by)}`:''}
-    ${L.ungrouped.length||!L.groups.length?`<section class="gsec" data-dropg=""><div class="thd">${L.groups.length?'Servers not in a group':'Servers'} <span class="gcount">${L.ungrouped.length}</span></div>${tiles(L.ungrouped,'')}</section>`:''}`}
+  else{const top=L.groups.filter(g=>!g.parent);   // groups, then servers without a group, then the (collapsible) group overview table
+    body=`${homeWidgets(L,by)}${top.length?`<section class="gsec"><div class="thd">Groups <span class="gcount">${top.length}</span></div><div class="tgrid">${top.map(g=>gtile(g,by,++i)).join('')}</div></section>`:''}
+    ${L.ungrouped.length||!L.groups.length?`<section class="gsec" data-dropg=""><div class="thd">${L.groups.length?'Servers not in a group':'Servers'} <span class="gcount">${L.ungrouped.length}</span></div>${tiles(L.ungrouped,'')}</section>`:''}
+    ${top.length?gOverview(L,top,by):''}`}
   const wel=empty&&!(S.known||[]).length;
   $('#home').innerHTML=`
   <div class="${wel?'hidden':''}">${pageHead(S.page==='pm2'?'bolt':'box',`${PGT[S.page]} servers`,L.ungrouped.length+L.groups.reduce((a,g)=>a+g.servers.length,0),
@@ -120,15 +122,17 @@ function gStrip(x){if(!x.n)return'';
     <div><span class="dim">${ic('cpu',13)} Avg CPU</span>${gBar(x.cpu,110)}</div><div><span class="dim">${ic('activity',13)} Avg RAM</span>${gBar(x.mem,110)}</div>
     <div><span class="dim">${ic('disk',13)} Fullest disk</span>${x.disk?`${gBar(x.disk[1],110)}<small class="dim" title="${esc(x.disk[0].name)}">${esc(x.disk[0].name)}</small>`:'<span class="dim">—</span>'}</div>
     <div><span class="dim">${ic(x.pm?'bolt':'box',13)} ${x.pm?'PM2':'Containers'}</span><b>${x.run}<small>/ ${x.tot} running</small></b>${x.tot-x.run?`<small style="color:var(--warn)">${x.tot-x.run} stopped</small>`:''}</div></div>`}
+document.addEventListener('toggle',e=>{const d=e.target;if(d.classList&&d.classList.contains('gover'))try{localStorage.setItem('vexora.gover',d.open?'1':'0')}catch(_){}},true);
 function gOverview(L,top,by){if(top.length<2)return'';
   const rows=top.map(g=>[g,gStats(gAll(L,g).map(n=>by[n]).filter(Boolean))]);
-  return `<section class="gsec"><div class="thd">Group overview <span class="gcount">${top.length}</span><span class="dim small" style="font-weight:400;margin-left:6px">combined numbers from the last check</span></div>
+  let open=true;try{open=localStorage.getItem('vexora.gover')!=='0'}catch(_){}
+  return `<details class="gsec gover" ${open?'open':''}><summary class="thd">${ic('chev',13)} Group overview <span class="gcount">${top.length}</span><span class="dim small" style="font-weight:400;margin-left:6px">combined numbers from the last check</span></summary>
    <div class="gotab"><table><thead><tr><th>Group</th><th>Online</th><th>Avg CPU</th><th>Avg RAM</th><th>Fullest disk</th><th>${S.page==='pm2'?'PM2 running':'Containers running'}</th><th>Busiest</th></tr></thead><tbody>
    ${rows.map(([g,x])=>`<tr data-opg="${esc(g.name)}" title="Open ${esc(g.name)}"><td><span class="godot" style="background:${g.color?TAGC[g.color]:avColor(g.name)}"></span><b>${esc(g.name)}</b></td>
      <td><b style="color:${x.off?'var(--bad)':x.up?'var(--ok)':'var(--dim)'}">${x.up}</b><span class="dim"> / ${x.n}</span>${x.off?` <span class="gst bad">${x.off} off</span>`:''}</td>
      <td>${gBar(x.cpu)}</td><td>${gBar(x.mem)}</td><td>${x.disk?gBar(x.disk[1]):'<span class="dim">—</span>'}</td>
      <td>${x.tot?`<b>${x.run}</b><span class="dim"> / ${x.tot}</span>${x.tot-x.run?` <span style="color:var(--warn)">· ${x.tot-x.run} stopped</span>`:''}`:'<span class="dim">—</span>'}</td>
-     <td>${x.hot?`<span class="dim">${esc(x.hot[0].name)}</span> ${Math.round(clamp(x.hot[1]))}%`:'<span class="dim">—</span>'}</td></tr>`).join('')}</tbody></table></div></section>`}
+     <td>${x.hot?`<span class="dim">${esc(x.hot[0].name)}</span> ${Math.round(clamp(x.hot[1]))}%`:'<span class="dim">—</span>'}</td></tr>`).join('')}</tbody></table></div></details>`}
 function gtile(g,by,i){const L=S.layout,sub=subsOf(L,g.name).length,ss=gAll(L,g).map(n=>by[n]).filter(Boolean),nc=ss.filter(notChecked).length,on=ss.filter(s=>!OFF.includes(s.state)&&!notChecked(s)).length,off=ss.length-on-nc;
   const lock=ss.filter(s=>s.state==='need_password').length,run=S.page==='pm2'?null:ss.reduce((a,s)=>a+((counts(s)||{}).run||0),0);
   const gc=g.color?TAGC[g.color]:'',av=gc||avColor(g.name),ck=ss.length-nc,pc=n=>ss.length?(n/ss.length*100).toFixed(1)+'%':'0';
