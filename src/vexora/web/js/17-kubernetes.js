@@ -59,8 +59,9 @@ function renderK8Home(){
     ${!K.kubectl?`<div class="note warn" style="margin-bottom:14px">kubectl is not installed on this computer, so clusters from your kubeconfig can't be shown. Install kubectl, or add a server that runs kubectl / k3s / microk8s with <b>Add cluster from a server</b>.</div>`:''}
     <div class="toolbar" style="padding:0 0 16px"><div class="search" style="max-width:420px"><span>${ic('search',15)}</span><input id="k8cq" placeholder="Filter clusters…" value="${esc(K.cfilter)}" autocomplete="off"></div><div class="ksum" id="ksum"></div>${fav.size||K.ffav?`<button class="ksc fav ${K.ffav?'on':''}" id="k8ff" title="Show only your favourite clusters">${ic('star',12)} <b>${fav.size}</b> favourites</button>`:''}<select id="k8ver" class="ksel" title="Filter by Kubernetes version"></select><span class="grow"></span>
       ${hid?`<label class="toggle"><input type="checkbox" id="k8sh" ${K.showHidden?'checked':''}><span></span>Show hidden (${hid})</label>`:''}
+      <div class="seg kvseg" id="k8vw" title="Show clusters as cards or as a list"><button data-v="grid" class="${kList()?'':'on'}" title="Cards">${ic('grid',14)}</button><button data-v="list" class="${kList()?'on':''}" title="List">${ic('list',14)}</button></div>
       <button class="btn ghost" id="k8rel">${ic('restart',15)} Refresh</button></div>
-    <div class="kgrid">${vis.map((c,i)=>kCard(c,i)).join('')||(f?`<div class="empty ecard"><div class="bigic">${ic('search',22)}</div><b>No clusters match “${esc(f)}”</b><div>Try a different filter.</div></div>`
+    <div class="kgrid${kList()?' klist':''}">${vis.length&&kList()?'<div class="klh"><span></span><span>Cluster</span><span>Namespace</span><span>Pods</span><span>Version · nodes · health</span><span></span></div>':''}${vis.map((c,i)=>kCard(c,i)).join('')||(f?`<div class="empty ecard"><div class="bigic">${ic('search',22)}</div><b>No clusters match “${esc(f)}”</b><div>Try a different filter.</div></div>`
       :`<div class="empty ecard"><div class="bigic">${ic('k8s',22)}</div><b>No Kubernetes clusters yet</b>
         <div class="emsg">Vexora shows every context of your kubeconfig (<code>~/.kube/config</code>) here. A server that runs kubectl, k3s or microk8s can be added too — Vexora talks to it over SSH.</div>
         <div class="eacts"><button class="btn primary" data-k8e="kc">${ic('plus',15)} Add from a kubeconfig</button><button class="btn ghost" data-k8e="add">${ic('plus',15)} Add cluster from a server</button><button class="btn ghost" data-k8e="rel">${ic('restart',15)} Check kubeconfig again</button></div></div>`)}</div></div>`;
@@ -70,6 +71,7 @@ function renderK8Home(){
   $('#k8sh')&&($('#k8sh').onchange=e=>{K.showHidden=e.target.checked;renderK8Home();k8Infos()});
   $('#k8ff')&&($('#k8ff').onclick=()=>{K.ffav=!K.ffav;renderK8Home()});
   $('#k8ver').onchange=e=>{K.vfilter=e.target.value;renderK8Home()};
+  $$('#k8vw [data-v]').forEach(x=>x.onclick=()=>{try{localStorage.setItem('vexora.k8view',x.dataset.v)}catch(_){}renderK8Home()});
   renderK8HomeWire()}
 // drag the right edge of a column header to resize it; double-click the edge to reset (widths kept per kind)
 function colResize(tb,key){if(!tb)return;let W={};try{W=JSON.parse(localStorage.getItem(key)||'{}')}catch(_){}
@@ -82,6 +84,7 @@ function colResize(tb,key){if(!tb)return;let W={};try{W=JSON.parse(localStorage.
       h.onpointermove=ev=>{const w=Math.max(48,Math.min(900,Math.round(w0+ev.clientX-x0)));th.style.width=th.style.minWidth=th.style.maxWidth=w+'px';W[id]=w};
       h.onpointerup=h.onpointercancel=()=>{h.onpointermove=null;document.body.classList.remove('colrsing');try{localStorage.setItem(key,JSON.stringify(W))}catch(_){}}}})}
 // favourites (this computer only), kubectl terminal, version filter
+const kList=()=>{try{return localStorage.getItem('vexora.k8view')==='list'}catch(_){return false}};
 const kFavs=()=>{try{return new Set(JSON.parse(localStorage.getItem('vexora.k8fav')||'[]'))}catch(_){return new Set()}};
 function kFavToggle(cid){const f=kFavs();f.has(cid)?f.delete(cid):f.add(cid);try{localStorage.setItem('vexora.k8fav',JSON.stringify([...f]))}catch(_){}}
 function k8Shell(c){if(!c||!c.id)return;openTerm(kShort(c.name),{container:'kubectl',k8s:{cid:c.id,shell:1}})}
@@ -127,7 +130,7 @@ function kCard(c,i){const inf=K.info[c.id],st=kState(inf),pv=kProv(c,inf),sub=kS
 async function k8Infos(){const list=K.clusters.filter(c=>(K.showHidden||!c.hidden)&&!K.info[c.id]);let i=0;
   const work=async()=>{while(i<list.length){const c=list[i++];let r;
       try{const j=await raw('/api/k8s_info',{cid:c.id});r=j.need_sudo?{locked:true}:j.ok?j:{error:j.error}}catch(e){r={error:e.message}}
-      K.info[c.id]=r;if(S.view==='k8s'&&!K.cid){const el=$(`#k8v .kc[data-cid="${CSS.escape(c.id)}"]`);if(el){const idx=[...el.parentNode.children].indexOf(el);el.outerHTML=kCard(c,idx);const nel=$(`#k8v .kc[data-cid="${CSS.escape(c.id)}"]`);if(nel)nel.classList.add('na');renderK8HomeWire();kSummary()}}}};
+      K.info[c.id]=r;if(S.view==='k8s'&&!K.cid){const el=$(`#k8v .kc[data-cid="${CSS.escape(c.id)}"]`);if(el){const idx=[...el.parentNode.querySelectorAll('.kc')].indexOf(el);el.outerHTML=kCard(c,idx);const nel=$(`#k8v .kc[data-cid="${CSS.escape(c.id)}"]`);if(nel)nel.classList.add('na');renderK8HomeWire();kSummary()}}}};
   await Promise.all([work(),work(),work(),work()])}
 function renderK8HomeWire(){$$('#k8v .kc').forEach(el=>{const c=K.clusters.find(x=>x.id===el.dataset.cid);
     el.onclick=e=>{if(e.target.closest('[data-kfav]')){kFavToggle(c.id);renderK8Home();return}if(e.target.closest('[data-kmenu]'))return k8CMenu(c);if(e.target.closest('[data-kunlock]'))return k8Unlock(c);

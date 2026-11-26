@@ -122,6 +122,7 @@ function openKeys(){const km=keymap(),K=k=>`<kbd>${esc(k)}</kbd>`;
 
 // ---------- what's new ----------
 const WHATSNEW=[
+  {v:'1.0.14',items:['Kubernetes clusters can be shown as a <b>list</b> as well as cards: switch with the buttons next to Refresh (your choice is remembered). Each row shows the cluster, namespace, pods, version, nodes and health']},
   {v:'1.0.13',items:['<b>Kubeconfig manager</b> (Admin › Kubeconfig, or Kubernetes › Manage kubeconfig): every context with its server, login and when its certificates expire; add a cluster by pasting its kubeconfig (clashing names are renamed for you), update the server URL, CA, client certificate + key or token, rename, delete, test the connection — each change backed up first and restorable',
     '<b>One file per cluster</b>: split a big ~/.kube/config into ~/.kube/configs (Vexora reads that folder automatically and shows the line for your shell); names that kubectl would silently ignore because another file defines them first are flagged',
     'Kubeconfig certificates that expire within 30 days show up in the bell and your alert channels',
