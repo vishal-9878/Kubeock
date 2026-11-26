@@ -25,7 +25,7 @@ function mnDraw(){const el=$('#mnl');if(!el)return;const L=MN.list,down=L.filter
   el.onclick=async e=>{const b=e.target.closest('button');if(!b)return;
     if(b.dataset.mnc){b.disabled=true;b.innerHTML='<span class="spin" style="width:12px;height:12px"></span>';try{await api('/api/monitors',{op:'check',id:b.dataset.mnc})}catch(er){toast(esc(er.message),'bad')}return mnLoad()}
     if(b.dataset.mne)return mnForm(MN.list.find(m=>m.id===b.dataset.mne));
-    if(b.dataset.mnd){if(!confirm2(b,'Delete this monitor and its history?'))return;try{await api('/api/monitors',{op:'delete',id:b.dataset.mnd});toast('Monitor deleted','ok')}catch(er){toast(esc(er.message),'bad')}return mnLoad()}}}
+    if(b.dataset.mnd){if(!sure2(b,'Delete this monitor and its history?'))return;try{await api('/api/monitors',{op:'delete',id:b.dataset.mnd});toast('Monitor deleted','ok')}catch(er){toast(esc(er.message),'bad')}return mnLoad()}}}
 function mnForm(m){const f=$('#mnf');if(!f)return;let t=m?m.type:'http';const srv=((D.idx||{}).servers||[]).map(s=>s.name).sort(byName);
   const draw=()=>{f.innerHTML=`<div class="alchform"><div class="row" style="gap:6px;margin-bottom:8px"><button class="fccat ${t==='http'?'on':''}" data-mnt="http" ${m?'disabled':''}>${ic('globe',12)} Website / API</button><button class="fccat ${t==='ssl'?'on':''}" data-mnt="ssl" ${m?'disabled':''}>${ic('lock',12)} SSL certificate</button></div>
     <div class="row" style="gap:8px;flex-wrap:wrap">

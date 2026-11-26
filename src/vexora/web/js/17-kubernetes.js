@@ -29,8 +29,8 @@ function kCell(c){if(c==null||c==='')return'';if(typeof c!=='object')return esc(
   if(c.t!==undefined)return c.t?kAgo(c.t):'';if(c.dur!==undefined)return kDur(c.dur);
   if(c.dots)return `<span class="kdots">${c.dots.map(([n,cl,t])=>`<i class="${esc(cl)}" title="${esc(n+': '+t)}"></i>`).join('')}</span>`;
   if(c.go)return `<a class="klink" data-go="${esc(JSON.stringify(c.go))}" title="${esc(c.tip||('Open '+c.v))}">${esc(c.v)}</a>`;
-  if(c.bar!==undefined){const p=c.bar;return p==null?esc(c.v):`<span class="kbar"><i><b style="width:${clamp(p)}%;background:${pgrad(p)}"></b></i>${esc(c.v)}</span>`}
-  return `<span class="kc-${c.c||''}">${esc(c.v)}</span>`}
+  if(c.bar!==undefined){const p=c.bar;return p==null?esc(c.v):`<span class="kbar"${c.tip?` title="${esc(c.tip)}"`:''}><i><b style="width:${clamp(p)}%;background:${pgrad(p)}"></b></i>${esc(c.v)}</span>`}
+  return `<span class="kc-${c.c||''}"${c.tip?` title="${esc(c.tip)}"`:''}>${esc(c.v)}</span>`}
 function kSortVal(c){if(c==null)return'';if(typeof c==='object'){if(c.t!==undefined)return -(c.t||0);if(c.dur!==undefined)return c.dur;if(c.bar!==undefined)return c.bar??-1;c=c.v}
   const n=parseFloat(c);return isNaN(n)?String(c).toLowerCase():n}
 function kStop(){clearInterval(K.timer);K.timer=null;clearInterval(K.logT);K.logT=null}
@@ -55,7 +55,7 @@ function renderK8Home(){
       &&(!K.ffav||fav.has(c.id))&&(!K.vfilter||kMinor(K.info[c.id]&&K.info[c.id].version)===K.vfilter))
     .map((c,i)=>[c,i]).sort((a,b)=>(fav.has(b[0].id)-fav.has(a[0].id))||a[1]-b[1]).map(x=>x[0]);
   $('#k8v').innerHTML=`<div class="k8home">${pageHead('k8s','Kubernetes clusters',all.length,`From your kubeconfig${K.clusters.some(c=>c.type==='ssh')?' and servers over SSH':''}${K.kubectl?'':' · <span class="kc-warn">kubectl not found on this computer</span>'}`,
-      `<button class="btn primary" id="k8add">${ic('plus',15)} Add cluster from a server</button>`)}
+      `<button class="btn ghost" id="k8kc" title="Add clusters, update certificates, clean up your kubeconfig">${ic('edit',15)} Manage kubeconfig</button><button class="btn primary" id="k8add">${ic('plus',15)} Add cluster from a server</button>`)}
     ${!K.kubectl?`<div class="note warn" style="margin-bottom:14px">kubectl is not installed on this computer, so clusters from your kubeconfig can't be shown. Install kubectl, or add a server that runs kubectl / k3s / microk8s with <b>Add cluster from a server</b>.</div>`:''}
     <div class="toolbar" style="padding:0 0 16px"><div class="search" style="max-width:420px"><span>${ic('search',15)}</span><input id="k8cq" placeholder="Filter clusters…" value="${esc(K.cfilter)}" autocomplete="off"></div><div class="ksum" id="ksum"></div>${fav.size||K.ffav?`<button class="ksc fav ${K.ffav?'on':''}" id="k8ff" title="Show only your favourite clusters">${ic('star',12)} <b>${fav.size}</b> favourites</button>`:''}<select id="k8ver" class="ksel" title="Filter by Kubernetes version"></select><span class="grow"></span>
       ${hid?`<label class="toggle"><input type="checkbox" id="k8sh" ${K.showHidden?'checked':''}><span></span>Show hidden (${hid})</label>`:''}
@@ -63,9 +63,9 @@ function renderK8Home(){
     <div class="kgrid">${vis.map((c,i)=>kCard(c,i)).join('')||(f?`<div class="empty ecard"><div class="bigic">${ic('search',22)}</div><b>No clusters match “${esc(f)}”</b><div>Try a different filter.</div></div>`
       :`<div class="empty ecard"><div class="bigic">${ic('k8s',22)}</div><b>No Kubernetes clusters yet</b>
         <div class="emsg">Vexora shows every context of your kubeconfig (<code>~/.kube/config</code>) here. A server that runs kubectl, k3s or microk8s can be added too — Vexora talks to it over SSH.</div>
-        <div class="eacts"><button class="btn primary" data-k8e="add">${ic('plus',15)} Add cluster from a server</button><button class="btn ghost" data-k8e="rel">${ic('restart',15)} Check kubeconfig again</button></div></div>`)}</div></div>`;
-  document.querySelectorAll('[data-k8e]').forEach(b=>b.onclick=()=>{if(b.dataset.k8e==='add')k8AddSsh();else{K.info={};k8Home()}});
-  $('#k8add').onclick=k8AddSsh;$('#k8rel').onclick=()=>{K.info={};k8Home()};kSummary();
+        <div class="eacts"><button class="btn primary" data-k8e="kc">${ic('plus',15)} Add from a kubeconfig</button><button class="btn ghost" data-k8e="add">${ic('plus',15)} Add cluster from a server</button><button class="btn ghost" data-k8e="rel">${ic('restart',15)} Check kubeconfig again</button></div></div>`)}</div></div>`;
+  document.querySelectorAll('[data-k8e]').forEach(b=>b.onclick=()=>{if(b.dataset.k8e==='kc')PW().openKubeconfig();else if(b.dataset.k8e==='add')k8AddSsh();else{K.info={};k8Home()}});
+  $('#k8add').onclick=k8AddSsh;$('#k8kc').onclick=()=>PW().openKubeconfig();$('#k8rel').onclick=()=>{K.info={};k8Home()};kSummary();
   $('#k8cq').oninput=e=>{K.cfilter=e.target.value;const p=e.target.selectionStart;renderK8Home();const i=$('#k8cq');i.focus();i.setSelectionRange(p,p)};
   $('#k8sh')&&($('#k8sh').onchange=e=>{K.showHidden=e.target.checked;renderK8Home();k8Infos()});
   $('#k8ff')&&($('#k8ff').onclick=()=>{K.ffav=!K.ffav;renderK8Home()});
@@ -278,11 +278,11 @@ function kQuick(r){const k=K.kind;let h='';
   if(['deployments','statefulsets','replicasets','replicationcontrollers'].includes(k))h+=`<button class="icon-btn sm" data-qa="scale" title="Scale">${ic('up',14)}</button>`;
   if(['deployments','statefulsets','daemonsets'].includes(k))h+=`<button class="icon-btn sm" data-qa="restart" title="Rollout restart">${ic('restart',14)}</button>`;
   if(k==='cronjobs')h+=`<button class="icon-btn sm" data-qa="trigger" title="Run now">${ic('play',13)}</button>`;
-  if(k==='nodes'&&!NOPTY)h+=`<button class="icon-btn sm" data-qa="nshell" title="Root shell on this node">${ic('term',14)}</button>`;
+  if(k==='nodes')return h+`<button class="icon-btn sm" data-qm="1" title="Shell, cordon, drain, edit, delete">${ic('more',15)}</button>`;
   if(!['events','helm','crds'].includes(k)||K.cr)h+=`<button class="icon-btn sm x2" data-qa="delete" title="Delete">${ic('trash',14)}</button>`;
   return h}
 // ---- columns: Lens-style chooser (⋮ in the header), hidden columns remembered per kind ----
-const KCOL_HIDE={pods:['IP','QoS']};
+const KCOL_HIDE={pods:['IP','QoS'],nodes:['OS']};
 const kColKey=()=>'vexora.kcols.'+(K.cr?'cr:'+K.cr.resource:K.kind);
 function kHidden(){const v=lsg(kColKey());if(v==null)return new Set(KCOL_HIDE[K.kind]||[]);try{return new Set(JSON.parse(v))}catch(_){return new Set()}}
 function kCols(d){const showNs=d.namespaced&&!kNs1(),out=[];
@@ -309,18 +309,18 @@ function renderK8Table(){const d=K.data;if(!d||!$('#k8body'))return;
   $('#k8cnt').textContent=rows.length+(rows.length!==d.rows.length?' / '+d.rows.length:'');
   const lim=rows.slice(0,1500),sk=K.sort||{};
   const th=(k,t,cls)=>`<th data-s="${k}" class="${cls||''} ${sk.k===k?'srt'+(sk.dir<0?' up':''):''}">${t}</th>`;
-  const metNote=d.metrics===false&&['pods','nodes'].includes(K.kind)?`<div class="dim small" style="margin:0 0 8px">CPU / memory usage needs <b>metrics-server</b> in the cluster.</div>`:'';
+  const metNote=d.metrics===false&&['pods','nodes'].includes(K.kind)?`<div class="dim small" style="margin:0 0 8px">${K.kind==='nodes'?'CPU / memory show what the pods <b>request</b> — real usage needs <b>metrics-server</b> in the cluster.':'CPU / memory usage needs <b>metrics-server</b> in the cluster.'}</div>`:'';
   const td=(r,c)=>{if(c.id==='warn'){const w=(r.x&&r.x.warn)||[];return `<td class="kw">${w.length?`<span class="kwi" title="${esc(w.join('\n'))}">${ic('alert',14)}</span>`:''}</td>`}
     if(c.id==='ns')return `<td><a class="klink" data-nsgo="${esc(r.ns)}" title="Show only namespace ${esc(r.ns)}">${esc(r.ns)}</a></td>`;
     if(c.id==='age')return `<td>${kAgo(r.created)}</td>`;
     const v=r.cells[c.id],tip=typeof v==='string'&&v.length>40?` title="${esc(v)}"`:'';
     return `<td class="${ev&&c.id===3?'msg':''}"${tip}>${kCell(v)}</td>`};
-  $('#k8body').innerHTML=metNote+(rows.length?`<table class="kt"><thead><tr>${canPick?`<th class="w0"><input type="checkbox" id="kall"></th>`:''}${th('name','Name')}
+  $('#k8body').innerHTML=metNote+(rows.length?`<div class="ktwrap"><table class="kt ${K.kind==='nodes'&&!K.cr?'knodes':''}"><thead><tr>${canPick?`<th class="w0"><input type="checkbox" id="kall"></th>`:''}${th('name','Name')}
     ${vis.map(c=>th(c.id,c.th||esc(c.name),c.id==='warn'?'kw':'')).join('')}<th class="kcolh"><button class="icon-btn sm" id="kcolb" title="Choose columns">${ic('more',14)}</button></th></tr></thead><tbody>
     ${lim.map((r,i)=>{const key=r.ns+'/'+r.name,on=K.sel&&K.sel.name===r.name&&K.sel.ns===r.ns;
       return `<tr data-i="${i}" class="${on?'on':''} ${K.pick.has(key)?'pk':''}">${canPick?`<td class="w0"><input type="checkbox" data-pk="${esc(key)}" ${K.pick.has(key)?'checked':''}></td>`:''}
       <td class="kn" title="${esc(r.name)}"><i class="${r.st||''}"></i>${esc(r.name)}</td>${vis.map(c=>td(r,c)).join('')}<td class="ka">${kQuick(r)}</td></tr>`}).join('')}
-    </tbody></table>${rows.length>lim.length?`<div class="dim small" style="padding:10px">Showing 1500 of ${rows.length} — use the filter.</div>`:''}`
+    </tbody></table></div>${rows.length>lim.length?`<div class="dim small" style="padding:10px">Showing 1500 of ${rows.length} — use the filter.</div>`:''}`
     :`<div class="empty">${d.rows.length?'Nothing matches the filter.':`No ${esc(kTitle())}${K.ns?` in ${kNs1()?'namespace':'namespaces'} <b>${esc(kNsLabel())}</b>`:''}.`}</div>`);
   K.view=lim;kBulk();
   const tb=$('#k8body tbody');if(!tb)return;
@@ -334,8 +334,18 @@ function renderK8Table(){const d=K.data;if(!d||!$('#k8body'))return;
     const nl=e.target.closest('[data-nsgo]');if(nl){e.stopPropagation();kNsSet([nl.dataset.nsgo]);return}
     const gl=e.target.closest('[data-go]');if(gl){e.stopPropagation();return kGo(JSON.parse(gl.dataset.go),r.ns)}
     const qa=e.target.closest('[data-qa]');if(qa){e.stopPropagation();return kAct(qa.dataset.qa,r)}
+    const qm=e.target.closest('[data-qm]');if(qm){e.stopPropagation();return kRowMenu(qm,r)}
     if(ev&&r.x&&r.x.obj&&KIND_OF[r.x.obj.kind]){return k8Detail({...r,name:r.x.obj.name,ns:r.x.obj.ns||''},KIND_OF[r.x.obj.kind])}
+    if(K.sel&&K.sel.name===r.name&&K.sel.ns===r.ns&&K.sel.kind===K.kind){k8CloseD();return}
     k8Detail(r)}}
+function kRowMenu(btn,r){const old=$('#krowm');if(old){const same=old._r===r;old._close();if(same)return}
+  const x=r.x||{},it=[];if(K.kind==='nodes'){if(!NOPTY)it.push(['nshell','Shell','term']);it.push(x.unschedulable?['uncordon','Uncordon','check']:['cordon','Cordon','stop'],['drain','Drain','alert'],['edit','Edit','edit'],['delete','Delete','trash'])}
+  const p=document.createElement('div');p.id='krowm';p.className='k8nsp krowm';p._r=r;
+  p.innerHTML=it.map(([op,l,i])=>`<button class="krmi ${op==='delete'?'bad':''}" data-op="${op}">${ic(i,14)} ${l}</button>`).join('');
+  document.body.appendChild(p);const b=btn.getBoundingClientRect();p.style.top=Math.min(b.bottom+4,innerHeight-p.offsetHeight-8)+'px';p.style.left=Math.max(8,b.right-p.offsetWidth)+'px';
+  const out=e=>{if(!p.contains(e.target)&&!btn.contains(e.target))p._close()};p._close=()=>{p.remove();document.removeEventListener('mousedown',out,true)};
+  setTimeout(()=>document.addEventListener('mousedown',out,true));
+  p.onclick=async e=>{const o=e.target.closest('[data-op]');if(!o)return;p._close();if(o.dataset.op==='edit'){await k8Detail(r);if(K.sel)kTab('yaml');return}kAct(o.dataset.op,r)}}
 function kBulk(){const n=K.pick.size,b=$('#k8bulk');if(!n||S.view!=='k8s'){b.classList.add('hidden');return}
   b.classList.remove('hidden');b.innerHTML=`<b>${n}</b> selected<button class="btn sm danger" id="kbdel">${ic('trash',13)} Delete</button><button class="btn sm ghost" id="kbclr">Clear</button>`;
   $('#kbclr').onclick=()=>{K.pick.clear();renderK8Table()};
@@ -823,3 +833,7 @@ document.addEventListener('keydown',e=>{if(S.view!=='k8s')return;
   const typing=/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)||document.activeElement.closest?.('.CodeMirror');
   if(e.key==='/'&&!typing&&free&&$('#k8q')){e.preventDefault();$('#k8q').focus()}},true);
 window.addEventListener('beforeunload',e=>{if(kDirty()){e.preventDefault();e.returnValue=''}});
+// clicking the list side (not a row, button or field) closes the detail drawer, like clicking outside it
+document.addEventListener('mousedown',e=>{if(!K.sel||$('#k8d').classList.contains('hidden'))return;const t=e.target;
+  if(!t.closest||!t.closest('#k8v')||t.closest('#k8d,tbody tr,th,button,a,input,select,textarea,label,.k8nsp,.CodeMirror'))return;
+  if(document.querySelector('#modal:not(.hidden),#modal2:not(.hidden)'))return;k8CloseD()});

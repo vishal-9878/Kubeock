@@ -272,6 +272,8 @@ from vexora import backups as BACKUPS    # backup manager
 ROUTES.update(BACKUPS.ROUTES)
 from vexora import assistant as ASSIST   # AI assistant (optional, read-only tools)
 ROUTES.update(ASSIST.ROUTES)
+from vexora import kubecfg as KUBECFG    # kubeconfig manager (add / update certs / split into one file per cluster)
+ROUTES.update(KUBECFG.ROUTES)
 
 
 def _icon_path():

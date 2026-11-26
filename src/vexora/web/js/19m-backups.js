@@ -21,7 +21,7 @@ async function bkList(){let j;try{j=await api('/api/backups',{op:'list'})}catch(
   el.onclick=async e=>{const t=e.target.closest('button');if(!t)return;const b=BK.jobs.find(x=>x.id===(t.dataset.bkrun||t.dataset.bkf||t.dataset.bked||t.dataset.bkdel));
     if(t.dataset.bkrun){t.disabled=true;try{const j=await api('/api/backups',{op:'run',id:b.id});bkWatch(j.run,b)}catch(er){toast(esc(er.message),'bad')}bkList();return}
     if(t.dataset.bkf)return bkFiles(b);if(t.dataset.bked)return bkEdit(b);
-    if(t.dataset.bkdel){if(!confirm2(t,'Delete this backup job? Its files stay on the server.'))return;try{await api('/api/backups',{op:'delete',id:b.id});toast('Backup job deleted','ok')}catch(er){toast(esc(er.message),'bad')}bkList()}}}
+    if(t.dataset.bkdel){if(!sure2(t,'Delete this backup job? Its files stay on the server.'))return;try{await api('/api/backups',{op:'delete',id:b.id});toast('Backup job deleted','ok')}catch(er){toast(esc(er.message),'bad')}bkList()}}}
 async function bkWatch(rid,b){toast(`Backing up <b>${esc(b.name)}</b>…`,'info',2500);
   for(let i=0;i<7200;i++){await new Promise(r=>setTimeout(r,1000));let r;try{r=(await api('/api/backups',{op:'status',run:rid})).run}catch(_){return}
     if(r.status==='running')continue;

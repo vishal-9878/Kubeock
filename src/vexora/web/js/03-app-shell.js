@@ -122,6 +122,12 @@ function openKeys(){const km=keymap(),K=k=>`<kbd>${esc(k)}</kbd>`;
 
 // ---------- what's new ----------
 const WHATSNEW=[
+  {v:'1.0.13',items:['<b>Kubeconfig manager</b> (Admin › Kubeconfig, or Kubernetes › Manage kubeconfig): every context with its server, login and when its certificates expire; add a cluster by pasting its kubeconfig (clashing names are renamed for you), update the server URL, CA, client certificate + key or token, rename, delete, test the connection — each change backed up first and restorable',
+    '<b>One file per cluster</b>: split a big ~/.kube/config into ~/.kube/configs (Vexora reads that folder automatically and shows the line for your shell); names that kubectl would silently ignore because another file defines them first are flagged',
+    'Kubeconfig certificates that expire within 30 days show up in the bell and your alert channels',
+    '<b>Nodes</b> list like Lens: CPU, memory, disk and pods bars, roles, taints, kernel, schedulable and conditions, plus a ⋮ menu with Shell, Cordon, Drain, Edit and Delete (CPU / memory show pod requests when metrics-server is missing)',
+    'Kubernetes: click the list (or the open row again) to close the details panel',
+    '<b>Fixed:</b> the confirmation for importing / restoring / deleting a database backup and for compose up in the editor did not open (since 1.0.10)']},
   {v:'1.0.12',items:['<b>Fixed:</b> in light themes the terminal\'s top bar (tab names, Snippets, Copy on select, Suggestions, split buttons, + New, Minimize) was dark on dark and could not be read']},
   {v:'1.0.11',items:['<b>Traffic map</b> for Kubernetes: Internet → Ingress → Service → pods → the services they call, with live traffic from Cilium Hubble — connections, HTTP requests and status codes, dropped packets and why — or from Prometheus\' Hubble metrics (Kubernetes header › Traffic map)',
     '<b>Traffic map</b> for Docker servers: published ports, compose depends_on, links found in container settings, and the connections open right now between containers, to outside addresses and to containers on your other servers',

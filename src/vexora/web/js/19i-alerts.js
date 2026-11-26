@@ -1,11 +1,11 @@
 // ---------- alert channels, maintenance mode, monitor alerts ----------
 var AL={ch:[],maint:{},mon:[],fc:[],t:0};
 const ALCH={telegram:['send','Telegram'],slack:['send','Slack'],discord:['send','Discord'],webhook:['link','Webhook']};
-async function alLoadSrv(){if(EMBED)return;try{const [a,m,x]=await Promise.all([raw('/api/alerts',{op:'get'}),raw('/api/monitors',{op:'list'}),raw('/api/metrics',{op:'summary'})]);if(x.ok)AL.fc=x.servers.filter(s=>s.full_in!=null&&s.full_in<14);
+async function alLoadSrv(){if(EMBED)return;try{const [a,m,x,k]=await Promise.all([raw('/api/alerts',{op:'get'}),raw('/api/monitors',{op:'list'}),raw('/api/metrics',{op:'summary'}),raw('/api/kubeconfig',{op:'expiring'})]);if(k&&k.ok)AL.kc=k.expiring||[];if(x.ok)AL.fc=x.servers.filter(s=>s.full_in!=null&&s.full_in<14);
     if(a.ok){AL.ch=a.channels;AL.maint=a.maint}if(m.ok)AL.mon=m.monitors;AL.t=Date.now()}catch(_){}
   if(!ALT&&AL.ch.some(c=>c.on))alWatch()}
 const alInMaint=s=>!!(s&&AL.maint[s]&&AL.maint[s]*1000>Date.now());
-function alMonAlerts(){const A=[];for(const s of AL.fc)A.push({lv:s.full_in<3?'bad':'warn',t:`Disk on ${s.server} full in ~${Math.max(1,Math.round(s.full_in))} days`,s:`growing ${s.slope}% a day`,go:{srv:s.server}});for(const m of AL.mon){const l=m.last;if(!m.on||!l||l.ok)continue;
+function alMonAlerts(){const A=[];for(const e of AL.kc||[])A.push({lv:e.days<7?'bad':'warn',t:e.days<0?`Kubeconfig ${e.ctx}: ${e.what} expired`:`Kubeconfig ${e.ctx}: ${e.what} expires in ${Math.max(0,Math.floor(e.days))} days`,s:'update it in Kubeconfig',go:{kc:1}});for(const s of AL.fc)A.push({lv:s.full_in<3?'bad':'warn',t:`Disk on ${s.server} full in ~${Math.max(1,Math.round(s.full_in))} days`,s:`growing ${s.slope}% a day`,go:{srv:s.server}});for(const m of AL.mon){const l=m.last;if(!m.on||!l||l.ok)continue;
     if(m.type==='ssl')A.push({lv:l.days!=null&&l.days>3?'warn':'bad',t:l.days!=null&&l.days>0?`SSL ${m.host}: expires in ${Math.floor(l.days)} days`:`SSL ${m.host}: ${l.err}`,s:m.name,go:{mon:m.id}});
     else A.push({lv:'bad',t:`${m.name} is down`,s:l.err||('HTTP '+l.code),go:{mon:m.id}})}return A}
 // send the new alerts to the alert channels (servers in maintenance are dropped there too)
@@ -30,10 +30,10 @@ function alExtra(){const el=$('#alx');if(!el)return;const srv=((D.idx||{}).serve
     if(b.dataset.alend){try{await api('/api/alerts',{op:'maint_set',server:b.dataset.alend,minutes:0});await alLoadSrv();alExtra();if(D.idx)renderDash()}catch(er){toast(esc(er.message),'bad')}}
     if(b.dataset.altest){b.disabled=true;try{await api('/api/alerts',{op:'test',id:b.dataset.altest});toast('Test message sent','ok')}catch(er){toast(esc(er.message),'bad')}b.disabled=false}
     if(b.dataset.aled)alChForm(AL.ch.find(c=>c.id===b.dataset.aled));
-    if(b.dataset.aldel){const c=AL.ch.find(x=>x.id===b.dataset.aldel);if(!confirm2(b,`Remove ${c.name}?`))return;try{await api('/api/alerts',{op:'delete_channel',id:c.id});await alLoadSrv();alExtra()}catch(er){toast(esc(er.message),'bad')}}};
+    if(b.dataset.aldel){const c=AL.ch.find(x=>x.id===b.dataset.aldel);if(!sure2(b,`Remove ${c.name}?`))return;try{await api('/api/alerts',{op:'delete_channel',id:c.id});await alLoadSrv();alExtra()}catch(er){toast(esc(er.message),'bad')}}};
   el.onchange=async e=>{const id=e.target.dataset.alon;if(!id)return;const c=AL.ch.find(x=>x.id===id);try{await api('/api/alerts',{op:'save_channel',id,type:c.type,name:c.name,min:c.min,chat:c.chat,on:e.target.checked});await alLoadSrv()}catch(er){toast(esc(er.message),'bad');alExtra()}}}
 // two-step inline confirm on the button itself (no dialog over the settings dialog)
-function confirm2(b,msg){if(b.dataset.sure)return true;b.dataset.sure=1;const t=b.innerHTML;b.innerHTML='Sure?';b.title=msg;setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.innerHTML=t}},3000);return false}
+function sure2(b,msg){if(b.dataset.sure)return true;b.dataset.sure=1;const t=b.innerHTML;b.innerHTML='Sure?';b.title=msg;setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.innerHTML=t}},3000);return false}
 function alChForm(c){const f=$('#alchf');if(!f)return;const t=c?c.type:'telegram';
   const fields=t=>t==='telegram'?`<input id="alcf_token" type="password" placeholder="${c?'bot token (leave empty to keep '+esc(c.token)+')':'bot token from @BotFather — 123456789:AA…'}" autocomplete="off"><input id="alcf_chat" placeholder="chat id — 123456789, -100… or @channel" value="${esc(c?c.chat||'':'')}">`
     :`<input id="alcf_url" type="password" placeholder="${c?'webhook URL (leave empty to keep the saved one)':t==='slack'?'https://hooks.slack.com/services/…':t==='discord'?'https://discord.com/api/webhooks/…':'https://… (receives a JSON POST)'}" autocomplete="off">`;

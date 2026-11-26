@@ -23,7 +23,7 @@ if(!EMBED){
     rs.onpointerup=rs.onpointercancel=()=>{rs.onpointermove=null;document.body.classList.remove('sbdrag');dispatchEvent(new Event('resize'))}};
   $('#sbrs').ondblclick=()=>{sbMin(false);sbW(248)};
   $('#sb').addEventListener('click',e=>{const a=e.target.closest('[data-nav]');if(!a)return;const n=a.dataset.nav;
-    if(n==='dash')return openDash();if(n==='keys')return openKeys();if(n==='activity')return openActivity();if(n==='workflows')return openWorkflows();if(n==='deploy')return openDeploy();if(n==='vault')return openVault();if(n==='cleanup')return openFleetClean();if(n==='logs')return openLogs();if(n==='alerts')return alSettings();if(n==='monitors')return openMonitors();if(n==='security')return openSecurity();if(n==='metrics')return openMetrics();if(n==='backups')return openBackups();if(n==='map')return openMap();if(n==='traffic')return openTrafficMap();if(n==='assistant')return openAssistant();if(n==='new')return openWhatsNew(WHATSNEW.slice(0,4),true);
+    if(n==='dash')return openDash();if(n==='keys')return openKeys();if(n==='activity')return openActivity();if(n==='workflows')return openWorkflows();if(n==='deploy')return openDeploy();if(n==='vault')return openVault();if(n==='cleanup')return openFleetClean();if(n==='logs')return openLogs();if(n==='alerts')return alSettings();if(n==='monitors')return openMonitors();if(n==='security')return openSecurity();if(n==='metrics')return openMetrics();if(n==='backups')return openBackups();if(n==='map')return openMap();if(n==='traffic')return openTrafficMap();if(n==='assistant')return openAssistant();if(n==='kubeconfig')return openKubeconfig();if(n==='new')return openWhatsNew(WHATSNEW.slice(0,4),true);
     if(!EMBED&&WT.cur)wtShow(null);const t=document.querySelector(`#ptabs [data-pg="${n}"]`);if(t)t.click()});
   $('#logo').onclick=()=>openDash();
   $('#sbme').onclick=openSettings;
@@ -169,7 +169,7 @@ function renderDash(){const x0=dashData();D.alerts=dashAlerts(x0);bell(D.alerts)
   el.querySelectorAll('[data-term]').forEach(b=>b.onclick=e=>{e.stopPropagation();openTerm(b.dataset.term)});
   el.querySelectorAll('[data-srv]').forEach(b=>b.onclick=()=>wtOpen(b.dataset.srv,srvPage(b.dataset.srv)));
   el.querySelectorAll('[data-k8s]').forEach(b=>b.onclick=()=>wtOpen(b.dataset.k8s,'k8s'));
-  el.querySelectorAll('[data-al]').forEach(b=>b.onclick=()=>{const a=A[+b.dataset.al];if(a.go.mon)openMonitors();else if(a.go.k8s)wtOpen(a.go.k8s,'k8s');else if(a.go.srv)wtOpen(a.go.srv,a.go.pm2?'pm2':srvPage(a.go.srv))});
+  el.querySelectorAll('[data-al]').forEach(b=>b.onclick=()=>{const a=A[+b.dataset.al];if(a.go.kc)openKubeconfig();else if(a.go.mon)openMonitors();else if(a.go.k8s)wtOpen(a.go.k8s,'k8s');else if(a.go.srv)wtOpen(a.go.srv,a.go.pm2?'pm2':srvPage(a.go.srv))});
   el.querySelectorAll('[data-att]').forEach(r=>r.onclick=e=>{if(e.target.closest('[data-attdo]'))return;const [k,i]=r.dataset.att.split(':'),a=D.att[k][+i];
     if(k==='dk')wtOpen(a.server,'docker',true,{c:a.name});else wtOpen(a.server,'pm2',true,{pu:a.user,pn:a.name})});
   el.querySelectorAll('[data-attdo]').forEach(b=>b.onclick=e=>{e.stopPropagation();const [k,i]=b.dataset.attdo.split(':');attDo(k,D.att[k][+i])});
@@ -212,7 +212,7 @@ function bellList(){const p=$('#bellp');if(!p)return;const A=D.alerts||[],x=dash
     <div class="bpl">${A.length?A.slice(0,30).map((a,i)=>`<div class="drow al ${a.lv}" data-bal="${i}"><span class="dali">${ic(a.lv==='bad'?'alert':'info',14)}</span><div class="drt"><b>${esc(a.t)}</b><small>${esc(a.s)}</small></div></div>`).join('')
       :`<div class="dempty ok">${ic('check',20)}<b>No alerts</b>${p.dataset.loading?'Checking…':'Every checked server and cluster looks fine.'}</div>`}</div>
     ${x.unk.length?`<div class="bpf">${x.unk.length} server${x.unk.length==1?'':'s'} not checked <button class="btn sm" data-bp="chk">${ic('restart',12)} Check all now</button></div>`:''}`;
-  p.querySelectorAll('[data-bal]').forEach(b=>b.onclick=()=>{const a=A[+b.dataset.bal];p._close();if(a.go.mon)openMonitors();else if(a.go.k8s)wtOpen(a.go.k8s,'k8s');else if(a.go.srv)wtOpen(a.go.srv,a.go.pm2?'pm2':srvPage(a.go.srv))});
+  p.querySelectorAll('[data-bal]').forEach(b=>b.onclick=()=>{const a=A[+b.dataset.bal];p._close();if(a.go.kc)openKubeconfig();else if(a.go.mon)openMonitors();else if(a.go.k8s)wtOpen(a.go.k8s,'k8s');else if(a.go.srv)wtOpen(a.go.srv,a.go.pm2?'pm2':srvPage(a.go.srv))});
   const d=p.querySelector('[data-bp="dash"]');if(d)d.onclick=()=>{p._close();openDash()};
   const c=p.querySelector('[data-bp="chk"]');if(c)c.onclick=()=>{p.dataset.loading='1';bellList();dashCheckAll().finally(()=>{p.dataset.loading='';bellList()})};
   const g=p.querySelector('[data-bp="cfg"]');if(g)g.onclick=()=>{p._close();alSettings()}}
@@ -239,7 +239,7 @@ const ALSEEN=new Set((()=>{try{return JSON.parse(localStorage.getItem('vexora.al
 const alKey=a=>a.lv+'|'+a.t.replace(/\d+(\.\d+)?%/g,'#')+'|'+a.s;     // "Disk 91%" and "Disk 92%" are the same alert
 function alNotify(list,test){for(const a of list.slice(0,5)){const body=a.s||'';
     if(window.Notification&&Notification.permission==='granted'){try{const n=new Notification((a.lv==='bad'?'⛔ ':'⚠️ ')+a.t,{body,tag:test?'vx-test':alKey(a),icon:'/logo.svg'});
-        n.onclick=()=>{window.focus();if(a.go&&a.go.mon)openMonitors();else if(a.go&&a.go.k8s)wtOpen(a.go.k8s,'k8s');else if(a.go&&a.go.srv)wtOpen(a.go.srv,a.go.pm2?'pm2':srvPage(a.go.srv));n.close()}}catch(_){}}
+        n.onclick=()=>{window.focus();if(a.go&&a.go.kc)openKubeconfig();else if(a.go&&a.go.mon)openMonitors();else if(a.go&&a.go.k8s)wtOpen(a.go.k8s,'k8s');else if(a.go&&a.go.srv)wtOpen(a.go.srv,a.go.pm2?'pm2':srvPage(a.go.srv));n.close()}}catch(_){}}
     toast(`${ic(a.lv==='bad'?'alert':'info',14)} <b>${esc(a.t)}</b>${body?' · '+esc(body):''}`,a.lv==='bad'?'bad':'info',6000)}
   if(list.length>5)toast(`…and ${list.length-5} more alerts — see the bell`,'info',6000)}
 function alCheck(){let first=false;try{first=localStorage.getItem('vexora.alseen')==null}catch(_){}

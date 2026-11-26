@@ -608,26 +608,99 @@ def row_ingressclasses(o, top):
     return [(o.get("spec") or {}).get("controller", "")], "", {}
 
 
-def row_nodes(o, top):
+_NDISK = {}          # cid -> (time, {node: (used, capacity)})
+
+
+def node_extras(cid, names):
+    """Lens-style extras for the Nodes list: running pods per node and disk use (kubelet stats summary, cached 60 s)."""
+    pods, req = {}, {}
+    try:
+        rc, out, _ = kexec(cid, ["get", "pods", "-A", "--field-selector=status.phase!=Succeeded,status.phase!=Failed",
+                                 "-o", "jsonpath={range .items[*]}{.spec.nodeName}{\"\\t\"}{range .spec.containers[*]}"
+                                 "{.resources.requests.cpu}{\",\"}{.resources.requests.memory}{\";\"}{end}{\"\\n\"}{end}"], timeout=40)
+        if rc == 0:
+            for l in out.decode("utf-8", "replace").splitlines():
+                n, _, rq = l.partition("\t")
+                n = n.strip()
+                if not n:
+                    continue
+                pods[n] = pods.get(n, 0) + 1
+                c, m = req.get(n, (0, 0))
+                for part in rq.split(";"):
+                    if "," in part:
+                        a, b = part.split(",", 1)
+                        c += cpu_m(a) if a else 0
+                        m += mem_b(b) if b else 0
+                req[n] = (c, m)
+        else:
+            pods = None
+    except (KErr, U.RemoteError):
+        pods = None
+    c = _NDISK.get(cid)
+    if c and time.time() - c[0] < 60 and set(names) <= set(c[1]):
+        disk = c[1]
+    else:
+        disk = {}
+        if len(names) <= 80:
+            def one(n):
+                try:
+                    rc, out, _ = kexec(cid, ["get", "--raw", f"/api/v1/nodes/{n}/proxy/stats/summary?only_cpu_and_memory=false"], timeout=20)
+                    if rc != 0:
+                        return n, None
+                    fs = (json.loads(out or b"{}").get("node") or {}).get("fs") or {}
+                    return n, (fs.get("usedBytes"), fs.get("capacityBytes"))
+                except (KErr, U.RemoteError, ValueError):
+                    return n, None
+            with ThreadPoolExecutor(8) as ex:
+                for n, v in ex.map(one, names):
+                    if v and v[1]:
+                        disk[n] = v
+        _NDISK[cid] = (time.time(), disk)
+    return {"pods": pods, "disk": disk, "req": req if pods is not None else None}
+
+
+def row_nodes(o, tp):
+    tp = tp or {}
+    top, ex = tp.get("top"), tp
     meta, sp, st = o["metadata"], o.get("spec") or {}, o.get("status") or {}
     conds = {c["type"]: c.get("status") for c in st.get("conditions") or []}
     ready = conds.get("Ready") == "True"
-    status = "Ready" if ready else "NotReady"
-    if sp.get("unschedulable"):
-        status += ", SchedulingDisabled"
-    cls = ("warn" if sp.get("unschedulable") else "ok") if ready else "bad"
-    roles = [k.split("/", 1)[1] for k in (meta.get("labels") or {}) if k.startswith("node-role.kubernetes.io/")] or ["<none>"]
+    bad = [t for t, v in conds.items() if t != "Ready" and v == "True"]          # MemoryPressure, DiskPressure, …
+    cond = ("Ready" if ready else "NotReady" if conds.get("Ready") == "False" else "Unknown") + ("".join(", " + b for b in bad))
+    cls = ("warn" if sp.get("unschedulable") or bad else "ok") if ready else "bad"
+    roles = [k.split("/", 1)[1] for k in (meta.get("labels") or {}) if k.startswith("node-role.kubernetes.io/")]
     ip = next((a["address"] for a in st.get("addresses") or [] if a.get("type") == "InternalIP"), "")
-    alloc = st.get("allocatable") or {}
-    u = top.get(meta["name"]) if top else None
+    alloc, cap = st.get("allocatable") or {}, st.get("capacity") or {}
+    n = meta["name"]
+    u = top.get(n) if top else None
     cpu_cap, mem_cap = cpu_m(alloc.get("cpu")), mem_b(alloc.get("memory"))
     cpu = f"{fmt_cpu(u[0])} / {fmt_cpu(cpu_cap)}" if u else fmt_cpu(cpu_cap)
     mem = f"{fmt_mem(u[1])} / {fmt_mem(mem_cap)}" if u else fmt_mem(mem_cap)
+    rq = (ex.get("req") or {}).get(n) if not u and ex.get("req") is not None else None
+    if not u and ex.get("req") is not None:          # no metrics-server: show what the pods request instead
+        rq = rq or (0, 0)
+        cpu_c = {"bar": round(rq[0] / cpu_cap * 100) if cpu_cap else None, "v": f"{fmt_cpu(rq[0])} / {fmt_cpu(cpu_cap)} req",
+                 "tip": "requested by the pods on this node (install metrics-server for real usage)"}
+        mem_c = {"bar": round(rq[1] / mem_cap * 100) if mem_cap else None, "v": f"{fmt_mem(rq[1])} / {fmt_mem(mem_cap)} req",
+                 "tip": "requested by the pods on this node (install metrics-server for real usage)"}
+    else:
+        cpu_c = {"bar": round(u[0] / cpu_cap * 100) if u and cpu_cap else None, "v": cpu}
+        mem_c = {"bar": round(u[1] / mem_cap * 100) if u and mem_cap else None, "v": mem}
+    dk = (ex.get("disk") or {}).get(n)
+    dcap = mem_b(cap.get("ephemeral-storage"))
+    if dk and dk[0] is not None:
+        disk = {"bar": round(dk[0] / dk[1] * 100), "v": f"{fmt_mem(dk[0])} / {fmt_mem(dk[1])}"}
+    else:
+        disk = {"bar": None, "v": fmt_mem(dcap) if dcap else ""}
+    pmax = int(alloc.get("pods", 0) or 0)
+    pc = (ex.get("pods") or {}).get(n, 0) if ex.get("pods") is not None else None
+    pods = {"bar": round(pc / pmax * 100) if pc is not None and pmax else None, "v": f"{pc} / {pmax}" if pc is not None else str(pmax or "")}
     ni = st.get("nodeInfo") or {}
-    return [C(status, cls), ", ".join(roles), ni.get("kubeletVersion", ""), ip,
-            {"bar": round(u[0] / cpu_cap * 100) if u and cpu_cap else None, "v": cpu},
-            {"bar": round(u[1] / mem_cap * 100) if u and mem_cap else None, "v": mem},
-            str(len(sp.get("taints") or [])), f"{ni.get('osImage', '')}"], cls, {"unschedulable": bool(sp.get("unschedulable"))}
+    taints = sp.get("taints") or []
+    tt = {"v": str(len(taints)), "tip": "\n".join(f"{t.get('key')}{'=' + t['value'] if t.get('value') else ''}:{t.get('effect')}" for t in taints)} if taints else "0"
+    return [cpu_c, mem_c, disk, pods, ", ".join(roles), tt, ni.get("kubeletVersion", ""), ni.get("kernelVersion", ""), ip,
+            C("False", "warn") if sp.get("unschedulable") else C("True", "ok"),
+            C(cond, "ok" if ready and not bad else "warn" if ready else "bad"), ni.get("osImage", "")], cls, {"unschedulable": bool(sp.get("unschedulable"))}
 
 
 def row_namespaces(o, top):
@@ -716,7 +789,7 @@ COLS = {
     "pvc": ["Status", "Volume", "Capacity", "Access modes", "Storage class"],
     "pv": ["Capacity", "Access modes", "Reclaim", "Status", "Claim", "Storage class"],
     "storageclasses": ["Provisioner", "Reclaim", "Binding mode", "Default"],
-    "nodes": ["Status", "Roles", "Version", "Internal IP", "CPU", "Memory", "Taints", "OS"],
+    "nodes": ["CPU", "Memory", "Disk", "Pods", "Roles", "Taints", "Version", "Kernel Version", "Internal IP", "Schedulable", "Conditions", "OS"],
     "namespaces": ["Status"], "events": ["Type", "Reason", "Object", "Message", "Count", "Last seen"],
     "serviceaccounts": ["Secrets"], "roles": ["Rules"], "clusterroles": ["Rules"],
     "rolebindings": ["Role", "Subjects"], "clusterrolebindings": ["Role", "Subjects"], "crds": ["Group", "Versions", "Scope", "Kind"],
@@ -878,6 +951,9 @@ def r_list(d):
         ft = ex.submit(top_ns, cid, nsl) if kind == "pods" else ex.submit(top, cid, "nodes") if kind == "nodes" else None
         items = fl.result().get("items", [])
         tp = ft.result() if ft else None
+    if kind == "nodes":
+        metrics = tp is not None
+        tp = dict(node_extras(cid, [(o.get("metadata") or {}).get("name", "") for o in items]), top=tp)
     fn = ROWS.get(kind, row_generic)
     rows = []
     for o in items:
@@ -890,7 +966,8 @@ def r_list(d):
                      "uid": m.get("uid", ""), "cells": cells, "st": cls, "x": x})
     if kind == "events":
         rows.sort(key=lambda r: -(r["cells"][-1].get("t") or 0))
-    return {"cols": COLS.get(kind, []), "rows": rows, "namespaced": nsd, "metrics": tp is not None if kind in ("pods", "nodes") else None}
+    return {"cols": COLS.get(kind, []), "rows": rows, "namespaced": nsd,
+            "metrics": metrics if kind == "nodes" else tp is not None if kind == "pods" else None}
 
 
 def r_overview(d):
