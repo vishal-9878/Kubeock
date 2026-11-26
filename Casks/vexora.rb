@@ -1,9 +1,9 @@
 cask "vexora" do
   arch arm: "arm64", intel: "x86_64"
 
-  version "1.0.12"
-  sha256 arm:   "03cacb47b1e841c2720176abe0a4ac9bfe5a660bebade5b2252664e6552206cd",
-         intel: "933a5f498a4de2590ff81fd4fb5373e269e3a0e71247cce6de6f88361faac4d6"
+  version "1.0.13"
+  sha256 arm:   "444ce611f25ba2915333a6260b45c6946e737871389b9d01bedeaf16f51cd943",
+         intel: "538a2aec8097871f1d50f731d65b2061ea4d8b3339aa132dd55174e6be2aa683"
 
   url "https://github.com/vishal-9878/vexora/releases/download/v#{version}/vexora-#{version}-macos-#{arch}.pkg"
   name "Vexora"
