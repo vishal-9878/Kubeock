@@ -397,11 +397,26 @@ def _test_connect(entry, pw):
 
 
 def r_server_add(d):
-    entry = _server_entry(d)
-    name = entry["name"]
-    _test_connect(entry, d.get("password", ""))
-    lst = added_servers(); lst.append(entry); save_added(lst)
-    probe(name)
+    name = (d.get("name") or "").strip()
+    if name in servers():
+        # known already: if it was only removed from the pages, adding it again brings it back (no "already exists")
+        on = [pg for pg in PAGES if name in page_servers(ensure_layout(), pg)]
+        if on:
+            where = "this page" if d.get("page") in on else f"the {'PM2' if on[0] == 'pm2' else 'Docker'} page"
+            raise RemoteError(f"'{name}' is already on {where}" + ("" if d.get("page") in on else
+                              " - use Add server › From my servers to move it here"))
+        lst = added_servers()
+        if any(a["name"] == name for a in lst):        # added in Vexora before: take the new details from the form
+            entry = _server_entry(d, old=name)
+            _test_connect(entry, d.get("password", ""))
+            save_added([entry if a["name"] == name else a for a in lst])
+            ssh_close(name); INFO.pop(name, None); HOSTS.pop(name, None)
+        probe(name)                                     # a ~/.ssh/config host keeps its settings from that file
+    else:
+        entry = _server_entry(d)
+        _test_connect(entry, d.get("password", ""))
+        lst = added_servers(); lst.append(entry); save_added(lst)
+        probe(name)
     if d.get("page") in PAGES:
         with LAYOUT_LOCK:
             lay = ensure_layout(); place(lay, d["page"], name, (d.get("group") or "").strip()); save_layout(lay)
