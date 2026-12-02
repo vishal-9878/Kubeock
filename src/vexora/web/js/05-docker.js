@@ -18,11 +18,11 @@ function monPanel(s){const m=s.m||{},cpu=cpuPct(m),pm=S.mode==='pm2';
     work=`<div class="mcard" style="display:block"><h5>Containers</h5>${all!=null?`<div class="big">${run}<span class="sm2"> running</span></div><div class="sm2">${all-run} stopped · ${all} total</div><div class="cbar ${all?'':'none'}"><i style="width:${all?run/all*100:0}%"></i></div>`:`<div class="sm2">${m.hasdocker===false?'Docker not installed':'loading…'}</div>`}</div>`}
   const kv=[['OS',m.os],['Uptime',m.uptime&&fmtUp(m.uptime)],['Docker',!pm&&m.ver],['Address',s.host]].filter(x=>x[1]);
   return rc(cpu,'CPU',m.load!=null?`load ${m.load} on ${m.nproc} vCPU`:'')+rc(m.mem,'Memory','RAM in use')+rc(m.disk,'Disk','root filesystem (/)')+work
-    +(kv.length?`<div class="mcard"><div class="kv2">${kv.map(([k,v])=>`<span>${k}</span><b title="${esc(v)}">${esc(v)}</b>`).join('')}</div></div>`:'')}
+    +(kv.length?`<div class="mcard"><div class="kv2">${kv.map(([k,v])=>`<span>${k}</span><b title="${esc(v)}">${esc(v)}${k==='Address'?cpBtn(ipOf(v),'IP'):''}</b>`).join('')}</div></div>`:'')}
 function renderLHead(){
   const s=S.fleet.find(x=>x.name===S.fserver);
   $('#ltitle').innerHTML=S.fserver?`<span class="pulse st-${s?.state||'ok'}" style="margin:0"></span>${esc(S.fserver)}${tagChip(s&&s.tag)}${s?.protected?` <span class="tag prot" title="Changes ask you to type the server name">${ic('shield',11)} protected</span>`:''}`:`${ic('globe',22)} All servers`;
-  $('#lsub').textContent=S.fserver?(s?.host||''):`${S.fleet.filter(x=>!OFF.includes(x.state)).length} servers online`;
+  $('#lsub').innerHTML=S.fserver?`${esc(s?.host||'')}${cpBtn(ipOf(s?.host),'IP')}`:`${S.fleet.filter(x=>!OFF.includes(x.state)).length} servers online`;
   const m=s?.m||{},chip=(l,p)=>p==null?'':`<div class="chip">${l} <div class="mbar"><i style="width:${clamp(p)}%;background:${pgrad(p)}"></i></div><b>${clamp(p)}%</b></div>`;
   $('#lmetrics').innerHTML='';void chip;
   $('#lmon').innerHTML=S.fserver&&s?monPanel(s):'';

@@ -154,7 +154,7 @@ function stile(s,i){
   let sub;
   if(notChecked(s))return `<div class="stile st-unknown ${s.tag&&s.tag.c?'tg':''} ${S.sel&&S.sel.has(s.name)?'picked':''}" draggable="true" data-ds="${esc(s.name)}" data-open="${esc(s.name)}" style="--d:${i*25}ms;--tg:${tagCol(s.tag)}" title="${esc(s.name)} · ${esc(s.host||'')} · not checked">
     <span class="tic">${ic('server',17)}</span>
-    <div class="tbody2"><div class="tname"><span class="tn">${esc(s.name)}</span>${tagChip(s.tag)}${s.protected?`<span class="shield" title="Protected: changes ask you to type the server name">${ic('shield',12)}</span>`:''}</div><div class="tsub dim"><span class="nck" title="Status check is off: this server is checked only when you open it">Not checked</span> · <span class="mono">${esc(String(s.host||'').split('@').pop()||'')}</span></div></div>
+    <div class="tbody2"><div class="tname"><span class="tn">${esc(s.name)}</span>${cpBtn(ipOf(s.host),'IP')}${tagChip(s.tag)}${s.protected?`<span class="shield" title="Protected: changes ask you to type the server name">${ic('shield',12)}</span>`:''}</div><div class="tsub dim"><span class="nck" title="Status check is off: this server is checked only when you open it">Not checked</span> · <span class="mono">${esc(String(s.host||'').split('@').pop()||'')}</span></div></div>
     <button class="icon-btn kp ${s.keep?'on':''}" data-keep="${esc(s.name)}" title="${s.keep?'Always connected':'Click to keep it connected all the time'}">${ic('plug',15)}</button>
     <button class="icon-btn x" data-menu="${esc(s.name)}" title="Edit, move to group, protect, remove">${ic('more',15)}</button></div>`;
   if(off){const w=offWhy(s);sub=`<span class="bad" title="${esc(s.error||'')}">${esc(w[0])}</span> · ${esc(w[1])}`}
@@ -164,7 +164,7 @@ function stile(s,i){
   const bar=(p,l)=>{if(p==null)return'';p=clamp(p);return `<i title="${l} ${p}%"><b style="height:${p}%;background:${pcol(p)}"></b></i>`};
   return `<div class="stile st-${st} ${off?'off':''} ${s.tag&&s.tag.c?'tg':''} ${S.sel&&S.sel.has(s.name)?'picked':''}" draggable="true" data-ds="${esc(s.name)}" data-open="${esc(s.name)}" style="--d:${i*25}ms;--tg:${tagCol(s.tag)}" title="${esc(s.name)} · ${esc(s.host||'')}">
     <span class="tic">${ic('server',17)}</span>
-    <div class="tbody2"><div class="tname"><span class="tn">${esc(s.name)}</span>${tagChip(s.tag)}${s.protected?`<span class="shield" title="Protected: changes ask you to type the server name">${ic('shield',12)}</span>`:''}</div><div class="tsub">${sub}</div></div>
+    <div class="tbody2"><div class="tname"><span class="tn">${esc(s.name)}</span>${cpBtn(ipOf(s.host),'IP')}${tagChip(s.tag)}${s.protected?`<span class="shield" title="Protected: changes ask you to type the server name">${ic('shield',12)}</span>`:''}</div><div class="tsub">${sub}</div></div>
     ${off?'':`<span class="tmeters" title="CPU · Memory · Disk">${bar(cpuPct(m),'CPU')}${bar(m.mem,'Memory')}${bar(m.disk,'Disk')}</span>`}
     <button class="icon-btn kp ${s.keep?'on':''}" data-keep="${esc(s.name)}" title="${s.keep?'Always connected: the SSH connection stays open all the time (fast). Click to connect only when needed':'Connects only when needed and closes 20s after. Click to keep it connected all the time'}">${ic('plug',15)}</button>
     <button class="icon-btn x" data-menu="${esc(s.name)}" title="Edit, move to group, protect, remove">${ic('more',15)}</button></div>`}

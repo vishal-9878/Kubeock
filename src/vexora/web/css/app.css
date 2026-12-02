@@ -999,3 +999,11 @@ a.btn{color:var(--fg)}
 .gover[open]>summary svg{transform:rotate(90deg)}
 .gover>summary:hover{color:var(--fg)}
 .gover:not([open])>summary{margin-bottom:0}
+
+/* copy buttons (data-cp): quiet until the row / tile is hovered */
+.cpb{display:inline-grid;place-items:center;width:20px;height:20px;margin-left:5px;padding:0;border:0;border-radius:6px;background:none;color:var(--dim);cursor:pointer;vertical-align:middle;flex:none;opacity:0;transition:opacity .12s,color .12s,background .12s}
+.cpb:hover{color:var(--fg);background:rgba(var(--wx),.08)}
+.cpb.done{color:var(--ok);opacity:1}.cpb.fail{color:var(--bad);opacity:1}
+tr:hover .cpb,.stile:hover .cpb,.kcp:hover .cpb,#lsub .cpb,.kv2 .cpb,.cpb:focus-visible{opacity:.75}
+#lsub .cpb{width:18px;height:18px}
+.kv2 b .cpb{width:18px;height:18px;margin-left:4px}

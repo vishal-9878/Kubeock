@@ -4,6 +4,13 @@ try{if(!localStorage.getItem('vexora.migrated')){const ks=[];for(let i=0;i<local
 const S={picked:new Set(),rpicked:new Set(),dtab:'containers',res:{},view:'home',fleet:[],containers:[],stats:{},sel:null,tab:'overview',file:null,orig:'',sha:'',tmp:null,cm:null,ta:null,
   logTimer:null,liveTimer:null,mode:'docker',pm2:{},page:(()=>{try{const p=localStorage.getItem('vexora.page');return p==='pm2'||p==='k8s'?p:'docker'}catch(_){return'docker'}})(),layout:null,layoutPage:null,known:[],gcol:{},fserver:'',filter:'all',collapsed:{},lastCheck:null,palI:0,palItems:[]};
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+// copy buttons: cpBtn(text, 'pod name') -> a small icon; the click copies and never opens the row/tile under it
+const ipOf=h=>{h=String(h||'').split('@').pop();const m=h.match(/^\[([^\]]+)\](?::\d+)?$/);return m?m[1]:(h.split(':').length===2?h.split(':')[0]:h)};
+const cpBtn=(v,what)=>v?`<button class="cpb" data-cp="${esc(v)}" data-cpw="${esc(what||'')}" title="Copy ${esc(what||'')}: ${esc(v)}">${ic('copy',12)}</button>`:'';
+document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-cp]');if(!b)return;e.preventDefault();e.stopPropagation();
+  const ok=await clipWrite(b.dataset.cp);b.classList.add(ok?'done':'fail');setTimeout(()=>b.classList.remove('done','fail'),1200);
+  toast(ok?`Copied ${b.dataset.cpw?esc(b.dataset.cpw)+' ':''}<b>${esc(b.dataset.cp)}</b>`:'Could not copy to the clipboard',ok?'ok':'bad',1600)},true);
+['mousedown','dragstart'].forEach(t=>document.addEventListener(t,e=>{if(e.target.closest&&e.target.closest('[data-cp]'))e.stopPropagation()},true));
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const OFF=['unreachable','no_access','error'];
 const STATE={ok:'Online',sudo:'Online · sudo',need_password:'Locked',no_access:'No access',unreachable:'Offline',error:'Error',unknown:'Checking'};

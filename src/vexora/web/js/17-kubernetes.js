@@ -314,7 +314,7 @@ function renderK8Table(){const d=K.data;if(!d||!$('#k8body'))return;
   const th=(k,t,cls)=>`<th data-s="${k}" class="${cls||''} ${sk.k===k?'srt'+(sk.dir<0?' up':''):''}">${t}</th>`;
   const metNote=d.metrics===false&&['pods','nodes'].includes(K.kind)?`<div class="dim small" style="margin:0 0 8px">${K.kind==='nodes'?'CPU / memory show what the pods <b>request</b> — real usage needs <b>metrics-server</b> in the cluster.':'CPU / memory usage needs <b>metrics-server</b> in the cluster.'}</div>`:'';
   const td=(r,c)=>{if(c.id==='warn'){const w=(r.x&&r.x.warn)||[];return `<td class="kw">${w.length?`<span class="kwi" title="${esc(w.join('\n'))}">${ic('alert',14)}</span>`:''}</td>`}
-    if(c.id==='ns')return `<td><a class="klink" data-nsgo="${esc(r.ns)}" title="Show only namespace ${esc(r.ns)}">${esc(r.ns)}</a></td>`;
+    if(c.id==='ns')return `<td class="kcp"><a class="klink" data-nsgo="${esc(r.ns)}" title="Show only namespace ${esc(r.ns)}">${esc(r.ns)}</a>${cpBtn(r.ns,'namespace')}</td>`;
     if(c.id==='age')return `<td>${kAgo(r.created)}</td>`;
     const v=r.cells[c.id],tip=typeof v==='string'&&v.length>40?` title="${esc(v)}"`:'';
     return `<td class="${ev&&c.id===3?'msg':''}"${tip}>${kCell(v)}</td>`};
@@ -322,7 +322,7 @@ function renderK8Table(){const d=K.data;if(!d||!$('#k8body'))return;
     ${vis.map(c=>th(c.id,c.th||esc(c.name),c.id==='warn'?'kw':'')).join('')}<th class="kcolh"><button class="icon-btn sm" id="kcolb" title="Choose columns">${ic('more',14)}</button></th></tr></thead><tbody>
     ${lim.map((r,i)=>{const key=r.ns+'/'+r.name,on=K.sel&&K.sel.name===r.name&&K.sel.ns===r.ns;
       return `<tr data-i="${i}" class="${on?'on':''} ${K.pick.has(key)?'pk':''}">${canPick?`<td class="w0"><input type="checkbox" data-pk="${esc(key)}" ${K.pick.has(key)?'checked':''}></td>`:''}
-      <td class="kn" title="${esc(r.name)}"><i class="${r.st||''}"></i>${esc(r.name)}</td>${vis.map(c=>td(r,c)).join('')}<td class="ka">${kQuick(r)}</td></tr>`}).join('')}
+      <td class="kn kcp" title="${esc(r.name)}"><i class="${r.st||''}"></i>${esc(r.name)}${cpBtn(r.name,(KOBJ[K.kind]||'name').toLowerCase()+(KOBJ[K.kind]?' name':''))}</td>${vis.map(c=>td(r,c)).join('')}<td class="ka">${kQuick(r)}</td></tr>`}).join('')}
     </tbody></table></div>${rows.length>lim.length?`<div class="dim small" style="padding:10px">Showing 1500 of ${rows.length} — use the filter.</div>`:''}`
     :`<div class="empty">${d.rows.length?'Nothing matches the filter.':`No ${esc(kTitle())}${K.ns?` in ${kNs1()?'namespace':'namespaces'} <b>${esc(kNsLabel())}</b>`:''}.`}</div>`);
   K.view=lim;kBulk();
@@ -478,7 +478,7 @@ function kDHead(){const s=K.sel;if(!s)return;const r=s.row||{},k=s.kind,x=r.x||{
   const ti=K.kind==='helm'?'k8s':(KT[k]||{}).i||'code';
   if(!$('#kdh'))return;
   $('#kdh').innerHTML=`<div class="dr-head"><div class="dr-ico run" style="${r.st==='bad'?'background:rgba(255,77,109,.12);color:var(--bad);box-shadow:none':r.st==='warn'?'background:rgba(255,176,32,.12);color:var(--warn);box-shadow:none':''}">${ic(ti,22)}</div>
-    <div style="flex:1;min-width:0"><h2>${esc(s.name)}</h2><div class="dr-sub"><span>${esc(K.kind==='helm'&&k==='helm'?'Helm release':(KOBJ[k]||(K.cr?K.cr.kind:k)))}</span>${s.ns?`<span>${ic('folder',13)} ${esc(s.ns)}</span>`:''}${r.created?`<span>age ${kAgo(r.created)}</span>`:''}
+    <div style="flex:1;min-width:0"><h2 class="kcp">${esc(s.name)}${cpBtn(s.name,(KOBJ[k]||'name').toLowerCase()+(KOBJ[k]?' name':''))}</h2><div class="dr-sub"><span>${esc(K.kind==='helm'&&k==='helm'?'Helm release':(KOBJ[k]||(K.cr?K.cr.kind:k)))}</span>${s.ns?`<span class="kcp">${ic('folder',13)} ${esc(s.ns)}${cpBtn(s.ns,'namespace')}</span>`:''}${r.created?`<span>age ${kAgo(r.created)}</span>`:''}
     ${(r.cells||[]).slice(0,3).map((c,i)=>c&&K.data&&K.data.cols[i]?`<span class="dim">${esc(K.data.cols[i])}:</span>${kCell(c)}`:'').join(' ')}</div></div>
     <button class="icon-btn" id="kdx" title="Close (Esc)">${ic('x',16)}</button></div>
    <div class="dr-actions">${acts}</div>
