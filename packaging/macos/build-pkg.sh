@@ -41,6 +41,6 @@ printf '#!/bin/sh\nexec bash /usr/local/lib/kubeock/kubeock.sh "$@"\n' > "$ROOT/
 pkgbuild --analyze --root "$ROOT" "$B/component.plist" >/dev/null
 /usr/libexec/PlistBuddy -c "Set :0:BundleIsRelocatable false" "$B/component.plist"
 OUT="dist/kubeock-${VER}-macos-${ARCH}.pkg"
-pkgbuild --root "$ROOT" --component-plist "$B/component.plist" --scripts "$B/scripts" --identifier io.github.vishal-9878.kubeock \
+pkgbuild --root "$ROOT" --component-plist "$B/component.plist" --identifier io.github.vishal-9878.kubeock \
   --version "$VER" --install-location / "$OUT" >/dev/null
 echo "$OUT"
