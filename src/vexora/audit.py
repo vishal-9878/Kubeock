@@ -28,10 +28,10 @@ MUT = {
     "workflow": "Workflow", "vault": "Vault", "sshkeys": "SSH keys", "deploy": "Deployment",
 }
 READ_OPS = {"list", "ls", "get", "history", "manifest", "notes", "values", "ports", "read", "status", "close", "preview",
-            "check", "show", "unlock", "lock", "scan", "find", "notify", "summary", "now", "detect", "files", "ping", "expiring", ""}
+            "check", "show", "unlock", "lock", "scan", "find", "notify", "summary", "now", "detect", "files", "ping", "expiring", "oldlogs", ""}
 SAFE = ("server", "servers", "name", "host", "names", "action", "op", "kind", "cid", "ns", "user", "id", "path", "dest", "src",
         "target", "image", "replicas", "project", "file", "db", "dbn", "cmd", "sql", "group", "tag", "on", "force", "to",
-        "from", "arg", "container", "release", "chart", "workflow", "step", "key", "port", "lport", "paths", "ctx", "new", "mode")
+        "from", "arg", "container", "release", "chart", "workflow", "step", "key", "port", "lport", "paths", "ctx", "new", "mode", "before")
 NEVER = ("password", "pw", "pass", "secret", "token", "content", "yaml", "data", "value", "values", "body", "env")
 
 

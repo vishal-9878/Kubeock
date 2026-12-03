@@ -109,9 +109,103 @@ CLEAN = {
 }
 
 
+# Container logs older than a date: Docker's json-file logs are in time order, so the old part is the start of each
+# file. awk finds the first line from the chosen day; fallocate --collapse-range removes the blocks before it in place
+# (atomic, no extra disk space - works on a full disk; Docker keeps appending meanwhile without losing a line).
+# Rotated parts (-json.log.1 ...) last written before the day are deleted whole. Only plain commands get sudo.
+OLDLOGS_SH = r"""
+CUT="$1"; DRY="$2"
+$DK ps -a --no-trunc --format '@@CN {{.ID}} {{.Names}}' 2>/dev/null
+for f in $($S find /var/lib/docker/containers -mindepth 2 -maxdepth 2 -type f -name '*-json.log' 2>/dev/null); do
+  sz=$($S stat -c %s "$f" 2>/dev/null) || continue
+  off=$($S env LC_ALL=C awk -v c="${CUT}T00:00:00" 'match($0,/"time": *"[^"]*"/){t=substr($0,RSTART,RLENGTH);sub(/^"time": *"/,"",t);sub(/"$/,"",t);m=1;if(t>=c){print o;f=1;exit}}{o+=length($0)+1}END{if(!f)print(m?o+0:"none")}' "$f" 2>/dev/null)
+  case "$off" in ''|*[!0-9]*) continue;; esac
+  [ "$off" -gt 0 ] || continue
+  [ "$off" -gt "$sz" ] && off=$sz
+  id=$(basename "$(dirname "$f")")
+  how=""
+  if [ -z "$DRY" ]; then
+    # 1) collapse-range: the kernel drops whole blocks from the start in one step - lines Docker appends meanwhile
+    #    are never lost. The few old bytes left before the first kept line become spaces (JSON readers skip them).
+    bs=$($S stat -f -c %S "$f" 2>/dev/null); case "$bs" in ''|*[!0-9]*|0) bs=4096;; esac
+    al=$((off / bs * bs)); [ "$al" -ge "$sz" ] && al=$((al - bs)); [ "$al" -lt 0 ] && al=0
+    if [ "$al" -eq 0 ] || $S fallocate -c -o 0 -l "$al" "$f" 2>/dev/null; then
+      rem=$((off - al))
+      if [ "$rem" -gt 0 ]; then { head -c $((rem - 1)) /dev/zero | tr '\0' ' '; echo; } | $S dd of="$f" conv=notrunc status=none || continue; fi
+      how=safe
+    else
+      # 2) file system without collapse-range (btrfs, zfs ...): left alone - shifting the file while Docker writes
+      #    to it can lose or break lines (tested), so it is reported instead
+      how=unsupported
+    fi
+  fi
+  echo "@@OLD $id $off $sz $how"
+done
+if [ -z "$DRY" ]; then
+  $S find /var/lib/docker/containers -mindepth 2 -maxdepth 2 -type f -name '*-json.log.*' ! -newermt "$CUT" -printf '@@ROT %s %p\n' -delete 2>/dev/null
+else
+  $S find /var/lib/docker/containers -mindepth 2 -maxdepth 2 -type f -name '*-json.log.*' ! -newermt "$CUT" -printf '@@ROT %s %p\n' 2>/dev/null
+fi
+true
+"""
+
+
+def _day(v):
+    v = str(v or "")
+    try:
+        time.strptime(v, "%Y-%m-%d")
+    except ValueError:
+        v = ""
+    if not re.fullmatch(r"20\d\d-\d\d-\d\d", v):
+        raise RemoteError("choose the date to keep the logs from (YYYY-MM-DD)")
+    if v > time.strftime("%Y-%m-%d", time.gmtime(time.time() + 86400)):
+        raise RemoteError("the date is in the future - that would delete every log")
+    return v
+
+
+def oldlogs(s, before, dry=True):
+    """bytes of container logs written before the day (dry) or trim them; per container + rotated parts"""
+    before = _day(before)
+    rc, out, err = srun(s, "set -- " + q(before) + " " + ("1" if dry else "''") + "\n" + OLDLOGS_SH, timeout=900)
+    names, files, rot = {}, [], []
+    for ln in text(out).splitlines():
+        p = ln.split(" ", 3)
+        if p[0] == "@@CN" and len(p) >= 3:
+            names[p[1]] = p[2]
+        elif p[0] == "@@OLD" and len(p) >= 4 and p[2].isdigit():
+            q4 = p[3].split()
+            files.append({"id": p[1][:12], "full": p[1], "old": int(p[2]), "size": int(q4[0]), "how": q4[1] if len(q4) > 1 else ""})
+        elif p[0] == "@@ROT" and len(p) >= 3 and p[1].isdigit():
+            rot.append(int(p[1]))
+    for f in files:
+        f["name"] = names.get(f.pop("full"), f["id"])
+    files.sort(key=lambda f: -f["old"])
+    return {"before": before, "files": files, "rotated": sum(rot), "rotated_n": len(rot),
+            "bytes": sum(f["old"] for f in files) + sum(rot), "rc": rc, "err": text(err)[-500:]}
+
+
+def r_oldlogs(d):
+    """preview only (nothing is changed): how much the container logs before a day take"""
+    s = d["server"]
+    if s not in servers():
+        raise RemoteError("unknown server")
+    return oldlogs(s, d.get("before"), True)
+
+
 def r_cleanup(d):
     s, a, arg = d["server"], d.get("action"), d.get("arg", "")
     guard(d, s, "disk cleanup")
+    if a == "clogs_old":
+        r = oldlogs(s, arg, False)
+        skip = [f for f in r["files"] if f.get("how") == "unsupported"]
+        lines = [f"{f['name']}: {f['old'] / 1e6:.1f} MB removed (logs before {r['before']})" for f in r["files"] if f not in skip]
+        lines += [f"{f['name']}: not changed - this file system cannot cut a file safely while Docker writes to it "
+                  f"(btrfs / zfs?); use Empty for this container instead" for f in skip]
+        if r["rotated_n"]:
+            lines.append(f"{r['rotated_n']} old rotated log part(s): {r['rotated'] / 1e6:.1f} MB deleted")
+        return {"rc": r["rc"] or (1 if skip else 0), "output": "\n".join(lines) or f"no container logs from before {r['before']}",
+                "freed": r["bytes"] - sum(f["old"] for f in skip),
+                "files": r["files"]}
     if a in CLEAN:
         cmd = CLEAN[a][0]
     elif a == "clog" and re.fullmatch(r"/var/lib/docker/containers/[0-9a-f]{64}/[0-9a-f]{64}-json\.log", arg):
@@ -132,7 +226,7 @@ def r_cleanup(d):
 # ---------------- disk cleanup on many servers at once ----------------
 # scan: disks + logs + `docker system df` of every server in parallel, turned into "what can be freed" per action.
 # run:  chosen actions per server; protected servers are asked about before anything runs.
-SAFE_CLEAN = ("docker_builder", "clogs_big", "journal", "rotated", "docker_dangling")
+SAFE_CLEAN = ("docker_builder", "clogs_big", "journal", "rotated", "docker_dangling", "clogs_old")
 RISKY_CLEAN = ("docker_images", "docker_containers")
 
 
@@ -167,9 +261,26 @@ def r_cleanup_fleet(d):
     op = d.get("op", "scan")
     known = servers()
     if op == "scan":
-        srvs = [x for x in (d.get("servers") or known) if x in known][:100]
+        if not d.get("servers"):
+            lay = ensure_layout()
+            d["servers"] = list(dict.fromkeys(page_servers(lay, "docker") + page_servers(lay, "pm2")))
+        srvs = [x for x in d["servers"] if x in known][:100]
         with ThreadPoolExecutor(8) as ex:
             return {"results": list(ex.map(_fleet_one, srvs))}
+    if op == "oldlogs":                                    # preview of "container logs before <day>" per server
+        before = _day(d.get("before"))
+        srvs = [x for x in (d.get("servers") or []) if x in known][:100]
+
+        def est(sv):
+            try:
+                r = oldlogs(sv, before, True)
+                return {"server": sv, "bytes": r["bytes"], "n": len(r["files"])}
+            except NeedSudo:
+                return {"server": sv, "error": "sudo password needed"}
+            except Exception as e:                          # noqa: BLE001
+                return {"server": sv, "error": str(e)[:200]}
+        with ThreadPoolExecutor(8) as ex:
+            return {"results": list(ex.map(est, srvs)), "before": before}
     if op == "run":
         jobs = []
         for j in d.get("jobs") or []:
@@ -178,6 +289,7 @@ def r_cleanup_fleet(d):
                 jobs.append((j["server"], list(dict.fromkeys(acts))))
         if not jobs:
             raise RemoteError("nothing chosen to clean up")
+        before = _day(d.get("before")) if any("clogs_old" in a for _, a in jobs) else ""
         for sv, _ in jobs:                                  # every protected server is asked about first
             guard(d, sv, "disk cleanup")
         d["servers"] = [sv for sv, _ in jobs]               # names them in the activity history
@@ -188,7 +300,8 @@ def r_cleanup_fleet(d):
             out, freed, ok = [], 0, True
             for a in acts:
                 try:
-                    r = r_cleanup({"server": sv, "action": a, "confirm_server": d.get("confirm_server") or ""})
+                    r = r_cleanup({"server": sv, "action": a, "arg": before if a == "clogs_old" else "",
+                                   "confirm_server": d.get("confirm_server") or ""})
                     ok = ok and r["rc"] == 0
                     freed += max(0, r.get("freed") or 0)
                     out.append(f"── {a}{'' if r['rc'] == 0 else ' (exit ' + str(r['rc']) + ')'}\n{r['output']}")

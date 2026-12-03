@@ -117,6 +117,26 @@ function dWatchPick(){const j=D.idx||{servers:[],pages:{docker:[],pm2:[]}},all=[
   $('#dwpl').onchange=cnt;$('#dwc').onclick=closeModal;
   $('#dwq').oninput=e=>{const q=e.target.value.toLowerCase().trim();$$('#dwpl .dwpi').forEach(l=>l.style.display=!q||l.dataset.n.includes(q)?'':'none')};
   $('#dws').onclick=()=>{const keep=dWatch().filter(n=>!all.includes(n)),w=[...keep,...$$('#dwpl input:checked').map(i=>i.value)];dWatchSet(w);closeModal();D.html='';renderDash();dashLoad(true)}}
+// disk forecast: from the metrics history (a straight line through the last 3 days, after the last cleanup)
+function dFcSpark(t,col){if(!t||t.length<2)return '<span class="dim small">—</span>';const w=140,h=30,t0=t[0][0],t1=t[t.length-1][0]||t0+1,lo=Math.max(0,Math.min(...t.map(p=>p[1]))-5),hi=Math.min(100,Math.max(...t.map(p=>p[1]))+5),r=Math.max(hi-lo,1);
+  const xy=t.map(p=>`${((p[0]-t0)/Math.max(t1-t0,1)*w).toFixed(1)},${(h-(p[1]-lo)/r*h).toFixed(1)}`).join(' ');
+  return `<svg class="dfsp" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polygon points="0,${h} ${xy} ${w},${h}" fill="${col}" opacity=".12"/><polyline points="${xy}" fill="none" stroke="${col}" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`}
+function dForecast(){const M=D.met,head=(sub)=>`<div class="dch"><h3>${ic('disk',16)} Disk forecast</h3><span class="dim small">${sub}</span><a data-mxall>History ${ic('arrowr',13)}</a></div>`;
+  if(!M)return '';
+  if(!M.cfg.on)return `<div class="dc dfc">${head('')}<div class="dempty">Metrics collection is off, so there is no disk history to forecast from.<br><a data-mxall>Turn it on in Metrics history ${ic('arrowr',12)}</a></div></div>`;
+  const S=M.servers.filter(s=>s.last);
+  if(!S.length)return `<div class="dc dfc">${head('')}<div class="dempty">${ic('disk',22)}<br><b>No disk history yet</b><br>Vexora records disk use every ${M.cfg.every} min on the servers it checks (and your watched servers). A forecast needs about 6 hours of samples.</div></div>`;
+  const grow=S.filter(s=>s.full_in!=null).sort((a,b)=>a.full_in-b.full_in),full=S.filter(s=>s.full_in==null&&(s.last[3]??0)>=85).sort((a,b)=>b.last[3]-a.last[3]);
+  const young=S.filter(s=>s.full_in==null&&s.slope==null).length,rows=[...grow,...full].slice(0,6);
+  const day=t=>new Date(t*1000).toLocaleDateString([],{weekday:'short',day:'numeric',month:'short'});
+  const sub=`${S.length} server${S.length==1?'':'s'} tracked · last 3 days`;
+  if(!rows.length)return `<div class="dc dfc">${head(sub)}<div class="dfok">${ic('check',18)}<div><b>No disk is filling up</b><span class="dim small">Disk use is flat or going down on every tracked server${young?` · ${young} still collecting (needs ~6 h)`:''}.</span></div></div></div>`;
+  return `<div class="dc dfc">${head(sub)}<div class="gotab"><table><thead><tr><th>Server</th><th>Disk now</th><th>Last 3 days</th><th>Growing</th><th>Full</th></tr></thead><tbody>
+   ${rows.map(s=>{const d=s.last[3],lv=s.full_in!=null?(s.full_in<3?'bad':s.full_in<14?'warn':'ok'):d>=95?'bad':'warn',col=lv==='bad'?'#f43f5e':lv==='warn'?'#f59e0b':'#22e3a1';
+     return `<tr data-mxs="${esc(s.server)}" title="Disk history of ${esc(s.server)}"><td><b>${esc(s.server)}</b></td><td>${gBar(d)}</td><td>${dFcSpark(s.dtrend,col)}</td>
+      <td>${s.slope!=null&&s.slope>0?`<b>+${s.slope}%</b><span class="dim"> / day</span>`:'<span class="dim">flat</span>'}</td>
+      <td>${s.full_in!=null?`<span class="gst ${lv}">in ~${s.full_in<1?'<1':Math.round(s.full_in)} day${Math.round(s.full_in)===1?'':'s'}</span> <span class="dim small">${s.full_in<60?day(s.full_at):''}</span>`:`<span class="gst ${lv}">${d>=95?'almost full':'high, not growing'}</span>`}</td></tr>`}).join('')}
+   </tbody></table></div>${grow.length+full.length>rows.length?`<div class="dfoot">${grow.length+full.length-rows.length} more in <a data-mxall>Metrics history</a></div>`:''}</div>`}
 document.addEventListener('toggle',e=>{const d=e.target;if(d.classList&&d.classList.contains('dgov'))try{localStorage.setItem('vexora.dgover',d.open?'1':'0')}catch(_){}},true);
 function dashData(){const j=D.idx||{servers:[],containers:[],pm2:[],pages:{docker:[],pm2:[]}};
   const onPage=new Set([...(j.pages.docker||[]),...(j.pages.pm2||[])]),sv=j.servers.filter(s=>onPage.has(s.name));
@@ -200,7 +220,8 @@ function renderDash(){const x0=dashData();D.alerts=dashAlerts(x0);bell(D.alerts)
     <div class="dc"><div class="dch"><h3>${ic('k8s',16)} Kubernetes health</h3><a data-go="k8s">Open ${ic('arrowr',13)}</a></div>
       ${x.kc.length?`<div class="dkh">${dRing(kpct,'healthy','#22e3a1')}<div class="dstats sm"><div class="ok"><b>${x.kok}</b><span>healthy</span></div><div class="warn"><b>${x.kwarn}</b><span>limited</span></div><div class="bad"><b>${x.kbad}</b><span>unreachable</span></div><div><b>${x.nodes[1]?x.nodes[0]+'/'+x.nodes[1]:'—'}</b><span>nodes ready</span></div></div></div>${kRows}`
         :`<div class="dempty">No clusters in your kubeconfig.<br><a data-go="k8s">Add one from a server ${ic('arrowr',12)}</a></div>`}</div>
-  </div></div>`;
+  </div>
+  ${dForecast()}</div>`;
   if(html===D.html&&el.firstElementChild)return;      // same data: leave the page alone (no flicker)
   const sy=el.scrollTop;el.innerHTML=html;el.scrollTop=sy;D.html=html;D.shown=true;
   $('#drel').onclick=()=>dashLoad(true);
@@ -211,6 +232,8 @@ function renderDash(){const x0=dashData();D.alerts=dashAlerts(x0);bell(D.alerts)
   el.querySelectorAll('[data-srv]').forEach(b=>b.onclick=()=>wtOpen(b.dataset.srv,srvPage(b.dataset.srv)));
   el.querySelectorAll('[data-wsrv]').forEach(b=>b.onclick=e=>{if(e.target.closest('button'))return;wtOpen(b.dataset.wsrv,srvPage(b.dataset.wsrv))});
   el.querySelectorAll('[data-wpick]').forEach(b=>b.onclick=dWatchPick);
+  el.querySelectorAll('[data-mxall]').forEach(b=>b.onclick=()=>openMetrics());
+  el.querySelectorAll('.dfc [data-mxs]').forEach(r=>r.onclick=()=>openMetrics(r.dataset.mxs));
   el.querySelectorAll('[data-wdel]').forEach(b=>b.onclick=e=>{e.stopPropagation();dWatchSet(dWatch().filter(n=>n!==b.dataset.wdel));D.html='';renderDash()});
   el.querySelectorAll('[data-dgrp]').forEach(r=>r.onclick=()=>{const t=document.querySelector('#ptabs [data-pg="docker"]');if(t){S.hgNext=r.dataset.dgrp;t.click()}});
   el.querySelectorAll('.dgov>summary a').forEach(a=>a.addEventListener('click',e=>e.preventDefault()));
@@ -315,6 +338,7 @@ async function dashCheckAll(){try{await Promise.all(['docker','pm2'].map(pg=>api
   await dashLoad(true)}
 async function dashLoad(force){if(D.loading)return;D.loading=true;
   try{const [j,lay]=await Promise.all([api('/api/index',{force:!!force,watch:dWatch()}),api('/api/layout_get',{page:'docker'}).then(r=>r.layout).catch(()=>null),
+      raw('/api/metrics',{op:'summary'}).then(m=>{if(m&&m.ok)D.met=m}).catch(()=>{}),
       !K.clusters.length||force?api('/api/k8s_clusters').then(k=>Object.assign(K,{clusters:k.clusters,kubectl:k.kubectl,helm:k.helm,known:k.known})).catch(()=>{}):null]);
     D.idx=j;D.t=new Date();if(lay)D.lay=lay;
   }catch(e){toast(esc(e.message),'bad')}finally{D.loading=false}

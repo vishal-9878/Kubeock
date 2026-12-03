@@ -1007,3 +1007,23 @@ a.btn{color:var(--fg)}
 tr:hover .cpb,.stile:hover .cpb,.kcp:hover .cpb,#lsub .cpb,.kv2 .cpb,.cpb:focus-visible{opacity:.75}
 #lsub .cpb{width:18px;height:18px}
 .kv2 b .cpb{width:18px;height:18px;margin-left:4px}
+
+/* disk cleanup: server picker */
+.fcqp{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.fcqp a{cursor:pointer;color:var(--at);font-size:12.5px;margin-left:8px}
+.fcqp .godot{width:8px;height:8px;border-radius:50%;display:inline-block}
+.fcpl{margin-top:10px;max-height:50vh;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:4px 12px 12px}
+.fcph{display:flex;gap:10px;align-items:center;padding:10px 0 6px;border-bottom:1px solid var(--line);margin-bottom:6px}.fcm .fcph label{display:flex;margin:0;gap:8px;align-items:center;cursor:pointer;flex:1}
+.fcpg{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px 10px}
+.fcm .fcpi{display:flex;gap:8px;margin:0;align-items:center;padding:6px 8px;border-radius:8px;cursor:pointer;font-size:12.5px;min-width:0}
+.fcpi:hover{background:var(--glass)}.fcpi.on{background:var(--glass)}
+.fcpi b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fcpi small{margin-left:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.fcpl input[type=checkbox]{-webkit-appearance:checkbox;appearance:auto;width:15px!important;height:15px!important;min-height:0;padding:0!important;margin:0;border:0;box-shadow:none;accent-color:var(--a1);flex:none}
+
+/* delete container logs older than ... */
+.oldp{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.oldc{display:inline-flex!important;align-items:center;gap:6px;margin:0!important;padding:3px 8px;border-radius:10px;border:1px solid var(--line);color:var(--mut)}
+.oldc.on{border-color:var(--at);color:var(--fg);background:var(--glass)}
+.oldc input{border:0!important;background:none!important;padding:2px!important;height:auto!important;min-height:0;width:auto!important;color:var(--fg);font-size:12.5px;box-shadow:none!important;color-scheme:light dark}
+.dkold{margin-top:12px;padding:12px;border:1px dashed var(--line);border-radius:12px}
+.dkoldh{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:8px}
+.fcold{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px;padding:10px 12px;border:1px dashed var(--line);border-radius:12px}

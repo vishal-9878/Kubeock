@@ -197,3 +197,12 @@ body.sbmin .sb-nav.fold{display:flex}
 .dwpi:hover{background:rgba(var(--wx),.05)}
 .dwpi small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dwpi>span{text-align:right}
 @media (max-width:1100px){.drow3 .dwatch{grid-column:auto}}
+
+/* disk forecast */
+.dfc{margin-top:16px}
+.dfc .gotab{margin-top:6px}
+.dfc tr[data-mxs]{cursor:pointer}
+.dfc .dfsp{width:140px;height:30px;display:block}
+.dfc .gob i{width:70px}
+.dfok{display:flex;gap:12px;align-items:center;padding:14px 4px;color:var(--ok)}
+.dfok div{display:flex;flex-direction:column;gap:2px}.dfok b{color:var(--fg)}

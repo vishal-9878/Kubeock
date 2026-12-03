@@ -2,9 +2,20 @@
 const hb=b=>fmtB(b);
 // the three parts load in parallel and fill in as they arrive; the last result shows at once while it refreshes
 const DISKC={};let diskSeq=0;
+// ---- "delete container logs older than ..." : a preset period (relative to today) or any date ----
+const OLDP=[[7,'7 days'],[15,'15 days'],[30,'1 month'],[60,'2 months'],[90,'3 months']];
+const dayStr=t=>{const d=new Date(t);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const dayFmt=s=>new Date(s+'T00:00:00').toLocaleDateString([],{weekday:'short',day:'numeric',month:'short',year:'numeric'});
+function oldGet(){try{const v=JSON.parse(localStorage.getItem('vexora.oldlogs')||'{}');if(v.date&&/^\d{4}-\d\d-\d\d$/.test(v.date))return {date:v.date};if(v.days>0)return {days:+v.days}}catch(_){}return {days:30}}
+function oldSet(v){try{localStorage.setItem('vexora.oldlogs',JSON.stringify(v))}catch(_){}}
+const oldDate=v=>v.date||dayStr(Date.now()-v.days*864e5);
+const oldPicker=v=>`<div class="oldp">${OLDP.map(([n,l])=>`<button type="button" class="fccat ${v.days===n?'on':''}" data-oldd="${n}">${l}</button>`).join('')}<label class="oldc ${v.date?'on':''}" title="Or pick any date">${ic('clock',12)}<input type="date" data-oldc value="${oldDate(v)}" max="${dayStr(Date.now())}"></label></div>`;
+function oldWire(root,cb){root.querySelectorAll('[data-oldd]').forEach(b=>b.onclick=e=>{e.stopPropagation();const v={days:+b.dataset.oldd};oldSet(v);cb(v)});
+  const c=root.querySelector('[data-oldc]');if(c){c.onclick=e=>e.stopPropagation();c.onchange=()=>{if(!/^\d{4}-\d\d-\d\d$/.test(c.value))return;if(c.value>dayStr(Date.now())){toast('Pick a day in the past','bad');return}const v={date:c.value};oldSet(v);cb(v)}}}
+const OLDC={};    // server|day -> preview result
 async function openDisk(server){
   modal(`<h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('disk',18)}</span> Disk cleanup · ${esc(server)}</h3><div id="dkstat" class="dim small" style="margin:-4px 0 10px"></div><div id="dkbody"><div class="mut" style="padding:30px 0;text-align:center"><span class="spin"></span> Analysing disk usage…</div></div>
-    <div class="row end" style="margin-top:12px"><a class="small" id="dkall" style="cursor:pointer;color:var(--at);margin-right:auto">All servers at once…</a><button class="btn ghost" id="dkre" disabled>${ic('restart',14)} Refresh</button><button class="btn ghost" id="mno">Close</button></div>`,'xl');
+    <div class="row end" style="margin-top:12px"><a class="small" id="dkall" style="cursor:pointer;color:var(--at);margin-right:auto">Many servers at once…</a><button class="btn ghost" id="dkre" disabled>${ic('restart',14)} Refresh</button><button class="btn ghost" id="mno">Close</button></div>`,'xl');
   $('#mno').onclick=closeModal;$('#dkall').onclick=()=>{diskSeq++;openFleetClean()};
   const run=++diskSeq,alive=()=>diskSeq===run&&$('#dkbody');
   let prev=DISKC[server];
@@ -37,7 +48,8 @@ function renderDisk(server,d,pend){pend=pend||new Set();const wait=p=>pend.has(p
       +row(`Volumes <span class="dim">· not touched (may hold data)</span>`,hb(vo.size),''));
     const big=d.clogs.filter(c=>c.size>100e6);
     h+=sec('Container logs','logs',(d.clogs.length?d.clogs.slice(0,8).map(c=>row(esc(c.name),hb(c.size),c.size>1e6?btn('clog','Empty',0,c.path):'')).join(''):'<div class="dim small">No container log files found.</div>')
-      +(big.length?`<div class="row end" style="margin-top:8px">${btn('clogs_big',`Empty all &gt; 100 MB (${big.length})`)}</div>`:''));}
+      +(big.length?`<div class="row end" style="margin-top:8px">${btn('clogs_big',`Empty all &gt; 100 MB (${big.length})`)}</div>`:'')
+      +(d.clogs.length?`<div class="dkold" id="dkold"></div>`:''));}
   h+=sec('System logs','file',row('systemd journal',hb(d.journal),d.journal>250e6?btn('journal','Shrink to 200 MB'):'')
     +row(`/var/log <span class="dim">· total</span>`,d.varlog==null?'<span class="spin" style="width:10px;height:10px"></span>':hb(d.varlog),'')
     +row(`Old rotated logs <span class="dim">· ${d.rotated.count} files (*.gz, *.1)</span>`,hb(d.rotated.size),d.rotated.count?btn('rotated','Delete'):'')
@@ -47,8 +59,21 @@ function renderDisk(server,d,pend){pend=pend||new Set();const wait=p=>pend.has(p
   h+='</div>';
   $('#dkbody').innerHTML=h;
   const bfb=$('#dkbody [data-bigf]');if(bfb)bfb.onclick=()=>{diskSeq++;openBigFiles(server)};
-  $$('#dkbody [data-clean]').forEach(b=>b.onclick=async()=>{const a=b.dataset.clean,arg=b.dataset.arg;
-    const what={docker_dangling:'remove dangling (untagged) Docker images',docker_images:'remove <b>ALL Docker images not used by a container</b> (they will be pulled again when needed)',
+  const ob=$('#dkold');if(ob){const draw=()=>{const v=oldGet(),day=oldDate(v),r=OLDC[server+'|'+day];
+      ob.innerHTML=`<div class="dkoldh"><b>Delete logs older than</b><span class="dim small">keeps every line from <b>${esc(dayFmt(day))}</b> on</span></div>${oldPicker(v)}
+        <div class="row" style="gap:8px;align-items:center;margin-top:8px"><span class="small grow" id="dkoldr">${r==null?'<span class="dim">Check how much space this frees first.</span>':r.busy?'<span class="spin" style="width:10px;height:10px"></span> reading the log files…':r.error?`<span style="color:var(--bad)">${esc(r.error)}</span>`
+          :r.bytes?`Frees <b>${hb(r.bytes)}</b> · ${r.files.slice(0,4).map(f=>`${esc(f.name)} ${hb(f.old)}`).join(', ')}${r.files.length>4?` +${r.files.length-4} more`:''}${r.rotated_n?` · ${r.rotated_n} old rotated part${r.rotated_n>1?'s':''}`:''}`:'<span class="dim">No container logs from before that day.</span>'}</span>
+          <button class="btn sm ghost" id="dkoldp" ${r&&r.busy?'disabled':''}>${ic('search',12)} Check size</button>${btn('clogs_old',`${ic('trash',12)} Delete older logs`,0,day)}</div>`;
+      const go=ob.querySelector('[data-clean]');if(r&&!r.busy&&!r.error&&!r.bytes)go.disabled=true;
+      oldWire(ob,()=>{draw();chk()});
+      $('#dkoldp').onclick=chk;
+      wireClean(ob)};
+    const chk=async()=>{const day=oldDate(oldGet()),k=server+'|'+day;OLDC[k]={busy:1};draw();
+      try{OLDC[k]=await api('/api/oldlogs',{server,before:day})}catch(e){OLDC[k]={error:e.message}}if(ob.isConnected)draw()};
+    draw()}
+  wireClean($('#dkbody'));
+  function wireClean(root){root.querySelectorAll('[data-clean]').forEach(b=>b.onclick=async()=>{const a=b.dataset.clean,arg=b.dataset.arg;
+    const what={clogs_old:`delete the container log lines written <b>before ${esc(dayFmt(arg))}</b> (newer lines are kept)${(OLDC[server+'|'+arg]||{}).bytes?` — about <b>${hb(OLDC[server+'|'+arg].bytes)}</b>`:''}`,docker_dangling:'remove dangling (untagged) Docker images',docker_images:'remove <b>ALL Docker images not used by a container</b> (they will be pulled again when needed)',
       docker_builder:'clear the Docker build cache',docker_containers:'<b>delete all STOPPED containers</b> (their compose/run config is gone; compose projects can recreate them with up -d)',
       clogs_big:'empty every container log file bigger than 100 MB',clog:`empty the log file of this container`,journal:'shrink the systemd journal to 200 MB',
       rotated:'delete old rotated log files in /var/log (*.gz, *.1, *.old)',pm2logs:`empty all PM2 log files in <code>${esc(arg)}</code>`}[a];
@@ -57,7 +82,8 @@ function renderDisk(server,d,pend){pend=pend||new Set();const wait=p=>pend.has(p
     openDiskCached(server,d,true);
     try{const j=await api('/api/cleanup',{server,action:a,arg});toast(j.rc?`Cleanup finished with errors`:`Freed <b>${j.freed!=null?hb(Math.max(0,j.freed)):'space'}</b> on ${esc(server)}`,j.rc?'bad':'ok',6000)}
     catch(e){toast(esc(e.message),'bad')}
-    openDisk(server)});
+    if(a==='clogs_old')Object.keys(OLDC).forEach(k=>k.startsWith(server+'|')&&delete OLDC[k]);
+    openDisk(server)})}
 }
 function openDiskCached(server,d,busyNote){modal(`<h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('disk',18)}</span> Disk cleanup · ${esc(server)}</h3><div id="dkbody"></div>
   <div class="row end" style="margin-top:12px"><button class="btn ghost" id="mno">Close</button></div>`,'xl');$('#mno').onclick=closeModal;

@@ -60,6 +60,11 @@ def targets():
     s = list(dict.fromkeys(page_servers(lay, "docker") + page_servers(lay, "pm2")))
     if not SETTINGS.get("homecheck"):
         s = [x for x in s if x in KEEP]
+        try:                                                 # servers the dashboard watches are checked anyway
+            from vexora.tools import WATCH_T
+            s += [x for x, t in list(WATCH_T.items()) if time.time() - t < 600 and x not in s]
+        except ImportError:
+            pass
     known = servers()
     return [x for x in s if x in known]
 
@@ -103,6 +108,10 @@ def start():
 def forecast(h):
     """days until the disk is full (None when it is not growing / not enough data)"""
     pts = [(p[0], p[3]) for p in h if p[3] is not None and p[0] > time.time() - 3 * 86400]
+    for i in range(len(pts) - 1, 0, -1):                     # a cleanup (a drop of 3% or more): only what came after it
+        if pts[i - 1][1] - pts[i][1] >= 3:
+            pts = pts[i:]
+            break
     if len(pts) < 12 or pts[-1][0] - pts[0][0] < 6 * 3600:
         return None, None
     n = len(pts)
@@ -123,7 +132,11 @@ def summary(sv):
     day = [p for p in h if p[0] > time.time() - 86400]
     col = lambda i: [p[i] for p in day if p[i] is not None]
     fc, slope = forecast(h)
+    d3 = [(p[0], p[3]) for p in h if p[3] is not None and p[0] > time.time() - 3 * 86400]
+    st = max(1, len(d3) // 60)
     return {"server": sv, "last": h[-1] if h else None, "points": len(h), "full_in": fc, "slope": slope,
+            "full_at": int(time.time() + fc * 86400) if fc is not None else None,
+            "since": d3[0][0] if d3 else None, "dtrend": d3[::st] + ([d3[-1]] if d3 and (len(d3) - 1) % st else []),
             "cpu24": [round(sum(col(1)) / len(col(1)), 1), max(col(1))] if col(1) else None,
             "mem24": [round(sum(col(2)) / len(col(2)), 1), max(col(2))] if col(2) else None,
             "spark": [[p[0], p[1], p[2], p[3]] for p in day[-96:]]}
