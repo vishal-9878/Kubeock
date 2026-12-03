@@ -1,7 +1,7 @@
 """Kubeock - agentless Docker, PM2 and Kubernetes dashboard for many servers, over SSH."""
 import os as _os
 
-__version__ = "1.0.18"
+__version__ = "1.0.0"
 
 OLD_NAMES = ("vexora",)
 
