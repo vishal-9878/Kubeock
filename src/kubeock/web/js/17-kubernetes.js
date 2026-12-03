@@ -575,7 +575,8 @@ async function kFiles(s,body){const cs=((s.row||{}).x||{}).containers||[],node=s
   body.innerHTML=`<div class="kfbar">${cs.length>1?`<select id="kfc" title="Container">${cs.map(c=>`<option value="${esc(c)}" ${c===f.c?'selected':''}>${esc(c)}</option>`).join('')}</select>`:''}
      <button class="btn sm" id="kfup" title="Parent folder (Backspace)">${ic('up',13)}</button><button class="btn sm" id="kfroot" title="Root folder">/</button>
      <input id="kfpath" class="mono" spellcheck="false" placeholder="/path/to/folder or file"><button class="btn sm primary" id="kfgo">Go</button><button class="btn sm ghost" id="kfre" title="Reload">${ic('restart',13)}</button></div>
-   <div class="kfbar"><div class="search" style="flex:1;min-width:120px"><span>${ic('search',14)}</span><input id="kfq" placeholder="Filter in this folder…" value="${esc(f.q)}"></div>
+   <div class="kfbar"><div class="search" style="flex:1;min-width:120px"><span>${ic('search',14)}</span><input id="kfq" placeholder="Filter in this folder… (Enter = find in all sub-folders)" value="${esc(f.q)}"></div>
+     <button class="btn sm" id="kffind" title="Find files by name, or text inside files (grep), in this folder and all sub-folders">${ic('search',13)} Find</button>
      <button class="btn sm" id="kfmk" title="New folder">${ic('plus',13)} Folder</button>
      <button class="btn sm" id="kfupl" title="Upload files from this computer (or drop files / folders on this list)">${ic('upload',13)} Upload</button><button class="btn sm" id="kfupd" title="Upload a whole folder">${ic('folder',13)}</button>
      <input type="file" id="kffile" multiple class="hidden"><input type="file" id="kfdir" webkitdirectory multiple class="hidden">
@@ -601,7 +602,7 @@ async function kFiles(s,body){const cs=((s.row||{}).x||{}).containers||[],node=s
       return `<div class="kfrow ${it.type} ${f.sel.has(it.name)?'on':''} ${cut.has(full)?'cut':''}" data-i="${i}" draggable="${d.kind==='dir'}">
        <span class="fbic">${ic(it.type==='dir'?'folder':it.type==='link'?'chev':'file',15)}</span><span class="fbname" title="${esc(it.name)}">${esc(it.name)}</span>
        <span class="dim small mono">${it.type==='dir'?'':fmtB(it.size)}</span><span class="dim small">${when(it.mtime)}</span>
-       <span class="fbacts">${it.type==='file'&&it.size<=5e6?`<button class="btn sm ghost" data-ka="copytxt" title="Copy the file's text to the clipboard">${ic('copy',13)}</button><button class="btn sm ghost" data-ka="view" title="Open in a new browser tab">${ic('file',13)}</button>`:''}
+       <span class="fbacts">${it.type==='file'?`<button class="btn sm ghost" data-ka="tail" title="Follow: show new lines as they are written (logs)">${ic('logs',13)}</button>`:''}${it.type==='file'&&it.size<=5e6?`<button class="btn sm ghost" data-ka="copytxt" title="Copy the file's text to the clipboard">${ic('copy',13)}</button><button class="btn sm ghost" data-ka="view" title="Open in a new browser tab">${ic('file',13)}</button>`:''}
          ${it.type==='dir'?`<button class="btn sm ghost" data-ka="tar" title="Download this folder as .tar">${ic('download',13)} .tar</button>`:`<button class="btn sm ghost" data-ka="dl" title="Download">${ic('download',13)}</button>`}
          ${d.kind==='dir'?`<button class="btn sm ghost" data-ka="ren" title="Rename (F2)">${ic('edit',13)}</button><button class="btn sm ghost" data-ka="rm" title="Delete (Del)">${ic('trash',13)}</button>`:''}</span></div>`}).join('')
       ||`<div class="dim" style="padding:20px;text-align:center">${f.q?'Nothing matches':'Empty folder'}</div>`;
@@ -629,11 +630,12 @@ async function kFiles(s,body){const cs=((s.row||{}).x||{}).containers||[],node=s
     load(f.data.path)};
   const ren=async it=>{const n=await kPrompt('Rename','New name',it.name);if(!n||n===it.name)return;
     try{await fs('rename',{path:fullOf(it),to:n},`rename files in ${label}`);f.sel=new Set([n])}catch(e){if(e.message!=='Cancelled')toast(esc(e.message),'bad')}load(f.data.path,true)};
+  const follow1=p=>followDlg(label,p,off=>api('/api/k8s_fs',{op:'tail',...tgt(),path:p,offset:off}));
   const dl=it=>{const a=document.createElement('a');a.href=kFsUrl(tgt(),fullOf(it),it.type==='dir'?'dir':'file');a.download=it.name+(it.type==='dir'?'.tar':'');document.body.appendChild(a);a.click();a.remove()};
   const open=it=>{if(it.type==='dir'||it.type==='link')load(fullOf(it));else dl(it)};
   const act=async(a,it)=>{if(a==='dl'||a==='tar'){dl(it);toast(`Downloading <b>${esc(it.name)}${a==='tar'?'.tar':''}</b>`,'ok');return}
     if(a==='view')return window.open(kFsUrl(tgt(),fullOf(it),'file',true),'_blank');
-    if(a==='ren')return ren(it);if(a==='rm')return rm([it]);
+    if(a==='ren')return ren(it);if(a==='rm')return rm([it]);if(a==='tail')return follow1(fullOf(it));
     if(a==='copytxt'){try{const r=await fetch(kFsUrl(tgt(),fullOf(it),'file',true));if(!r.ok)throw new Error(await r.text());const t=await r.text();await navigator.clipboard.writeText(t);toast(`Copied the text of <b>${esc(it.name)}</b>`,'ok')}catch(e){toast('Copy failed: '+esc(e.message),'bad')}}};
   // ---- upload (button, drop, Ctrl V with files) ----
   const upload=async(items,dir)=>{items=(items||[]).map(x=>x instanceof File?{file:x,rel:x.webkitRelativePath||x.name}:x).filter(x=>x&&x.rel);
@@ -669,6 +671,10 @@ async function kFiles(s,body){const cs=((s.row||{}).x||{}).containers||[],node=s
   $('#kfre').onclick=()=>load(f.path||'/',true);$('#kfroot').onclick=()=>load('/');
   const up=()=>{const p=(f.data&&f.data.path)||f.path||'/';if(p!=='/')load(p.replace(/\/[^\/]+\/?$/,'')||'/')};$('#kfup').onclick=up;
   $('#kfq').oninput=e=>{f.q=e.target.value;render()};
+  const find=()=>{const base=cur()||(f.data?f.data.path.replace(/\/[^\/]+$/,'')||'/':'/');
+    findDlg({where:label,base,q:$('#kfq').value.trim(),run:(op,b)=>api('/api/k8s_fs',{op,...tgt(),...b}),
+      openDir:p=>{closeDlg2();load(p)},openFile:p=>window.open(kFsUrl(tgt(),p,'file',true),'_blank'),follow:follow1})};
+  $('#kfq').onkeydown=e=>{if(e.key==='Enter'){e.stopPropagation();find()}};$('#kffind').onclick=find;
   $('#kfmk').onclick=async()=>{const d=cur();if(!d)return;const n=await kPrompt('New folder','Name in '+esc(d),'');if(!n)return;
     if(n.includes('/')&&n.startsWith('/')){toast('Type a name, not a full path','info');return}
     try{await fs('mkdir',{path:join(d,n)},`create a folder in ${label}`);f.sel=new Set([n.split('/')[0]])}catch(e){if(e.message!=='Cancelled')toast(esc(e.message),'bad')}load(d,true)};

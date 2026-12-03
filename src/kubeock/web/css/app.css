@@ -412,7 +412,7 @@ mark{background:rgba(255,214,10,.35);color:inherit;border-radius:2px}
 .palnote{padding:8px 14px;color:var(--mut);font-size:12px;display:flex;gap:8px;align-items:center}
 @media (max-width:800px){.rwrap{grid-template-columns:1fr}.rleft{border-right:0;max-height:200px}.dkgrid{grid-template-columns:1fr}}
 .fblist{margin-top:10px;border:1px solid var(--line);border-radius:12px;max-height:58vh;overflow-y:auto;overflow-x:hidden}.fbown{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.fbrow{display:grid;grid-template-columns:22px minmax(140px,1fr) 64px 70px 130px 376px;gap:12px;align-items:center;padding:7px 12px;border-bottom:1px solid var(--line);cursor:pointer;font-size:13px}
+.fbrow{display:grid;grid-template-columns:22px minmax(140px,1fr) 64px 70px 130px 440px;gap:12px;align-items:center;padding:7px 12px;border-bottom:1px solid var(--line);cursor:pointer;font-size:13px}
 .fbrow:hover{background:rgba(var(--a1rgb),.07)}.fbrow:last-child{border-bottom:0}
 .fbrow.dir .fbic{color:var(--at)}.fbrow.file .fbic{color:var(--mut)}.fbrow .fbic{display:inline-flex}
 .fbname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:12.5px}.fbrow.dir .fbname{font-weight:600;color:var(--fg)}
@@ -1027,3 +1027,21 @@ tr:hover .cpb,.stile:hover .cpb,.kcp:hover .cpb,#lsub .cpb,.kv2 .cpb,.cpb:focus-
 .dkold{margin-top:12px;padding:12px;border:1px dashed var(--line);border-radius:12px}
 .dkoldh{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:8px}
 .fcold{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px;padding:10px 12px;border:1px dashed var(--line);border-radius:12px}
+
+/* background Docker prune progress */
+.cjp{padding:14px 2px}.cjn{display:flex;gap:10px;align-items:center;font-size:16px}.cjp .wfout{margin-top:10px;max-height:140px}
+
+/* file browser: bookmarks, follow */
+.fbbm{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.fbbmc{display:inline-flex;gap:5px;align-items:center;padding:3px 9px;border-radius:999px;border:1px solid var(--line);font-size:12px;cursor:pointer;font-family:var(--mono,monospace)}
+.fbbmc:hover,.fbbmc.on{border-color:var(--at);color:var(--at)}.fbbmc b{opacity:.45;margin-left:2px}.fbbmc b:hover{opacity:1;color:var(--bad)}
+#fbstar.on svg{color:var(--warn,#e5a50a);fill:currentColor}
+.ftail{height:58vh;overflow:auto;margin-top:10px;white-space:pre-wrap;word-break:break-all;font-size:12px}.ftail mark{background:#e5a50a;color:#000;border-radius:2px}
+
+/* find in files */
+.fdres{max-height:58vh;overflow:auto;margin-top:8px;border:1px solid var(--line);border-radius:12px}
+.fdres:empty{display:none}.fdrow,.fdfile{display:flex;gap:10px;align-items:center;padding:7px 12px;border-bottom:1px solid var(--line);cursor:pointer;font-size:13px}
+.fdfile{background:rgba(var(--a1rgb),.06);position:sticky;top:0}.fdrow:hover,.fdhit:hover{background:rgba(var(--a1rgb),.08)}
+.fdhit{display:grid;grid-template-columns:52px 1fr;gap:10px;padding:4px 12px 4px 36px;border-bottom:1px solid var(--line);cursor:pointer;font-size:12.5px;white-space:pre-wrap;word-break:break-all}
+.fdhit span:first-child{text-align:right}.fdres mark{background:#e5a50a;color:#000;border-radius:2px}
+.fdrow .fbacts,.fdfile .fbacts{opacity:.6}.fdrow:hover .fbacts,.fdfile:hover .fbacts{opacity:1}
+.cm-goto{background:rgba(229,165,10,.22)!important}

@@ -79,8 +79,8 @@ async function edLeave(){return !edDirty()||await new Promise(res=>{
   bar.innerHTML=`You have <b>unsaved changes</b>. Leave and lose them?<span style="float:right;display:flex;gap:6px"><button class="btn ghost sm" id="lvno">Keep editing</button><button class="btn danger sm" id="lvyes">Discard</button></span>`;
   const host=$('#edwrap');if(!host){res(true);return}host.before(bar);$('#lvno').focus();
   $('#lvno').onclick=()=>{bar.remove();res(false)};$('#lvyes').onclick=()=>{bar.remove();res(true)}})}
-function fbEdit(full,it){const dir=full.replace(/\/[^\/]*$/,'')||'/';
-  FB.ed={path:full,name:it.name,dir,cm:null,orig:'',sha:'',writable:'no'};
+function fbEdit(full,it,line){const dir=full.replace(/\/[^\/]*$/,'')||'/';
+  FB.ed={path:full,name:it.name,dir,cm:null,orig:'',sha:'',writable:'no',line:line||0};
   modal(`<h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('edit',18)}</span> <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Edit <code>${esc(full)}</code></span> <span class="dim" style="font-weight:500">· ${esc(FB.server)}</span></h3>
    <div class="row" style="gap:8px;margin-top:4px;flex-wrap:wrap"><button class="btn sm" id="edback">${ic('back',13)} Files</button>
      <span id="ednote" class="dim small grow"></span>
@@ -138,7 +138,8 @@ async function edLoad(){const E=FB.ed;if(!E)return;$('#edrev').classList.add('hi
   w.innerHTML='';
   if(window.CodeMirror){E.cm=CodeMirror(w,{value:j.content,mode:mode||null,theme:'material-darker',lineNumbers:true,readOnly:ro,indentUnit:2,tabSize:4,
       lineSeparator:j.content.includes('\r\n')?'\r\n':null,extraKeys:{'Ctrl-S':()=>edReview(),'Cmd-S':()=>edReview()}});
-    E.cm.on('change',()=>{$('#edreview').disabled=ro||!edDirty();note()});setTimeout(()=>{E.cm&&E.cm.refresh();E.cm&&E.cm.focus()},30)}
+    E.cm.on('change',()=>{$('#edreview').disabled=ro||!edDirty();note()});setTimeout(()=>{E.cm&&E.cm.refresh();E.cm&&E.cm.focus()},30)
+    if(E.line>0){const L=E.line-1;setTimeout(()=>{if(!E.cm)return;E.cm.setCursor({line:L,ch:0});E.cm.addLineClass(L,'background','cm-goto');E.cm.scrollIntoView({line:L,ch:0},200)},60)}}
   else{const ta=document.createElement('textarea');ta.spellcheck=false;ta.value=j.content;ta.readOnly=ro;ta.style.cssText='width:100%;height:62vh;font:12.5px/1.6 var(--mono)';w.appendChild(ta);
     E.cm={getValue:()=>ta.value,refresh(){},focus:()=>ta.focus()};ta.oninput=()=>{$('#edreview').disabled=ro||!edDirty();note()};
     ta.onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key==='s'){e.preventDefault();edReview()}}}

@@ -101,7 +101,7 @@ def r_disk(d):
 CLEAN = {
     "docker_dangling": ("$DK image prune -f", ""),
     "docker_images": ("$DK image prune -a -f", ""),
-    "docker_builder": ("$DK builder prune -f", ""),
+    "docker_builder": ("$DK builder prune -af", ""),
     "docker_containers": ("$DK container prune -f", ""),
     "clogs_big": ("$S find /var/lib/docker/containers -name '*-json.log' -size +100M -exec truncate -s 0 {} + && echo done", ""),
     "journal": ("$S journalctl --vacuum-size=200M", ""),
@@ -192,9 +192,69 @@ def r_oldlogs(d):
     return oldlogs(s, d.get("before"), True)
 
 
+# Docker prunes can take many minutes (23 GB of build cache = hundreds of thousands of files). They run detached on the
+# server (nohup, output in ~/.kubeock-jobs/<id>.log), so no SSH timeout cuts them and they finish even when Kubeock
+# is closed; Kubeock polls the free space and the log. sudo stays a plain command (servers that forbid shells).
+BG_CLEAN = ("docker_builder", "docker_images", "docker_containers", "docker_dangling")
+JOBS = {}          # job id -> {server, action, pid, root, free0, t0}
+
+
+def bg_start(s, a):
+    jid = secrets.token_hex(5)
+    rc, out, err = srun(s, (
+        f'J="$HOME/.kubeock-jobs"; mkdir -p "$J" && chmod 700 "$J" || exit 1; L="$J/{jid}.log"; '
+        'R=$($DK info -f "{{.DockerRootDir}}" 2>/dev/null); [ -n "$R" ] && df -P "$R" >/dev/null 2>&1 || R=/; echo "@@ROOT $R"; '
+        'df -PB1 "$R" | awk \'NR==2{print "@@FREE "$4}\'; '
+        f'nohup {CLEAN[a][0]} > "$L" 2>&1 < /dev/null & echo "@@PID $!"'), timeout=60)
+    t = text(out)
+    pid, root, free = (re.search(p, t) for p in (r"@@PID (\d+)", r"@@ROOT (\S+)", r"@@FREE (\d+)"))
+    if not pid:
+        raise RemoteError((t + text(err)).strip()[-300:] or "could not start the cleanup")
+    JOBS[jid] = {"server": s, "action": a, "pid": int(pid[1]), "root": root[1] if root else "/",
+                 "free0": int(free[1]) if free else None, "t0": time.time()}
+    return jid
+
+
+def bg_poll(jid):
+    j = JOBS.get(jid)
+    if not j:
+        raise RemoteError("this cleanup is not known (Kubeock was restarted?) - it may still finish on the server")
+    rc, out, err = srun(j["server"], (
+        f'L="$HOME/.kubeock-jobs/{jid}.log"; ps -p {j["pid"]} -o args= 2>/dev/null | grep -q prune && echo @@RUN; '
+        f'df -PB1 {q(j["root"])} | awk \'NR==2{{print "@@FREE "$4}}\'; echo @@LOG; tail -c 4000 "$L" 2>/dev/null'), timeout=60, lazy=True)
+    t = text(out)
+    run = "@@RUN" in t
+    fr = re.search(r"@@FREE (\d+)", t)
+    log = t.split("@@LOG", 1)[1].strip() if "@@LOG" in t else ""
+    freed = max(0, int(fr[1]) - j["free0"]) if fr and j["free0"] is not None else None
+    res = {"running": run, "freed": freed, "elapsed": int(time.time() - j["t0"]), "output": log[-4000:], "action": j["action"]}
+    if not run:
+        ok = "Total reclaimed space" in log or (log == "" and freed is not None)
+        res["rc"] = 0 if ok else 1
+        JOBS.pop(jid, None)
+        srun(j["server"], f'rm -f "$HOME/.kubeock-jobs/{jid}.log"', timeout=30, lazy=True)
+    return res
+
+
+def r_cleanup_job(d):
+    j = JOBS.get(d.get("job"))
+    if not j or j["server"] != d.get("server"):
+        raise RemoteError("this cleanup is not known (Kubeock was restarted?) - it may still finish on the server")
+    return bg_poll(d["job"])
+
+
 def r_cleanup(d):
     s, a, arg = d["server"], d.get("action"), d.get("arg", "")
     guard(d, s, "disk cleanup")
+    if a in BG_CLEAN:
+        jid = bg_start(s, a)
+        if d.get("bg"):                    # the page polls /api/cleanup_job and shows the progress
+            return {"job": jid}
+        while True:                        # callers that wait (cleanup on many servers, workflows)
+            time.sleep(5)
+            r = bg_poll(jid)
+            if not r["running"]:
+                return {"rc": r["rc"], "output": r["output"], "freed": r["freed"]}
     if a == "clogs_old":
         r = oldlogs(s, arg, False)
         skip = [f for f in r["files"] if f.get("how") == "unsupported"]

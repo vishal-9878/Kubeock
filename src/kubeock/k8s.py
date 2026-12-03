@@ -1552,6 +1552,13 @@ def r_fs(d):
             return U.parse_cls(o, {"path": p, "kind": "dir", "items": []})
         except U.RemoteError as e:
             raise KErr(str(e))
+    if op in ("find", "grep", "tail"):                 # search by name / text, follow a file (read only)
+        script, args = U.sh_args(op, d)
+        o = _fs_sh(cid, tgt, script, *args, timeout=70)
+        try:
+            return U.sh_parse(op, o.encode("utf-8", "replace"), d)
+        except U.RemoteError as e:
+            raise KErr(str(e))
     paths = [_fspath(x) for x in (d.get("paths") or [])][:1000]
     if op == "mkdir":
         p = _fspath(d.get("path"))

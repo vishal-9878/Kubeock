@@ -79,12 +79,29 @@ function renderDisk(server,d,pend){pend=pend||new Set();const wait=p=>pend.has(p
       rotated:'delete old rotated log files in /var/log (*.gz, *.1, *.old)',pm2logs:`empty all PM2 log files in <code>${esc(arg)}</code>`}[a];
     closeModal();const ok=await confirmBox(`On <b>${esc(server)}</b>: ${what}?<br><br><span class="dim">This cannot be undone.</span>`,'Clean up',/images|containers/.test(a));
     if(!ok)return openDiskCached(server,d);
+    if(/^docker_/.test(a))return cleanJob(server,a);
     openDiskCached(server,d,true);
     try{const j=await api('/api/cleanup',{server,action:a,arg});toast(j.rc?`Cleanup finished with errors`:`Freed <b>${j.freed!=null?hb(Math.max(0,j.freed)):'space'}</b> on ${esc(server)}`,j.rc?'bad':'ok',6000)}
     catch(e){toast(esc(e.message),'bad')}
     if(a==='clogs_old')Object.keys(OLDC).forEach(k=>k.startsWith(server+'|')&&delete OLDC[k]);
     openDisk(server)})}
 }
+// slow Docker prunes run on the server in the background: show what is freed so far; closing the window keeps it going
+const CJ_NAME={docker_builder:'Clearing the Docker build cache',docker_images:'Removing unused Docker images',docker_containers:'Removing stopped containers',docker_dangling:'Removing dangling images'};
+const durTxt=s=>s<60?`${s}s`:`${Math.floor(s/60)}m ${String(s%60).padStart(2,'0')}s`;
+async function cleanJob(server,a){let j;
+  try{j=await api('/api/cleanup',{server,action:a,bg:1})}catch(e){toast(esc(e.message),'bad');return openDisk(server)}
+  modal(`<h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('disk',18)}</span> ${esc(CJ_NAME[a]||'Cleaning up')} · ${esc(server)}</h3>
+    <div class="cjp" id="cjp-${j.job}"><div class="cjn"><span class="spin"></span><b data-cjf>starting…</b></div><div class="dim small" data-cjt></div><pre class="wfout" data-cjo style="display:none"></pre></div>
+    <div class="row" style="margin-top:12px;align-items:center;gap:8px"><span class="dim small grow">It keeps running on the server if you close this window.</span><button class="btn ghost" id="mno">Close</button></div>`);
+  $('#mno').onclick=closeModal;
+  for(;;){await new Promise(r=>setTimeout(r,3000));let r;
+    try{r=await api('/api/cleanup_job',{server,job:j.job})}catch(e){const el=document.getElementById('cjp-'+j.job);if(el)el.querySelector('[data-cjt]').textContent=e.message;return}
+    const el=document.getElementById('cjp-'+j.job);
+    if(el){el.querySelector('[data-cjf]').innerHTML=r.freed!=null?`${hb(r.freed)} freed so far`:'working…';el.querySelector('[data-cjt]').textContent=`${durTxt(r.elapsed)} · large caches can take several minutes (the server deletes many small files)`;
+      const o=el.querySelector('[data-cjo]');const tail=(r.output||'').split('\n').filter(Boolean).slice(-6).join('\n');o.style.display=tail?'':'none';o.textContent=tail}
+    if(!r.running){toast(r.rc?`${esc(CJ_NAME[a]||'Cleanup')} on ${esc(server)} finished with errors`:`Freed <b>${r.freed!=null?hb(r.freed):'space'}</b> on ${esc(server)} (${durTxt(r.elapsed)})`,r.rc?'bad':'ok',8000);
+      if(el){delete DISKC[server];openDisk(server)}return}}}
 function openDiskCached(server,d,busyNote){modal(`<h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('disk',18)}</span> Disk cleanup · ${esc(server)}</h3><div id="dkbody"></div>
   <div class="row end" style="margin-top:12px"><button class="btn ghost" id="mno">Close</button></div>`,'xl');$('#mno').onclick=closeModal;
   if(busyNote){$('#dkbody').innerHTML='<div class="mut" style="padding:30px 0;text-align:center"><span class="spin"></span> Cleaning up…</div>'}else renderDisk(server,d)}

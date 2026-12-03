@@ -12,9 +12,9 @@ from .servers import (PAGES, ensure_layout, export_servers, r_defaults, r_hist, 
 from .docker import (r_action, r_bulk, r_compose, r_discard, r_dres, r_dres_bulk, r_dres_rm, r_exec, r_file, r_inspect,
     r_logs, r_remove, r_save, r_sudo, r_validate)
 from .pm2 import r_pm2, r_pm2_action, r_pm2_logs, r_pm2_save, r_pm2_users
-from .tools import r_bigfiles, r_cleanup, r_cleanup_fleet, r_oldlogs, r_cmds, r_disk, r_index, r_multirun
+from .tools import r_bigfiles, r_cleanup, r_cleanup_fleet, r_cleanup_job, r_oldlogs, r_cmds, r_disk, r_index, r_multirun
 from .terminal import terminal
-from .files import (UPLOADS, _clean_path, _upname, download, download_c, r_chmod, r_cls, r_fcompose, r_fdiff, r_fread,
+from .files import (UPLOADS, _clean_path, _upname, download, download_c, r_chmod, r_cls, r_fcompose, r_fdiff, r_fgrep, r_fop, r_fread, r_fsearch, r_ftail,
     r_fwrite, r_ls, r_upcheck, upload)
 from . import access
 from .access import r_keep, r_lock, r_protect
@@ -30,7 +30,7 @@ ROUTES = {"/api/servers": r_servers, "/api/server_add": r_server_add, "/api/serv
           "/api/scan": r_scan, "/api/stats": r_stats, "/api/hist": r_hist,"/api/sudo": r_sudo, "/api/file": r_file, "/api/validate": r_validate,
           "/api/save": r_save, "/api/discard": r_discard, "/api/action": r_action, "/api/remove": r_remove, "/api/bulk": r_bulk, "/api/dres": r_dres, "/api/dres_rm": r_dres_rm, "/api/dres_bulk": r_dres_bulk, "/api/compose": r_compose,
           "/api/logs": r_logs, "/api/inspect": r_inspect, "/api/exec": r_exec,
-          "/api/pm2": r_pm2, "/api/disk": r_disk, "/api/cleanup": r_cleanup, "/api/cleanup_fleet": r_cleanup_fleet, "/api/oldlogs": r_oldlogs, "/api/bigfiles": r_bigfiles, "/api/multirun": r_multirun, "/api/cmds": r_cmds, "/api/index": r_index, "/api/pm2_users": r_pm2_users, "/api/layout": r_layout, "/api/layout_get": lambda d: {"layout": ensure_layout()[d.get("page") if d.get("page") in PAGES else "docker"]}, "/api/pm2_action": r_pm2_action, "/api/pm2_save": r_pm2_save, "/api/pm2_logs": r_pm2_logs}
+          "/api/pm2": r_pm2, "/api/disk": r_disk, "/api/cleanup": r_cleanup, "/api/cleanup_fleet": r_cleanup_fleet, "/api/oldlogs": r_oldlogs, "/api/cleanup_job": r_cleanup_job, "/api/bigfiles": r_bigfiles, "/api/multirun": r_multirun, "/api/cmds": r_cmds, "/api/index": r_index, "/api/pm2_users": r_pm2_users, "/api/layout": r_layout, "/api/layout_get": lambda d: {"layout": ensure_layout()[d.get("page") if d.get("page") in PAGES else "docker"]}, "/api/pm2_action": r_pm2_action, "/api/pm2_save": r_pm2_save, "/api/pm2_logs": r_pm2_logs}
 
 
 ROUTES["/api/ls"] = r_ls
@@ -39,7 +39,7 @@ ROUTES["/api/ls"] = r_ls
 ROUTES.update({"/api/fread": r_fread, "/api/fdiff": r_fdiff, "/api/fwrite": r_fwrite, "/api/fcompose": r_fcompose})
 
 
-ROUTES.update({"/api/chmod": r_chmod, "/api/lock": r_lock, "/api/tunnel": r_tunnel, "/api/settings": r_settings, "/api/tag": r_tag, "/api/keep": r_keep, "/api/protect": r_protect, "/api/upcheck": r_upcheck})
+ROUTES.update({"/api/chmod": r_chmod, "/api/lock": r_lock, "/api/tunnel": r_tunnel, "/api/settings": r_settings, "/api/tag": r_tag, "/api/keep": r_keep, "/api/protect": r_protect, "/api/upcheck": r_upcheck, "/api/fop": r_fop, "/api/fsearch": r_fsearch, "/api/fgrep": r_fgrep, "/api/ftail": r_ftail})
 
 
 ROUTES.update({"/api/xcheck": r_xcheck, "/api/xfer": r_xfer, "/api/xfer_status": r_xfer_status})

@@ -122,6 +122,7 @@ function openKeys(){const km=keymap(),K=k=>`<kbd>${esc(k)}</kbd>`;
 
 // ---------- what's new ----------
 const WHATSNEW=[
+  {v:'1.0.1',items:['<b>Docker build cache / image cleanup</b> runs on the server in the background: see how much is freed so far, no time-out, and it finishes even if you close the window. The build cache is now cleared completely (as much as shown)','Files: <b>Find</b> files by name or <b>text inside files</b> (grep) in all sub-folders — click a match to open the file at that line','Files: <b>Follow</b> a log file live (new lines as they are written, highlight a word, only matching lines)','Files: <b>new file / folder, rename, delete</b> (system folders are refused) and <b>bookmarks</b> ⭐ for the folders you use','Find, Follow and new / rename / delete work in <b>container</b> and <b>pod</b> files too']},
   {v:'1.0.0',items:['<b>New name: Kubeock</b> — Kubernetes + Docker. Your servers, groups, settings, tabs, vault and history carry over on the first start','Dashboard: <b>Disk forecast</b> — which disk fills up and when (a straight line through the last 3 days, ignoring the time before a cleanup)','<b>Disk cleanup</b> works on the servers you pick: a group, your watched servers or any servers (remembered)','Disk cleanup: <b>delete container logs older than</b> 7 days … 3 months or any date you pick — check the size first; newer lines are kept and nothing is lost while the container keeps writing']}
 ];
 function openWhatsNew(list,manual){if(!list.length)return;
