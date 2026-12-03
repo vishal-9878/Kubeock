@@ -53,20 +53,16 @@ jobs:
         # dpkg first, so apt only downloads what is missing; pinned to ubuntu-24.04 because the
         # Ubuntu 26 runner's mirrors hung or failed (v0.4.4, v0.4.6, v0.4.8).
         run: |
-          if ! sudo DEBIAN_FRONTEND=noninteractive dpkg -i ./dist/vexora_${VER}_all.deb; then
+          if ! sudo DEBIAN_FRONTEND=noninteractive dpkg -i ./dist/kubeock_${VER}_all.deb; then
             sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update -qq
             sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y -f
           fi
-          vexora --version
-          vexora-ui --version
-          adheera --version     # old names still work
-          dctl --version
-          test -f /usr/share/applications/vexora.desktop
-      # only vexora_*.deb goes on the release; the transitional dynakube / adheera / dctl packages are only for the
-      # APT repository (the apt job builds them again)
+          kubeock --version
+          kubeock-ui --version
+          test -f /usr/share/applications/kubeock.desktop
       - name: Upload to the draft release
         if: ${{ env.IS_TAG == 'true' }}
-        run: gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber "dist/vexora_${VER}_all.deb"
+        run: gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber "dist/kubeock_${VER}_all.deb"
       - uses: actions/upload-artifact@v4
         if: ${{ env.IS_TAG != 'true' }}
         with: { name: deb, path: dist/*.deb, retention-days: 1 }
@@ -84,17 +80,17 @@ jobs:
         with: { python-version: "3.12" }
       - name: Set version
         run: echo "VER=$(python packaging/version.py)" >> "$GITHUB_ENV"
-      - name: Build vexora.exe (windowed app)
+      - name: Build kubeock.exe (windowed app)
         run: |
           python -m pip install pyinstaller==6.11.1 pywebview==6.1
-          python -m PyInstaller --noconfirm --windowed --name vexora --icon packaging/vexora.ico --exclude-module pkg_resources --paths src \
-            --add-data "src/vexora/icon.png;vexora" --add-data "src/vexora/web;vexora/web" --distpath dist/windows --workpath build/win packaging/launcher.py
-          test -f dist/windows/vexora/vexora.exe
+          python -m PyInstaller --noconfirm --windowed --name kubeock --icon packaging/kubeock.ico --exclude-module pkg_resources --paths src \
+            --add-data "src/kubeock/icon.png;kubeock" --add-data "src/kubeock/web;kubeock/web" --distpath dist/windows --workpath build/win packaging/launcher.py
+          test -f dist/windows/kubeock/kubeock.exe
       - name: Build installer
         run: |
           ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
           [ -f "$ISCC" ] || choco install innosetup -y --no-progress
-          "$ISCC" "//DVersion=$VER" packaging/windows/vexora.iss
+          "$ISCC" "//DVersion=$VER" packaging/windows/kubeock.iss
       - name: Upload to the draft release
         if: ${{ env.IS_TAG == 'true' }}
         run: gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber dist/*.exe
@@ -125,7 +121,7 @@ jobs:
         run: |
           python3 -m pip install pyinstaller==6.11.1 pywebview==6.1
           packaging/macos/build-pkg.sh "$VER"
-          build/mac/dist/vexora.app/Contents/MacOS/vexora --version
+          build/mac/dist/kubeock.app/Contents/MacOS/kubeock --version
       - name: Upload to the draft release
         if: ${{ env.IS_TAG == 'true' }}
         run: gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber dist/*.pkg
@@ -147,7 +143,7 @@ jobs:
           VER="${GITHUB_REF_NAME#v}"
           have=$(gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name')
           echo "$have"
-          for f in "vexora_${VER}_all.deb" "vexora-${VER}-macos-arm64.pkg" "vexora-${VER}-macos-x86_64.pkg"; do
+          for f in "kubeock_${VER}_all.deb" "kubeock-${VER}-macos-arm64.pkg" "kubeock-${VER}-macos-x86_64.pkg"; do
             echo "$have" | grep -qx "$f" || { echo "::error::$f is missing on the draft release"; exit 1; }
           done
           echo "$have" | grep -q '\.exe$' || { echo "::error::the Windows installer is missing on the draft release"; exit 1; }
@@ -171,7 +167,7 @@ jobs:
         run: |
           if [ -n "$APT_GPG_PRIVATE_KEY" ]; then echo "ok=1" >> "$GITHUB_OUTPUT"
           else echo "::warning::APT_GPG_PRIVATE_KEY secret is not set, so the APT repository was not updated (see README)."; fi
-      - name: Build the packages again (vexora + the transitional ones)
+      - name: Build the packages again (kubeock + the transitional ones)
         if: steps.key.outputs.ok
         run: |
           packaging/build-deb.sh "$(python3 packaging/version.py)"
@@ -190,7 +186,7 @@ jobs:
           git commit -qm "APT repository for ${GITHUB_REF_NAME}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
 
-  # Homebrew cask (Casks/vexora.rb in this repo): bump version + checksums on main.
+  # Homebrew cask (Casks/kubeock.rb in this repo): bump version + checksums on main.
   homebrew:
     name: Homebrew cask
     if: ${{ startsWith(github.ref, 'refs/tags/v') && !cancelled() && needs.release.result == 'success' }}
@@ -204,14 +200,14 @@ jobs:
           ref: main
       - name: Download the macOS installers from the release
         run: gh release download "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --pattern '*.pkg' --dir pkgs
-      - name: Update Casks/vexora.rb
+      - name: Update Casks/kubeock.rb
         run: |
           VER="${GITHUB_REF_NAME#v}"
           python3 packaging/homebrew/update_cask.py "$VER" pkgs
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Casks/vexora.rb
+          git add Casks/kubeock.rb
           if git diff --cached --quiet; then echo "cask already up to date"; exit 0; fi
-          git commit -qm "Homebrew cask: vexora $VER"
+          git commit -qm "Homebrew cask: kubeock $VER"
           for i in 1 2 3; do git push -q origin HEAD:main && exit 0; git pull -q --rebase origin main; done
           exit 1

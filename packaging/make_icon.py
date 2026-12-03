@@ -1,4 +1,4 @@
-"""Draw the Vexora logo with pycairo (developer tool; the generated files are committed).
+"""Draw the Kubeock logo with pycairo (developer tool; the generated files are committed).
 
     python3 packaging/make_icon.py
 
@@ -6,8 +6,8 @@ The mark: a hexagon split in two - on the left a "C"/container half holding a st
 on the right a "K"/"B" half (Kubernetes) - blue on the left, indigo on the right.
 
 Writes
-  packaging/icon.png (1024 px app icon), packaging/icons/<size>.png, packaging/vexora.ico
-  src/vexora/icon.png (app window icon), src/vexora/web/logo.svg (mark), src/vexora/web/favicon.svg
+  packaging/icon.png (1024 px app icon), packaging/icons/<size>.png, packaging/kubeock.ico
+  src/kubeock/icon.png (app window icon), src/kubeock/web/logo.svg (mark), src/kubeock/web/favicon.svg
 """
 import io
 import math
@@ -17,7 +17,7 @@ import struct
 import cairo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SRC = os.path.join(HERE, "..", "src", "vexora")
+SRC = os.path.join(HERE, "..", "src", "kubeock")
 
 # ---- the mark, in a 750 x 750 box ----
 BOX = 750
@@ -96,7 +96,7 @@ def mark_svg():
     rects = "".join(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="6"/>' for x, y, w, h in BLOCKS)
     hx, hy, hw, hh = HULL
     lx, ly, lw, lh = HULL_LINE
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {BOX} {BOX}" role="img" aria-label="Vexora">
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {BOX} {BOX}" role="img" aria-label="Kubeock">
 <defs><linearGradient id="dkb" x1="0" y1="40" x2="0" y2="710" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="{BLUE[0]}"/><stop offset="1" stop-color="{BLUE[1]}"/></linearGradient>
 <linearGradient id="dki" x1="0" y1="40" x2="0" y2="710" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="{INDIGO[0]}"/><stop offset="1" stop-color="{INDIGO[1]}"/></linearGradient></defs>
 <g stroke-linejoin="round" stroke-width="{ROUND}">
@@ -191,7 +191,7 @@ if __name__ == "__main__":
     for s, d in zip(sizes, imgs):
         dirs += struct.pack("<BBBBHHII", s % 256, s % 256, 0, 0, 1, 32, len(d), off)
         off += len(d)
-    open(os.path.join(HERE, "vexora.ico"), "wb").write(head + dirs + b"".join(imgs))
+    open(os.path.join(HERE, "kubeock.ico"), "wb").write(head + dirs + b"".join(imgs))
     svg = mark_svg()
     open(os.path.join(SRC, "web", "logo.svg"), "w").write(svg)
     open(os.path.join(SRC, "web", "favicon.svg"), "w").write(svg)
@@ -199,4 +199,4 @@ if __name__ == "__main__":
     surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 512, 512)
     draw_mark(cairo.Context(surf), 16, 16, 480)
     surf.write_to_png(os.path.join(HERE, "logo-mark.png"))
-    print("wrote icon.png, icons/*.png, vexora.ico, logo-mark.png, src/vexora/{icon.png,web/logo.svg,web/favicon.svg}")
+    print("wrote icon.png, icons/*.png, kubeock.ico, logo-mark.png, src/kubeock/{icon.png,web/logo.svg,web/favicon.svg}")
