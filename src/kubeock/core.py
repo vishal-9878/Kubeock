@@ -113,7 +113,7 @@ def save_keep():
 SETTINGS_JSON = os.path.join(CONF, "settings.json")
 THEMES = ("dark", "light", "system", "nord", "dracula", "tokyo", "catppuccin", "gruvbox", "solarized", "solarized-light")
 ACCENTS = ("brand", "violet", "blue", "green", "orange", "pink", "teal", "theme")
-SETTINGS_DEF = {"theme": "dark", "accent": "brand", "idle": 20, "homecheck": True, "v": 1}
+SETTINGS_DEF = {"theme": "dark", "accent": "brand", "idle": 20, "homecheck": True, "ondemand": True, "v": 1}
 
 
 def load_settings():
@@ -130,6 +130,8 @@ def load_settings():
             st["idle"] = v["idle"]
         if isinstance(v.get("homecheck"), bool):
             st["homecheck"] = v["homecheck"]
+        if isinstance(v.get("ondemand"), bool):
+            st["ondemand"] = v["ondemand"]
     except (OSError, ValueError, TypeError, AttributeError):
         pass
     return st
@@ -137,6 +139,11 @@ def load_settings():
 
 SETTINGS = load_settings()
 IDLE_CLOSE = SETTINGS["idle"]
+
+
+def ondemand():
+    """Connect only to the server / cluster the user opens: no status checks, no monitoring, no kept connections."""
+    return SETTINGS.get("ondemand", True)
 
 
 def r_settings(d):
@@ -154,9 +161,10 @@ def r_settings(d):
                 raise RemoteError("idle time must be a number of seconds")
             if not 5 <= new["idle"] <= 3600:
                 raise RemoteError("idle time must be 5 - 3600 seconds")
-        if "homecheck" in new:
-            new["homecheck"] = bool(new["homecheck"])
-        SETTINGS.update({k: new[k] for k in ("theme", "accent", "idle", "homecheck") if k in new})
+        for k in ("homecheck", "ondemand"):
+            if k in new:
+                new[k] = bool(new[k])
+        SETTINGS.update({k: new[k] for k in ("theme", "accent", "idle", "homecheck", "ondemand") if k in new})
         IDLE_CLOSE = SETTINGS["idle"]
         _write_json(SETTINGS_JSON, SETTINGS)
     return {"settings": SETTINGS, "keep": sorted(KEEP), "conf": CONF,
@@ -223,7 +231,7 @@ def ssh_argv(server):
     the others connect when needed and close IDLE_CLOSE seconds after the last command."""
     if IS_WIN:
         return SSH + target(server)
-    return SSH + ["-o", "ControlPersist=" + ("yes" if server in KEEP else str(IDLE_CLOSE))] + target(server)
+    return SSH + ["-o", "ControlPersist=" + ("yes" if server in KEEP and not ondemand() else str(IDLE_CLOSE))] + target(server)
 
 
 def ssh_close(server):
@@ -241,7 +249,7 @@ def _keeper():
     retry = {}
     while True:
         now = time.time()
-        for s in list(KEEP):
+        for s in ([] if ondemand() else list(KEEP)):
             if retry.get(s, 0) > now or s not in servers():
                 continue
             try:

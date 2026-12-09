@@ -5,7 +5,7 @@ import urllib.parse  # noqa: F401
 from urllib.parse import urlparse, parse_qs  # noqa: F401
 from concurrent.futures import ThreadPoolExecutor  # noqa: F401
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler  # noqa: F401
-from .core import (CACHE_DIR, CONF, CONTAINERS, HOME, HOSTS, INFO, IS_WIN, JUMP_RE, KEEP, LOCK, RemoteError, SETTINGS, SSH,
+from .core import (ondemand, CACHE_DIR, CONF, CONTAINERS, HOME, HOSTS, INFO, IS_WIN, JUMP_RE, KEEP, LOCK, RemoteError, SETTINGS, SSH,
     SUDO_PW, TAGS, TAG_COLORS, _clean_tag, added_servers, drun, guard, host_of, probe, protected, q, run,
     save_added, save_keep, save_protected, save_tags, scan_one, server_list, servers, snapshot, ssh_close,
     target_for)
@@ -250,11 +250,13 @@ def r_servers(d):
     names = page_servers(ensure_layout(), pg)
     if d.get("only") in names:          # a server tab: no need to check the whole page
         names = [d["only"]]
+    elif ondemand():                    # connect only to the server the user opens
+        names = []
     elif not SETTINGS["homecheck"] and not d.get("check"):
         names = [n for n in names if n in KEEP]     # status check off: only servers that are connected anyway
     with ThreadPoolExecutor(16) as ex:
         list(ex.map(probe, names))
-    return {**page_payload(pg), "homecheck": SETTINGS["homecheck"]}
+    return {**page_payload(pg), "homecheck": SETTINGS["homecheck"] and not ondemand(), "ondemand": ondemand()}
 
 
 def _pct(v):
@@ -589,7 +591,7 @@ def r_servers_import(d):
         if itags:
             TAGS.update(itags); save_tags()
         names = [e["name"] for e, *_ in adds]
-        for n in names:                    # in the background: the list shows each one as it answers
+        for n in ([] if ondemand() else names):   # in the background: the list shows each one as it answers
             threading.Thread(target=probe, args=(n,), daemon=True).start()
     return {"added": [e["name"] for e, *_ in adds]}
 

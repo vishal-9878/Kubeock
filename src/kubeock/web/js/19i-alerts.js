@@ -46,4 +46,4 @@ function alChForm(c){const f=$('#alchf');if(!f)return;const t=c?c.type:'telegram
   $('#alcf_ok').onclick=async()=>{const ty=$('#alcf_type').value,v=id=>{const x=$('#alcf_'+id);return x?x.value.trim():''};
     try{await api('/api/alerts',{op:'save_channel',id:c?c.id:'',type:ty,name:v('name'),min:v('min'),token:v('token'),chat:v('chat'),url:v('url'),on:c?c.on:true});
       await alLoadSrv();alExtra();toast('Channel saved — press Test to check it','ok')}catch(e){$('#alcf_err').textContent=e.message}}}
-if(!EMBED){setTimeout(alLoadSrv,1500);setInterval(alLoadSrv,60000)}
+if(!EMBED&&!OD){setTimeout(alLoadSrv,1500);setInterval(alLoadSrv,60000)}

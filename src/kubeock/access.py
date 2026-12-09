@@ -33,6 +33,28 @@ def r_keep(d):
     return {"on": on}
 
 
+def r_disconnect(d):
+    """Close the SSH connection of one server and forget what Kubeock remembers about it (sudo password, status,
+    host details), so the next action connects from scratch. reconnect=1 connects again right away."""
+    from .core import HOSTS, INFO, SUDO_PW, ssh_close
+    s = d.get("server")
+    if s not in servers():
+        raise RemoteError("unknown server")
+    ssh_close(s)
+    had_pw = SUDO_PW.pop(s, None) is not None
+    INFO.pop(s, None)
+    HOSTS.pop(s, None)
+    res = {"forgot_sudo": had_pw}
+    if d.get("reconnect"):
+        t0 = time.time()
+        probe(s)
+        i = INFO.get(s, {})
+        res.update(state=i.get("state"), error=i.get("error", ""), ms=int((time.time() - t0) * 1000))
+    from .core import server_list
+    res["entry"] = next((x for x in server_list() if x["name"] == s), None)
+    return res
+
+
 # ---- app lock: a PIN asked when Kubeock starts and after some idle minutes ----
 LOCK_JSON = os.path.join(CONF, "lock.json")
 

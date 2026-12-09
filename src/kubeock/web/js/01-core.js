@@ -1,4 +1,5 @@
 const TOKEN="__TOKEN__",NOPTY=__NOPTY__;
+const OD=document.documentElement.dataset.od!=='0';   // connect only to the server / cluster you open: no status checks, no monitoring
 try{if(!localStorage.getItem('kubeock.migrated')){const ks=[];for(let i=0;i<localStorage.length;i++)ks.push(localStorage.key(i));   // keep tabs, shortcuts, history… of the previous name
   for(const o of ['vexora.'])ks.filter(k=>k&&k.startsWith(o)&&k!==o+'migrated').forEach(k=>{const n='kubeock.'+k.slice(o.length);if(localStorage.getItem(n)===null)localStorage.setItem(n,localStorage.getItem(k))});localStorage.setItem('kubeock.migrated','1')}}catch(_){}
 const S={picked:new Set(),rpicked:new Set(),dtab:'containers',res:{},view:'home',fleet:[],containers:[],stats:{},sel:null,tab:'overview',file:null,orig:'',sha:'',tmp:null,cm:null,ta:null,

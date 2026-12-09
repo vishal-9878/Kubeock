@@ -1,5 +1,5 @@
 // ---------- home ----------
-let HC=document.documentElement.dataset.hc!=='0';   // check every server when the home page opens
+let HC=!OD&&document.documentElement.dataset.hc!=='0';   // check every server when the home page opens
 const notChecked=s=>!HC&&s.state==='unknown';
 async function loadHome(check){
   if(S.page==='k8s')return k8Home();
@@ -17,7 +17,7 @@ $('#ptabs').onclick=async e=>{const a=e.target.closest('[data-pg]');if(!a)return
   if(a.dataset.pg===S.page&&(S.view==='home'||S.view==='k8s'&&!K.cid))return;if(!await closeDetail())return;if(S.view==='k8s'&&!await k8CloseD())return;
   S.page=a.dataset.pg;S.hgroup=S.hgNext||null;S.hgNext=null;S.hq='';S.sel=null;S.hstate=null;try{localStorage.setItem('kubeock.page',S.page)}catch(_){}S.fleet=[];S.layout=null;loadHome()};
 let scanning=false;
-async function bgScan(check){const pg=S.page,may=s=>HC||check||s.keep;   // status check off: leave the other servers alone
+async function bgScan(check){const pg=S.page,may=s=>!OD&&(HC||check||s.keep);   // status check off: leave the other servers alone
   const names=S.fleet.filter(s=>s.state!=='unreachable'&&s.state!=='unknown'&&may(s)).map(s=>s.name);if(!names.length)return;
   if(pg==='pm2'){await Promise.all(S.fleet.filter(s=>s.state!=='unreachable'&&s.m&&s.m.pm2&&may(s)).map(async s=>{
       try{const j=await raw('/api/pm2',{server:s.name});if(j.ok){S.pm2[s.name]=j.pm2;if(S.view==='home'&&S.page==='pm2')renderHome(true)}}catch(_){}}));return}
@@ -64,8 +64,9 @@ function renderHome(quiet){
   $('#home').innerHTML=`
   <div class="${wel?'hidden':''}">${pageHead(S.page==='pm2'?'bolt':'box',`${PGT[S.page]} servers`,L.ungrouped.length+L.groups.reduce((a,g)=>a+g.servers.length,0),
       S.hgroup?'Click a server to open it in its own tab':'Click a group to see its servers, or a server to open it in a tab'+(HC&&t?' · last checked '+t:''),
-      `<div class="tgroup"><button class="btn ghost" id="hrefresh" title="${HC?'Check all servers again':'Status check is off: this checks all servers once (SSH to each)'}">${ic('restart',15)} ${HC?'Refresh':'Check all now'}</button><button class="btn ghost" id="hio" title="Export your server list to a file, or import servers from a file / pasted list">${ic('upload',15)} Import / Export</button><button class="btn ghost ${S.sel?'on':''}" id="hsel" title="Select several servers to move, label, connect or remove them together">${ic('check',15)} ${S.sel?'Done':'Select'}</button><button class="btn ghost" id="hgroup">${ic('folder',15)} New group</button></div><button class="btn primary" id="hadd">${ic('plus',15)} Add server</button>`)}
-    ${!HC&&!empty?`<div class="hnote">${ic('plug',15)}<span><b>Status check is off.</b> Servers connect only when you open them, so their state shows as unknown.</span><button class="btn sm" data-hcb="now">${ic('restart',13)} Check all now</button><button class="btn sm ghost" data-hcb="set">Turn on</button></div>`:''}</div>
+      `<div class="tgroup"><button class="btn ghost" id="hrefresh" ${OD?'style="display:none"':''} title="${HC?'Check all servers again':'Status check is off: this checks all servers once (SSH to each)'}">${ic('restart',15)} ${HC?'Refresh':'Check all now'}</button><button class="btn ghost" id="hio" title="Export your server list to a file, or import servers from a file / pasted list">${ic('upload',15)} Import / Export</button><button class="btn ghost ${S.sel?'on':''}" id="hsel" title="Select several servers to move, label, connect or remove them together">${ic('check',15)} ${S.sel?'Done':'Select'}</button><button class="btn ghost" id="hgroup">${ic('folder',15)} New group</button></div><button class="btn primary" id="hadd">${ic('plus',15)} Add server</button>`)}
+    ${OD&&!empty?`<div class="hnote">${ic('plug',15)}<span>Kubeock connects only to the server you open — click a server to open it. Nothing is checked in the background.</span></div>`:''}
+    ${!OD&&!HC&&!empty?`<div class="hnote">${ic('plug',15)}<span><b>Status check is off.</b> Servers connect only when you open them, so their state shows as unknown.</span><button class="btn sm" data-hcb="now">${ic('restart',13)} Check all now</button><button class="btn sm ghost" data-hcb="set">Turn on</button></div>`:''}</div>
   ${empty?(!(S.known||[]).length?welcomeHTML():`<div class="empty ecard"><div class="bigic">${ic(S.page==='pm2'?'bolt':'box',22)}</div><b>No servers on the ${PGT[S.page]} page yet</b>
       <div class="emsg">Add one of your servers to this page, or a new one.</div><div class="eacts"><button class="btn primary" data-addg="">${ic('plus',15)} Add server</button></div></div>`)
     :`<div class="search hfilter"><span>${ic('search',15)}</span><input id="hq" placeholder="Filter servers by name or address…" autocomplete="off" value="${esc(S.hq||'')}"></div>${body}`}`;
@@ -90,7 +91,7 @@ const subsOf=(L,n)=>L.groups.filter(g=>g.parent===n),
   GDEPTH=10;
 
 // ---------- widgets at the top of the home page ----------
-function widgetsOn(){try{return localStorage.getItem('kubeock.widgets')!=='0'}catch(_){return true}}
+function widgetsOn(){if(OD)return false;try{return localStorage.getItem('kubeock.widgets')!=='0'}catch(_){return true}}
 function homeWidgets(L,by){if(!widgetsOn())return'';
   const all=[...new Set([...L.ungrouped,...L.groups.flatMap(g=>g.servers)])].map(n=>by[n]).filter(Boolean);if(!all.length)return'';
   const pm=S.page==='pm2',nc=all.filter(notChecked),ck=all.filter(s=>!notChecked(s)),off=ck.filter(s=>OFF.includes(s.state)),lock=ck.filter(s=>s.state==='need_password'),up=ck.filter(s=>!OFF.includes(s.state));
@@ -155,7 +156,7 @@ function stile(s,i){
   if(notChecked(s))return `<div class="stile st-unknown ${s.tag&&s.tag.c?'tg':''} ${S.sel&&S.sel.has(s.name)?'picked':''}" draggable="true" data-ds="${esc(s.name)}" data-open="${esc(s.name)}" style="--d:${i*25}ms;--tg:${tagCol(s.tag)}" title="${esc(s.name)} · ${esc(s.host||'')} · not checked">
     <span class="tic">${ic('server',17)}</span>
     <div class="tbody2"><div class="tname"><span class="tn">${esc(s.name)}</span>${cpBtn(ipOf(s.host),'IP')}${tagChip(s.tag)}${s.protected?`<span class="shield" title="Protected: changes ask you to type the server name">${ic('shield',12)}</span>`:''}</div><div class="tsub dim"><span class="nck" title="Status check is off: this server is checked only when you open it">Not checked</span> · <span class="mono">${esc(String(s.host||'').split('@').pop()||'')}</span></div></div>
-    <button class="icon-btn kp ${s.keep?'on':''}" data-keep="${esc(s.name)}" title="${s.keep?'Always connected':'Click to keep it connected all the time'}">${ic('plug',15)}</button>
+    <button class="icon-btn kp ${s.keep?'on':''}" ${OD?'style="display:none"':''} data-keep="${esc(s.name)}" title="${s.keep?'Always connected':'Click to keep it connected all the time'}">${ic('plug',15)}</button>
     <button class="icon-btn x" data-menu="${esc(s.name)}" title="Edit, move to group, protect, remove">${ic('more',15)}</button></div>`;
   if(off){const w=offWhy(s);sub=`<span class="bad" title="${esc(s.error||'')}">${esc(w[0])}</span> · ${esc(w[1])}`}
   else if(st==='need_password')sub=`<span class="warn">${ic('lock',11)} Locked</span> · click to unlock with sudo`;
@@ -166,7 +167,7 @@ function stile(s,i){
     <span class="tic">${ic('server',17)}</span>
     <div class="tbody2"><div class="tname"><span class="tn">${esc(s.name)}</span>${cpBtn(ipOf(s.host),'IP')}${tagChip(s.tag)}${s.protected?`<span class="shield" title="Protected: changes ask you to type the server name">${ic('shield',12)}</span>`:''}</div><div class="tsub">${sub}</div></div>
     ${off?'':`<span class="tmeters" title="CPU · Memory · Disk">${bar(cpuPct(m),'CPU')}${bar(m.mem,'Memory')}${bar(m.disk,'Disk')}</span>`}
-    <button class="icon-btn kp ${s.keep?'on':''}" data-keep="${esc(s.name)}" title="${s.keep?'Always connected: the SSH connection stays open all the time (fast). Click to connect only when needed':'Connects only when needed and closes 20s after. Click to keep it connected all the time'}">${ic('plug',15)}</button>
+    <button class="icon-btn kp ${s.keep?'on':''}" ${OD?'style="display:none"':''} data-keep="${esc(s.name)}" title="${s.keep?'Always connected: the SSH connection stays open all the time (fast). Click to connect only when needed':'Connects only when needed and closes 20s after. Click to keep it connected all the time'}">${ic('plug',15)}</button>
     <button class="icon-btn x" data-menu="${esc(s.name)}" title="Edit, move to group, protect, remove">${ic('more',15)}</button></div>`}
 function card(s,i){
   const pm=S.page==='pm2',st=pm&&s.state!=='unreachable'?'ok':s.state;
@@ -274,8 +275,8 @@ function selBar(){let b=$('#selbar');if(EMBED||!S.sel||S.view!=='home'){if(b)b.r
   const n=S.sel.size,L=S.layout||{groups:[]},dis=n?'':'disabled',names=[...S.sel];
   b.innerHTML=`<span class="small"><b style="font-size:14px">${n}</b> selected</span><span class="sep"></span>
     <button class="btn ghost sm" id="sb_move" ${dis} title="Move the selected servers to a group">${ic('folder',13)} Move to… ▾</button>
-    <button class="btn ghost sm" id="sb_kon" ${dis} title="Keep their SSH connection open all the time">${ic('plug',13)} Always connected</button>
-    <button class="btn ghost sm" id="sb_koff" ${dis} title="Connect only when needed">Connect when needed</button>
+    <button class="btn ghost sm" id="sb_kon" ${dis} ${OD?'style="display:none"':''} title="Keep their SSH connection open all the time">${ic('plug',13)} Always connected</button>
+    <button class="btn ghost sm" id="sb_koff" ${dis} ${OD?'style="display:none"':''} title="Connect only when needed">Connect when needed</button>
     <span class="swrow" id="sb_tag" title="Colour label">${['',...Object.keys(TAGC)].map(c=>`<button class="sw ${c?'':'none'}" data-tc="${c}" style="--tg:${c?TAGC[c]:'transparent'}" title="${c?'Colour label: '+c:'Remove colour label'}" ${dis}></button>`).join('')}</span>
     <button class="btn ghost sm" id="sb_rm" style="color:var(--bad)" ${dis}>${ic('x',13)} Remove from page</button><span class="sep"></span>
     <button class="btn ghost sm" id="sb_all">Select all</button><button class="btn primary sm" id="sb_done">Done</button>`;
@@ -336,6 +337,10 @@ function serverMenu(name){
   modal(`<div class="form"><h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('server',18)}</span> ${esc(name)}</h3>
     <div class="row" style="margin-top:-6px;gap:8px;align-items:center"><p class="mono small grow" style="margin:0">${esc(s.host||'')}</p>
       ${s.added?`<button class="btn sm" id="medit" title="Change host, user, port, key, jump host or name">${ic('edit',13)} Edit</button>`:`<span class="dim small" title="This server comes from ~/.ssh/config">edit in ~/.ssh/config</span>`}</div>
+    <div class="row mconn" style="gap:8px;margin:6px 0 10px;align-items:center"><span style="color:var(--mut)">${ic('plug',15)}</span>
+      <span class="small grow" id="mcst">SSH connection${s.keep?' · <span class="dim">kept open: it reconnects by itself after Disconnect</span>':''}</span>
+      <button class="btn sm" id="mdisc" title="Close the SSH connection to this server and forget its sudo password and status. The next action connects from scratch.">${ic('x',13)} Disconnect</button>
+      <button class="btn sm" id="mrecon" title="Close the SSH connection and connect again from scratch now">${ic('restart',13)} Reconnect</button></div>
     <div class="row" style="gap:8px;margin-top:4px"><button class="btn primary" id="mterm" style="flex:1;justify-content:center">${ic('term',15)} Terminal</button>${EMBED?'':`<button class="btn" id="mtab" style="flex:1;justify-content:center" title="Open this server in its own tab">${ic('plus',15)} Open in new tab</button>`}
       <button class="btn" id="mrun" style="flex:1;justify-content:center">${ic('play',13)} Run command</button><button class="btn" id="mdisk" style="flex:1;justify-content:center">${ic('disk',15)} Disk cleanup</button></div>
     <div class="row" style="gap:8px;margin-top:8px"><button class="btn" id="mfiles" style="flex:1;justify-content:center">${ic('folder',15)} Files</button><button class="btn" id="msvc" style="flex:1;justify-content:center">${ic('cpu',15)} Services</button><button class="btn" id="mdb" style="flex:1;justify-content:center">${ic('disk',15)} Databases</button><button class="btn" id="mtun" style="flex:1;justify-content:center" title="Open a port of this server on this computer (ssh -L)">${ic('link',15)} Port forward</button></div>
@@ -353,6 +358,17 @@ function serverMenu(name){
       <span class="grow"></span><button class="btn danger" id="mrm">${ic('x',14)} Remove from ${PGT[S.page]} page</button></div>
     ${s.added?`<div class="row end" style="margin-top:8px"><button class="btn ghost" id="mforget" style="color:var(--bad)">Forget this server completely</button></div>`:''}
     <div class="row end" style="margin-top:10px"><button class="btn ghost" id="mno">Close</button></div></div>`);
+  const conn=async re=>{const b=$(re?'#mrecon':'#mdisc'),h=b.innerHTML;$('#mdisc').disabled=$('#mrecon').disabled=true;b.innerHTML=`<span class="spin"></span> ${re?'Connecting…':'Closing…'}`;
+    try{const j=await api('/api/disconnect',{server:name,...(re?{reconnect:1}:{})});
+      if(j.entry){const i=S.fleet.findIndex(x=>x.name===name);if(i>=0)S.fleet[i]={...S.fleet[i],...j.entry}}
+      const pw=j.forgot_sudo?' · sudo password forgotten':'';
+      if(!re){toast(`Disconnected <b>${esc(name)}</b>${pw} — the next action connects from scratch`,'ok',5000);if($('#mcst'))$('#mcst').innerHTML=`SSH connection · <b>closed</b>${pw}`}
+      else{const ok=j.state&&j.state!=='unreachable';toast(ok?`Reconnected <b>${esc(name)}</b> in ${(j.ms/1000).toFixed(1)} s${pw}`:`Could not reconnect <b>${esc(name)}</b>: ${esc(j.error||j.state||'')}`,ok?'ok':'bad',6000);
+        if($('#mcst'))$('#mcst').innerHTML=ok?`SSH connection · <b style="color:var(--ok)">new connection</b> (${(j.ms/1000).toFixed(1)} s)${pw}`:`SSH connection · <b style="color:var(--bad)" title="${esc(j.error||'')}">could not connect</b>`}
+      S.homeDirty=true}
+    catch(e){toast(esc(e.message),'bad')}
+    if($('#mdisc')){$('#mdisc').disabled=$('#mrecon').disabled=false;b.innerHTML=h}};
+  $('#mdisc').onclick=()=>conn(false);$('#mrecon').onclick=()=>conn(true);
   wireGroupSelect();$('#mno').onclick=closeModal;$('#mterm').onclick=()=>{closeModal();openTerm(name)};if($('#mtab'))$('#mtab').onclick=()=>{closeModal();wtOpen(name)};$('#mrun').onclick=()=>{closeModal();openRun([name])};$('#mdisk').onclick=()=>{closeModal();openDisk(name)};$('#mfiles').onclick=()=>{closeModal();openFiles(name)};$('#msvc').onclick=()=>{closeModal();openSvc(name)};$('#mdb').onclick=()=>{closeModal();openDb(name)};$('#mtun').onclick=()=>{closeModal();openTunnel(name)};
   let tc=(s.tag&&s.tag.c)||'';
   const saveTag=async()=>{try{const j=await api('/api/tag',{server:name,c:tc,l:$('#mtagl').value});for(const x of S.fleet)if(x.name===name)x.tag=j.tag;s.tag=j.tag;

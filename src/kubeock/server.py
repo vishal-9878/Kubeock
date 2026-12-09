@@ -17,7 +17,7 @@ from .terminal import terminal
 from .files import (UPLOADS, _clean_path, _upname, download, download_c, r_chmod, r_cls, r_fcompose, r_fdiff, r_fgrep, r_fop, r_fread, r_fsearch, r_ftail,
     r_fwrite, r_ls, r_upcheck, upload)
 from . import access
-from .access import r_keep, r_lock, r_protect
+from .access import r_disconnect, r_keep, r_lock, r_protect
 from .tunnels import r_tunnel, tunnels_close
 from .transfer import r_xcheck, r_xfer, r_xfer_status
 from .services import r_svc, r_svc_action
@@ -39,7 +39,7 @@ ROUTES["/api/ls"] = r_ls
 ROUTES.update({"/api/fread": r_fread, "/api/fdiff": r_fdiff, "/api/fwrite": r_fwrite, "/api/fcompose": r_fcompose})
 
 
-ROUTES.update({"/api/chmod": r_chmod, "/api/lock": r_lock, "/api/tunnel": r_tunnel, "/api/settings": r_settings, "/api/tag": r_tag, "/api/keep": r_keep, "/api/protect": r_protect, "/api/upcheck": r_upcheck, "/api/fop": r_fop, "/api/fsearch": r_fsearch, "/api/fgrep": r_fgrep, "/api/ftail": r_ftail})
+ROUTES.update({"/api/chmod": r_chmod, "/api/lock": r_lock, "/api/tunnel": r_tunnel, "/api/settings": r_settings, "/api/tag": r_tag, "/api/keep": r_keep, "/api/disconnect": r_disconnect, "/api/protect": r_protect, "/api/upcheck": r_upcheck, "/api/fop": r_fop, "/api/fsearch": r_fsearch, "/api/fgrep": r_fgrep, "/api/ftail": r_ftail})
 
 
 ROUTES.update({"/api/xcheck": r_xcheck, "/api/xfer": r_xfer, "/api/xfer_status": r_xfer_status})
@@ -71,7 +71,7 @@ class H(BaseHTTPRequestHandler):
         if not self._host_ok():
             return self._send(403, "forbidden", "text/plain")
         if urlparse(self.path).path in ("/", "/index.html"):        # "/?embed=1&server=…" = a server tab
-            return self._send(200, page().replace("__TOKEN__", TOKEN).replace("__THEME__", SETTINGS["theme"]).replace("__ACCENT__", SETTINGS["accent"]).replace("__HC__", "1" if SETTINGS["homecheck"] else "0").replace("__NOPTY__", "true" if IS_WIN else "false").replace("__DANGER__", DANGER_JSON), "text/html; charset=utf-8")
+            return self._send(200, page().replace("__TOKEN__", TOKEN).replace("__THEME__", SETTINGS["theme"]).replace("__ACCENT__", SETTINGS["accent"]).replace("__HC__", "1" if SETTINGS["homecheck"] and not SETTINGS.get("ondemand", True) else "0").replace("__OD__", "1" if SETTINGS.get("ondemand", True) else "0").replace("__NOPTY__", "true" if IS_WIN else "false").replace("__DANGER__", DANGER_JSON), "text/html; charset=utf-8")
         u = urlparse(self.path)
         if u.path in ("/logo.svg", "/favicon.svg"):
             try:

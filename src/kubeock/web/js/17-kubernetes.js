@@ -41,13 +41,13 @@ async function k8Home(){setView('k8s');renderPTabs();kStop();K.cid=null;K.sel=nu
   $('#k8v').innerHTML=`<div class="k8home">${pageHead('k8s','Kubernetes clusters','','<span class="spin"></span> reading kubeconfig…')}<div class="kgrid">${'<div class="sk" style="height:150px"></div>'.repeat(4)}</div></div>`;
   let j;try{j=await api('/api/k8s_clusters')}catch(e){$('#k8v').innerHTML=`<div class="k8home"><div class="note bad">${esc(e.message)}</div></div>`;return}
   if(S.view!=='k8s')return;
-  Object.assign(K,{clusters:j.clusters,kubectl:j.kubectl,helm:j.helm,known:j.known});renderK8Home();k8Infos()}
+  Object.assign(K,{clusters:j.clusters,kubectl:j.kubectl,helm:j.helm,known:j.known});renderK8Home();if(!OD)k8Infos()}
 // status summary above the cards; a chip filters the cards to that status
 const kGroup=st=>st==='ok'?'ok':st==='warn'||st==='lock'?'warn':st==='bad'?'bad':'wait';
 function kSummary(){const el=$('#ksum');if(!el)return;const cs=K.clusters.filter(c=>K.showHidden||!c.hidden),n={ok:0,warn:0,bad:0,wait:0};
   cs.forEach(c=>n[kGroup(kState(K.info[c.id]))]++);
   const chip=(k,l)=>n[k]||K.sfilter===k?`<button class="ksc ${k} ${K.sfilter===k?'on':''}" data-ks="${k}"><i></i><b>${n[k]}</b> ${l}</button>`:'';
-  el.innerHTML=chip('ok','healthy')+chip('warn','limited')+chip('bad','unreachable')+(n.wait?`<span class="ksc wait"><span class="spin"></span> ${n.wait} checking</span>`:'');kVerSel();
+  el.innerHTML=chip('ok','healthy')+chip('warn','limited')+chip('bad','unreachable')+(n.wait&&!OD?`<span class="ksc wait"><span class="spin"></span> ${n.wait} checking</span>`:'');kVerSel();
   el.querySelectorAll('[data-ks]').forEach(b=>b.onclick=()=>{K.sfilter=K.sfilter===b.dataset.ks?'':b.dataset.ks;renderK8Home()})}
 function renderK8Home(){
   const all=K.clusters,hid=all.filter(c=>c.hidden).length,f=K.cfilter.toLowerCase();
@@ -110,7 +110,7 @@ function kWhy(e){e=String(e||'');const r=[[/forbidden/i,'No permission'],[/timed
 function kState(inf){return !inf?'wait':inf.locked?'lock':inf.error?'bad':inf.limited?'warn':inf.ready<inf.nodes?'warn':'ok'}
 function kCard(c,i){const inf=K.info[c.id],st=kState(inf),pv=kProv(c,inf),sub=kSub(c);
   let foot;
-  if(st==='wait')foot=`<span class="kc-chip"><span class="spin"></span> Connecting…</span>`;
+  if(st==='wait')foot=OD?`<span class="kc-chip">${ic('plug',12)} Click to open and connect</span>`:`<span class="kc-chip"><span class="spin"></span> Connecting…</span>`;
   else if(st==='lock')foot=`<span class="kc-chip warn">${ic('lock',12)} sudo password needed</span><button class="btn sm" data-kunlock>Unlock</button>`;
   else if(st==='bad')foot=`<span class="kc-chip bad" title="${esc(inf.error)}">${ic('alert',12)} ${esc(kWhy(inf.error))}</span>`;
   else{const v=kVer(inf.version);

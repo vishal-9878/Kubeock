@@ -122,6 +122,7 @@ function openKeys(){const km=keymap(),K=k=>`<kbd>${esc(k)}</kbd>`;
 
 // ---------- what's new ----------
 const WHATSNEW=[
+  {v:'1.0.2',items:['<b>Kubeock connects only to what you open</b>: no status checks, monitoring, alerts or kept connections in the background — only the server or cluster whose tab you open is contacted (Settings › Connections to turn it off)','New <b>dashboard</b>: open any server or cluster from one search box, your recent tabs, servers by group, clusters, what you did lately and your folder bookmarks — it contacts no server','Each server\'s menu: <b>Disconnect</b> (close the SSH connection and forget its sudo password, so the next action starts fresh) and <b>Reconnect</b>']},
   {v:'1.0.1',items:['<b>Docker build cache / image cleanup</b> runs on the server in the background: see how much is freed so far, no time-out, and it finishes even if you close the window. The build cache is now cleared completely (as much as shown)','Files: <b>Find</b> files by name or <b>text inside files</b> (grep) in all sub-folders — click a match to open the file at that line','Files: <b>Follow</b> a log file live (new lines as they are written, highlight a word, only matching lines)','Files: <b>new file / folder, rename, delete</b> (system folders are refused) and <b>bookmarks</b> ⭐ for the folders you use','Find, Follow and new / rename / delete work in <b>container</b> and <b>pod</b> files too']},
   {v:'1.0.0',items:['<b>New name: Kubeock</b> — Kubernetes + Docker. Your servers, groups, settings, tabs, vault and history carry over on the first start','Dashboard: <b>Disk forecast</b> — which disk fills up and when (a straight line through the last 3 days, ignoring the time before a cleanup)','<b>Disk cleanup</b> works on the servers you pick: a group, your watched servers or any servers (remembered)','Disk cleanup: <b>delete container logs older than</b> 7 days … 3 months or any date you pick — check the size first; newer lines are kept and nothing is lost while the container keeps writing']}
 ];
@@ -137,7 +138,7 @@ if(!EMBED)setTimeout(function wn(){let seen;try{seen=localStorage.getItem('kubeo
   const i=WHATSNEW.findIndex(r=>r.v===seen);openWhatsNew(WHATSNEW.slice(0,i<0?1:Math.min(i,4)))},2500);
 const WT={tabs:[],cur:null,n:0};
 function wtSave(){try{localStorage.setItem('kubeock.tabs',JSON.stringify({tabs:WT.tabs.map(t=>({server:t.server,page:t.page})),cur:WT.tabs.findIndex(t=>t.id===WT.cur)}))}catch(_){}}
-function wtOpen(server,page,activate=true,go,dup){if(EMBED)return parent.wtOpen(server,page||S.page,activate,go,dup);page=page||S.page;
+function wtOpen(server,page,activate=true,go,dup){if(EMBED)return parent.wtOpen(server,page||S.page,activate,go,dup);page=page||S.page;if(typeof lrAdd==='function')lrAdd(server,page);
   let t=dup?null:WT.tabs.find(x=>x.server===server&&x.page===page);
   if(!t){t={id:++WT.n,server,page,frame:null,go};const after=dup&&WT.tabs.map(x=>x.server===server&&x.page===page).lastIndexOf(true);
     if(after>=0&&after!==false)WT.tabs.splice(after+1,0,t);else WT.tabs.push(t);wtSave()}

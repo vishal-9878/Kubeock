@@ -59,12 +59,15 @@ async function openSettings(){
         <div><label>Private key file</label><input id="st_key" value="${esc(d.key||'')}" placeholder="~/.ssh/my-key.pem"></div><div><label>Port</label><input id="st_port" value="${esc(d.port||'')}" placeholder="22"></div></div>
       <div class="row end" style="margin-top:8px"><span id="st_derr" class="err grow"></span><button class="btn sm" id="st_dsave">${ic('check',13)} Save defaults</button></div></div>
     <div class="sset"><h4>${ic('plug',15)} Connections</h4>
-      <div class="srow" style="margin-top:0"><span>Check servers on the home page</span><label class="toggle"><input type="checkbox" id="st_hc" ${st.homecheck?'checked':''}><span></span>SSH to every server to show its status</label></div>
+      <div class="srow" style="margin-top:0"><span>Connect only to what I open</span><label class="toggle"><input type="checkbox" id="st_od" ${OD?'checked':''}><span></span>no status checks, monitoring, alerts or kept connections — only the server / cluster you open is contacted</label></div>
+      <div ${OD?'style="display:none"':''}>
+      <div class="srow"><span>Check servers on the home page</span><label class="toggle"><input type="checkbox" id="st_hc" ${st.homecheck?'checked':''}><span></span>SSH to every server to show its status</label></div>
       <div class="dim small" style="margin-top:4px">Off: no server is touched until you open it (or press <b>Check all now</b>). Tiles show “Not checked”; search (Ctrl+K) only knows servers you opened.</div>
+      </div>
       <div class="srow"><span>Close unused connections after</span><input id="st_idle" type="number" min="5" max="3600" value="${st.idle}" style="width:90px"> <span class="dim small">seconds (servers that are not “Always connected”)</span></div>
-      <div class="srow" style="margin-top:12px"><span>Always connected</span><span class="dim small grow">these keep one SSH connection open all the time</span>
+      <div ${OD?'style="display:none"':''}><div class="srow" style="margin-top:12px"><span>Always connected</span><span class="dim small grow">these keep one SSH connection open all the time</span>
         <a class="small" id="st_kall" style="cursor:pointer;color:var(--at)">All</a><a class="small" id="st_knone" style="cursor:pointer;color:var(--at)">None</a></div>
-      <div class="kplist" id="st_keep">${names.map(n=>`<label><input type="checkbox" data-kp="${esc(n)}" ${keep.has(n)?'checked':''}> <b>${esc(n)}</b>${tagChip(fleetTag(n))}</label>`).join('')||'<div class="dim small" style="padding:10px">No servers yet</div>'}</div></div>
+      <div class="kplist" id="st_keep">${names.map(n=>`<label><input type="checkbox" data-kp="${esc(n)}" ${keep.has(n)?'checked':''}> <b>${esc(n)}</b>${tagChip(fleetTag(n))}</label>`).join('')||'<div class="dim small" style="padding:10px">No servers yet</div>'}</div></div></div>
     <div class="sset"><h4>${ic('lock',15)} App lock</h4><div id="st_lock"></div></div>
     <div class="sset"><h4>${ic('info',15)} About</h4>
       <div class="about"><img src="/logo.svg" alt=""><div><div class="about-n">Kube<b class="wmk">ock</b> <span class="about-v">v${esc(j.version||'')}</span></div>
@@ -84,6 +87,7 @@ async function openSettings(){
   lockSettings();
   $('#st_new').onclick=()=>{closeModal();openWhatsNew(WHATSNEW.slice(0,6),true)};$('#st_keys').onclick=()=>{closeModal();openKeys()};
   $('#st_wg').onchange=e=>{try{localStorage.setItem('kubeock.widgets',e.target.checked?'1':'0')}catch(_){}if(S.view==='home')renderHome(true)};
+  $('#st_od').onchange=async e=>{await save({ondemand:e.target.checked});toast(e.target.checked?'Kubeock now connects only to what you open — reloading…':'Status checks and monitoring are back on — reloading…','ok');setTimeout(()=>location.reload(),900)};
   $('#st_hc').onchange=async e=>{HC=e.target.checked;await save({homecheck:HC});document.documentElement.dataset.hc=HC?'1':'0';
     toast(HC?'Home page checks all servers again':'Home page no longer connects to servers by itself','ok');if(S.view==='home'){S.layout=null;loadHome()}};
   let it;$('#st_idle').oninput=e=>{clearTimeout(it);it=setTimeout(()=>{const v=+e.target.value;if(v>=5&&v<=3600)save({idle:v})},600)};

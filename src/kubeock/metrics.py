@@ -91,7 +91,7 @@ def _loop():
     last = 0
     while True:
         c = cfg()
-        if c["on"] and time.time() - last >= c["every"] * 60:
+        if c["on"] and not SETTINGS.get("ondemand", True) and time.time() - last >= c["every"] * 60:
             last = time.time()
             try:
                 sample()

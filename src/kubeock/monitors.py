@@ -17,7 +17,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-from kubeock.core import CONF, RemoteError, q, servers, ssh
+from kubeock.core import CONF, RemoteError, ondemand, q, servers, ssh
 
 MON_JSON = os.path.join(CONF, "monitors.json")
 HIST_JSON = os.path.join(CONF, "monitor_history.json")
@@ -188,6 +188,8 @@ def run_one(m):
 
 
 def tick():
+    if ondemand():                       # no monitoring: connect only to what the user opens
+        return
     now = time.time()
     due = [m for m in load() if m.get("on") and now - (LAST.get(m["id"]) or {}).get("t", 0) >= m["every"] * 60 - 5]
     if not due:

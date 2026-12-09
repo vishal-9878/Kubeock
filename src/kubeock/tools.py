@@ -5,7 +5,7 @@ import urllib.parse  # noqa: F401
 from urllib.parse import urlparse, parse_qs  # noqa: F401
 from concurrent.futures import ThreadPoolExecutor  # noqa: F401
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler  # noqa: F401
-from .core import (ANSI, CONF, CONTAINERS, INFO, KEEP, LOCK, NeedSudo, RemoteError, SETTINGS, danger_check, dk, guard,
+from .core import (ondemand, ANSI, CONF, CONTAINERS, INFO, KEEP, LOCK, NeedSudo, RemoteError, SETTINGS, danger_check, dk, guard,
     probe, q, run, scan_one, server_list, servers, srun, text)
 from .servers import ensure_layout, page_servers
 from .pm2 import PM2, pm2_scan
@@ -550,6 +550,9 @@ def _pm2_quiet(sv):
 
 def r_index(d):
     done = set()
+    if ondemand():                          # connect only to the server the user opens: show what was seen last
+        d = {k: v for k, v in d.items() if k not in ("force", "watch")}
+        INDEX["t"] = time.time()
     if d.get("force") or time.time() - INDEX["t"] > 90:
         lay = ensure_layout()
         dk, pm = page_servers(lay, "docker"), page_servers(lay, "pm2")

@@ -317,7 +317,7 @@ function alCheck(){let first=false;try{first=localStorage.getItem('kubeock.alsee
   if(fresh.length&&alCfg().notify)alNotify(fresh);
   if(fresh.length)alSend(fresh)}
 let ALT=null;
-function alWatch(){clearInterval(ALT);ALT=null;const C=alCfg();if(EMBED||!(C.notify||AL.ch.some(c=>c.on)))return;
+function alWatch(){clearInterval(ALT);ALT=null;const C=alCfg();if(EMBED||OD||!(C.notify||AL.ch.some(c=>c.on)))return;
   ALT=setInterval(async()=>{if(LOCKUI)return;await alLoadSrv();await dashLoad(true);alCheck()},C.every*60000)}
 if(!EMBED)setTimeout(alWatch,5000);
 const BSEEN=new Set((()=>{try{return JSON.parse(localStorage.getItem('kubeock.bellseen')||'[]')}catch(_){return []}})());
@@ -346,10 +346,11 @@ async function dashLoad(force){if(D.loading)return;D.loading=true;
   await dashK8s(force);
   const x=dashData();dhPush({so:x.on.length,cr:x.cr,ko:x.kok,po:x.pon,cpu:x.cpu==null?null:Math.round(x.cpu),mem:x.mem==null?null:Math.round(x.mem)});renderDash()}
 async function openDash(){if(!EMBED&&WT.cur)wtShow(null);if(!await closeDetail())return;if(S.view==='k8s'&&window.k8CloseD&&!await k8CloseD())return;
+  if(OD)return openLaunch();
   setView('dash');if(!D.idx)$('#dash').innerHTML=`<div class="dwrap"><div class="dhead"><div><h1>${hello()}</h1><p><span class="spin"></span> Loading your servers and clusters…</p></div></div><div class="dkpis">${'<div class="sk" style="height:96px"></div>'.repeat(4)}</div></div>`;
   else renderDash();await dashLoad()}
-if(!EMBED)setInterval(()=>{if(S.view==='dash'&&!document.hidden&&!LOCKUI&&!WT.cur)dashLoad()},60000);
-if(!EMBED)setTimeout(()=>{if(!D.idx&&!LOCKUI)dashLoad()},4000);   // the bell has something to show even when another page opened first
+if(!EMBED&&!OD)setInterval(()=>{if(S.view==='dash'&&!document.hidden&&!LOCKUI&&!WT.cur)dashLoad()},60000);
+if(!EMBED&&!OD)setTimeout(()=>{if(!D.idx&&!LOCKUI)dashLoad()},4000);   // the bell has something to show even when another page opened first
 
 // sidebar sections fold open / closed (remembered); the folded sidebar shows every item as an icon
 (()=>{let F={};try{F=JSON.parse(localStorage.getItem('kubeock.sbfold')||'{}')}catch(_){}
