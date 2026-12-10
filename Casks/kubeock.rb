@@ -1,9 +1,9 @@
 cask "kubeock" do
   arch arm: "arm64", intel: "x86_64"
 
-  version "1.0.2"
-  sha256 arm:   "122e7c3bebc48748e7bd2a0cba21cee39e35e133c49e5f138edc0a122be4618c",
-         intel: "6522095cac7da711bdb2cac2b1935c2c6fa63358f858a003aee5a424115a9a2a"
+  version "1.0.3"
+  sha256 arm:   "1471efffd8d1ea14e86b5d920281f913231ba17875369130277de316297e06b3",
+         intel: "f358f6783d66ab6a8ccb7f88e4b49105062413b632e947b2e3d7bf8379bd263c"
 
   url "https://github.com/vishal-9878/Kubeock/releases/download/v#{version}/kubeock-#{version}-macos-#{arch}.pkg"
   name "Kubeock"
