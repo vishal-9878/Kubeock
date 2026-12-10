@@ -396,9 +396,9 @@ function kOvNodes(o,fc,fm){const L=o.nodelist||[];if(!L.length)return '';
 
 // ---- port forwards ----
 function renderK8Pf(list){if(!$('#k8body'))return;$('#k8cnt').textContent=list.length;
-  $('#k8body').innerHTML=`<p class="mut small" style="margin-top:0">Open a forward from a Pod, Service or Deployment (detail panel → <b>Port forward</b>). Forwards run on this computer while Kubeock is open.</p>`+
+  $('#k8body').innerHTML=`<p class="mut small" style="margin-top:0">Open forwards from a Pod, Service, Deployment or StatefulSet (detail panel → <b>Port forward</b>) — pick one or several of its ports. Forwards run on this computer while Kubeock is open.</p>`+
    (list.length?list.map(f=>{const c=K.clusters.find(x=>x.id===f.cid);return `<div class="kpf"><span class="pulse ${f.dead?'st-error':'st-ok'}" style="margin:0"></span>
-     <div class="grow" style="min-width:0"><b>${esc(f.kind.replace(/s$/,''))}/${esc(f.name)}</b> <span class="dim">· ${esc(f.ns)} · ${esc(c?kShort(c.name):f.cid)}</span><div class="mono small">127.0.0.1:${f.local} → ${f.port}${f.dead?' <span class="kc-bad">stopped</span>':''}</div></div>
+     <div class="grow" style="min-width:0"><b>${esc(f.kind.replace(/s$/,''))}/${esc(f.name)}</b> <span class="dim">· ${esc(f.ns)} · ${esc(c?kShort(c.name):f.cid)}</span><div class="mono small">127.0.0.1:${f.local} → ${f.port}${f.pname?` <span class="dim">(${esc(f.pname)})</span>`:''}${f.dead?' <span class="kc-bad">stopped</span>':''}</div></div>
      ${f.dead?'':`<a class="btn sm" href="http://127.0.0.1:${f.local}/" target="_blank" rel="noopener">${ic('globe',13)} Open</a><button class="btn sm ghost" data-cp="127.0.0.1:${f.local}">${ic('copy',13)}</button>`}
      <button class="btn sm danger" data-stop="${esc(f.id)}">${f.dead?'Remove':'Stop'}</button></div>`}).join(''):`<div class="empty">No port forwards running.</div>`);
   $$('#k8body [data-stop]').forEach(b=>b.onclick=async()=>{const j=await api('/api/k8s_pf',{op:'stop',id:b.dataset.stop}).catch(e=>toast(esc(e.message),'bad'));if(j)renderK8Pf(j.forwards)});
@@ -437,16 +437,31 @@ async function kNodeShell(o){const cl=kCl();
 async function kShell(o){const cs=(o.row.x&&o.row.x.containers)||[];let c=cs[0]||'';
   if(cs.length>1){c=await choose2(`Shell into ${esc(o.name)}`,'<p>Which container?</p>',cs.map(x=>[x,esc(x),'']));if(!c)return}
   openTerm(kShort(kCl().name),{container:o.name+(cs.length>1?'/'+c:''),k8s:{cid:K.cid,ns:o.ns,pod:o.name,c}})}
-function kPf(o,r){const ports=((r.x&&r.x.ports)||[]).filter(Boolean);
-  dlg2(`<h3>${ic('globe',18)} Port forward · ${esc(o.name)}</h3><div class="form">
-   <div class="two" style="grid-template-columns:1fr 1fr"><div><label>Port in the cluster</label>${ports.length?`<select id="d2p" style="width:100%">${ports.map(p=>`<option>${p}</option>`).join('')}</select>`:'<input id="d2p" type="number" placeholder="8080">'}</div>
-   <div><label>Local port <span class="dim">(empty = any free)</span></label><input id="d2l" type="number" placeholder="auto"></div></div></div>
-   <div id="d2err" class="err" style="margin-top:8px"></div>
+// port forward: every port the pod / service declares, with its name; pick one or several (RabbitMQ: amqp 5672 + management 15672)
+const PF_WEB=/http|web|ui|manage|dash|admin|console|grafana|kibana/i;
+function kPf(o,r){const raw=((r.x&&r.x.ports)||[]).filter(Boolean),seen=new Set();
+  const ports=raw.map(p=>typeof p==='object'?p:{port:+p,name:'',proto:'TCP'}).filter(p=>p.port&&!seen.has(p.port)&&seen.add(p.port));
+  const tcp=ports.filter(p=>(p.proto||'TCP')==='TCP'),pre=new Set((tcp.filter(p=>PF_WEB.test(p.name)).length?tcp.filter(p=>PF_WEB.test(p.name)):tcp.slice(0,1)).map(p=>p.port));
+  const row=(p,i)=>{const udp=(p.proto||'TCP')!=='TCP';return `<label class="pfrow ${udp?'dis':''}" title="${udp?'kubectl port-forward works with TCP only':''}"><input type="checkbox" data-pfi="${i}" ${pre.has(p.port)&&!udp?'checked':''} ${udp?'disabled':''}>
+     <b class="mono">${p.port}</b><span class="grow">${p.name?esc(p.name):'<span class="dim">no name</span>'}${p.target&&String(p.target)!==String(p.port)?` <span class="dim small">→ pod ${esc(p.target)}</span>`:''}${p.c?` <span class="dim small">· ${esc(p.c)}</span>`:''} <span class="dim small">${esc(p.proto||'TCP')}</span></span>
+     <span class="dim small">local</span><input class="mono" data-pfl="${i}" type="number" min="1024" max="65535" placeholder="${p.port>=1024?p.port:p.port+8000}" style="width:96px"></label>`};
+  dlg2(`<h3>${ic('globe',18)} Port forward · ${esc(o.name)}</h3>
+   ${ports.length?`<p class="small dim" style="margin:-4px 0 8px">Tick the ports to open on this computer. The local port is the same number when it is free (empty = automatic).</p><div class="pflist">${ports.map(row).join('')}</div>`
+     :`<p class="small dim" style="margin:-4px 0 8px">This ${esc(o.kind.replace(/s$/,''))} declares no ports — type the port number(s).</p>`}
+   <div class="row" style="gap:8px;margin-top:10px;align-items:center"><span class="small">Other port</span><input id="d2p" class="mono" type="text" placeholder="e.g. 8080 or 8080,9090" style="width:180px"><span class="dim small grow">optional, comma separated</span></div>
+   <div id="d2err" class="err" style="margin-top:8px;white-space:pre-wrap"></div>
    <div class="row end" style="margin-top:8px"><button class="btn ghost" id="d2no">Cancel</button><button class="btn primary" id="d2yes">${ic('play',13)} Start</button></div>`);
   $('#d2no').onclick=closeDlg2;
-  $('#d2yes').onclick=async()=>{$('#d2yes').disabled=true;$('#d2err').innerHTML='<span class="spin"></span>';
-    try{const j=await api('/api/k8s_pf',{op:'start',cid:K.cid,kind:o.kind,ns:o.ns,name:o.name,port:+$('#d2p').value,local:+$('#d2l').value||0});closeDlg2();
-      toast(`Forwarding <a href="http://127.0.0.1:${j.local}/" target="_blank" rel="noopener"><b>127.0.0.1:${j.local}</b></a> → ${esc(o.name)}:${esc($('#d2p')?.value||'')}`,'ok',9000)}
+  $('#d2yes').onclick=async()=>{const sel=ports.map((p,i)=>[p,i]).filter(([p,i])=>$(`[data-pfi="${i}"]`).checked).map(([p,i])=>({port:p.port,name:p.name||'',local:+$(`[data-pfl="${i}"]`).value||0}));
+    for(const v of ($('#d2p').value||'').split(/[\s,]+/).filter(Boolean)){const n=+v;if(!(n>0&&n<65536)){$('#d2err').textContent=`"${v}" is not a port number`;return}if(!sel.some(x=>x.port===n))sel.push({port:n,name:'',local:0})}
+    if(!sel.length){$('#d2err').textContent='Tick a port or type one';return}
+    $('#d2yes').disabled=true;$('#d2err').innerHTML=`<span class="spin"></span> starting ${sel.length} forward${sel.length>1?'s':''}…`;
+    try{const j=await api('/api/k8s_pf',{op:'start_many',cid:K.cid,kind:o.kind,ns:o.ns,name:o.name,ports:sel});
+      if(!j.started.length){$('#d2err').textContent=j.failed.map(f=>`${f.port}: ${f.error}`).join('\n');$('#d2yes').disabled=false;return}
+      closeDlg2();
+      toast(j.started.map(f=>`<a href="http://127.0.0.1:${f.local}/" target="_blank" rel="noopener"><b>127.0.0.1:${f.local}</b></a> → ${f.port}${f.name?' ('+esc(f.name)+')':''}${f.reused?' <span class="dim">already running</span>':''}`).join('<br>')
+        +(j.failed.length?`<br><span style="color:var(--bad)">${j.failed.map(f=>`${f.port}: ${esc(f.error)}`).join('<br>')}</span>`:''),j.failed.length?'info':'ok',12000);
+      if(K.kind==='pf')renderK8Pf(j.forwards)}
     catch(e){if($('#d2err')){$('#d2err').textContent=e.message;$('#d2yes').disabled=false}}}}
 
 // ---- detail drawer ----
@@ -469,7 +484,7 @@ function kDHead(){const s=K.sel;if(!s)return;const r=s.row||{},k=s.kind,x=r.x||{
     if(k==='pods'){if(!NOPTY)acts+=b('shell','Shell','term','primary');acts+=b('pf','Port forward','globe')}
     if(['deployments','statefulsets','replicasets','replicationcontrollers'].includes(k))acts+=b('scale','Scale','up');
     if(['deployments','statefulsets','daemonsets'].includes(k))acts+=b('restart','Restart','restart');
-    if(['deployments','services'].includes(k))acts+=b('pf','Port forward','globe');
+    if(['deployments','statefulsets','services'].includes(k))acts+=b('pf','Port forward','globe');
     if(k==='cronjobs')acts+=b('trigger','Run now','play')+(x.suspend?b('resume','Resume','play'):b('suspend','Suspend','stop'));
     if(k==='nodes'){if(!NOPTY)acts+=b('nshell','Shell','term','primary')}
     if(k==='nodes')acts+=(x.unschedulable?b('uncordon','Uncordon','check'):b('cordon','Cordon','stop'))+b('drain','Drain','alert');

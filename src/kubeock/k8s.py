@@ -443,7 +443,13 @@ def row_pods(p, top):
         "warn": pod_warn(p),
         "containers": [c["name"] for c in spec.get("containers") or []],
         "init": [c["name"] for c in spec.get("initContainers") or []],
-        "owner": owner(p), "ports": [pt.get("containerPort") for c in spec.get("containers") or [] for pt in c.get("ports") or []]}
+        "owner": owner(p), "ports": tpl_ports(spec)}
+
+
+def tpl_ports(spec):
+    """Ports a pod (template) declares, with their names: [{port, name, proto, c}] - for port forwarding."""
+    return [{"port": pt.get("containerPort"), "name": pt.get("name", ""), "proto": pt.get("protocol", "TCP"), "c": c.get("name", "")}
+            for c in (spec or {}).get("containers") or [] for pt in c.get("ports") or [] if pt.get("containerPort")]
 
 
 def _replicas(o, ready_key="readyReplicas"):
@@ -457,7 +463,7 @@ def row_deployments(o, top):
     want, rd, st = _replicas(o)
     cls = "ok" if rd >= want else ("bad" if want and not st.get("availableReplicas") else "warn")
     return [C(f"{rd}/{want}", cls), str(st.get("updatedReplicas", 0) or 0), str(st.get("availableReplicas", 0) or 0),
-            images(o["spec"]["template"]["spec"])], cls, {"replicas": want, "ctrs": ctr_images(o)}
+            images(o["spec"]["template"]["spec"])], cls, {"replicas": want, "ctrs": ctr_images(o), "ports": tpl_ports(o["spec"]["template"]["spec"])}
 
 
 def ctr_images(o):
@@ -470,7 +476,7 @@ IMAGE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._\-/:@]{0,250}")
 def row_statefulsets(o, top):
     want, rd, st = _replicas(o)
     cls = "ok" if rd >= want else "warn"
-    return [C(f"{rd}/{want}", cls), images(o["spec"]["template"]["spec"])], cls, {"replicas": want}
+    return [C(f"{rd}/{want}", cls), images(o["spec"]["template"]["spec"])], cls, {"replicas": want, "ports": tpl_ports(o["spec"]["template"]["spec"])}
 
 
 def row_daemonsets(o, top):
@@ -520,7 +526,8 @@ def row_services(o, top):
     if sp.get("type") == "ExternalName":
         ext = [sp.get("externalName", "")]
     return [sp.get("type", ""), sp.get("clusterIP", ""), ", ".join(x for x in ext if x) or ("<pending>" if sp.get("type") == "LoadBalancer" else ""),
-            _ports(sp), sel_str(sp.get("selector"))], "", {"ports": [p.get("port") for p in sp.get("ports") or []]}
+            _ports(sp), sel_str(sp.get("selector"))], "", {"ports": [{"port": p.get("port"), "name": p.get("name", ""), "proto": p.get("protocol", "TCP"),
+                                                             "target": p.get("targetPort")} for p in sp.get("ports") or [] if p.get("port")]}
 
 
 def row_endpoints(o, top):
@@ -1263,16 +1270,23 @@ def pf_start(d):
     cid = d.get("cid")
     kind, cname = parse_cid(cid)
     rk = d.get("kind", "")
-    if rk not in ("pods", "services", "deployments"):
-        raise KErr("port forwarding works for pods, services and deployments")
+    if rk not in ("pods", "services", "deployments", "statefulsets"):
+        raise KErr("port forwarding works for pods, services, deployments and statefulsets")
     ns, name = chk_ns(d.get("ns", ""), allow_empty=False), chk_name(d.get("name", ""))
     rport = int(d.get("port", 0))
     if not 0 < rport < 65536:
         raise KErr("port: 1-65535")
-    lport = int(d.get("local") or 0) or _free_port()
+    with PF_LOCK:                        # the same forward is already running: reuse it
+        for e in PF.values():
+            if (e["cid"], e["kind"], e["ns"], e["name"], e["port"]) == (cid, rk, ns, name, rport) and e["proc"].poll() is None:
+                return {"id": e["id"], "local": e["local"], "reused": True}
+    lport = int(d.get("local") or 0)
+    if not lport:                        # same number as in the cluster when it is free (15672 -> 15672), else any free port
+        want = rport if rport >= 1024 else rport + 8000
+        lport = want if want < 65536 and _port_free(want) else _free_port()
     if not 1024 <= lport < 65536 or not _port_free(lport):
         raise KErr(f"local port {lport} is in use - pick another")
-    target = {"pods": "pod", "services": "svc", "deployments": "deploy"}[rk] + "/" + name
+    target = {"pods": "pod", "services": "svc", "deployments": "deploy", "statefulsets": "sts"}[rk] + "/" + name
     sin = None
     if kind == "ctx":
         kb = kubectl_bin()
@@ -1315,7 +1329,8 @@ def pf_start(d):
     threading.Thread(target=lambda: [None for _ in iter(p.stderr.readline, b"")], daemon=True).start()
     pid = f"pf{int(time.time() * 1000) % 10 ** 9}{random.randint(10, 99)}"
     with PF_LOCK:
-        PF[pid] = {"id": pid, "cid": cid, "kind": rk, "ns": ns, "name": name, "port": rport, "local": lport, "proc": p, "t": int(time.time())}
+        PF[pid] = {"id": pid, "cid": cid, "kind": rk, "ns": ns, "name": name, "port": rport, "local": lport, "proc": p, "t": int(time.time()),
+                   "pname": str(d.get("pname") or "")[:40]}
     return {"id": pid, "local": lport}
 
 
@@ -1331,6 +1346,15 @@ def r_pf(d):
     if op == "start":
         r = pf_start(d)
         return {**r, "forwards": pf_list()}
+    if op == "start_many":               # several ports of one pod / service at once (e.g. RabbitMQ 5672 + 15672)
+        ok, bad = [], []
+        for pt in (d.get("ports") or [])[:20]:
+            try:
+                r = pf_start({**d, "port": pt.get("port"), "local": pt.get("local"), "pname": pt.get("name", "")})
+                ok.append({"port": pt.get("port"), "name": pt.get("name", ""), **r})
+            except (KErr, ValueError, TypeError) as e:
+                bad.append({"port": pt.get("port"), "name": pt.get("name", ""), "error": str(e)})
+        return {"started": ok, "failed": bad, "forwards": pf_list()}
     if op == "stop":
         with PF_LOCK:
             e = PF.pop(d.get("id", ""), None)

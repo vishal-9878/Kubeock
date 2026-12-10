@@ -184,3 +184,8 @@ body.colrsing,body.colrsing *{cursor:col-resize!important;user-select:none!impor
 @media(max-width:1250px){.klist .klh,.klist .kc{grid-template-columns:44px minmax(150px,1.2fr) minmax(190px,1.3fr) minmax(250px,1.2fr) 64px;grid-template-areas:"prov name pods foot acts"}
   .klist .kc-tags,.klist .klh span:nth-child(3){display:none}}
 @media(max-width:820px){.klist .klh{display:none}.klist .kc{grid-template-columns:44px minmax(0,1fr) 64px;grid-template-areas:"prov name acts" ". pods pods" ". foot foot";row-gap:6px}}
+
+/* port forward: pick ports */
+.pflist{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;max-height:46vh;overflow:auto}
+.pfrow{display:flex;gap:10px;align-items:center;padding:8px 12px;cursor:pointer;margin:0}.pfrow+.pfrow{border-top:1px solid var(--line)}
+.pfrow:hover{background:rgba(var(--a1rgb),.06)}.pfrow.dis{opacity:.5;cursor:not-allowed}.pfrow b{min-width:56px}
