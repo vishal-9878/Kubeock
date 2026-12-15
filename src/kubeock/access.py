@@ -55,6 +55,54 @@ def r_disconnect(d):
     return res
 
 
+def _is_open(s):
+    """Is the shared SSH connection of this server open? Asks the local control socket only (no network)."""
+    from .core import IS_WIN, SSH, target
+    if IS_WIN:
+        return False
+    try:
+        return subprocess.run(SSH + ["-O", "check"] + target(s), capture_output=True, timeout=5).returncode == 0
+    except Exception:
+        return False
+
+
+def r_conns(d):
+    """Several servers at once. op=status: which have an open connection (local check, nothing is sent to them).
+    op=disconnect: close and forget like r_disconnect. op=connect: connect to each (8 at a time)."""
+    from concurrent.futures import ThreadPoolExecutor
+    from .core import HOSTS, INFO, SUDO_PW, ssh_close
+    known = servers()
+    names = [s for s in (d.get("servers") or []) if s in known]
+    op = d.get("op") or "status"
+    if op == "status":
+        with ThreadPoolExecutor(16) as ex:
+            return {"connected": [s for s, ok in zip(names, ex.map(_is_open, names)) if ok]}
+    if len(names) > 500:
+        raise RemoteError("too many servers (max 500)")
+    if op == "disconnect":
+        def one(s):
+            ssh_close(s)
+            SUDO_PW.pop(s, None)
+            INFO.pop(s, None)
+            HOSTS.pop(s, None)
+        with ThreadPoolExecutor(16) as ex:
+            list(ex.map(one, names))
+        return {"closed": len(names)}
+    if op == "connect":
+        def one(s):
+            try:
+                probe(s)
+            except Exception as e:
+                INFO[s] = {"state": "unreachable", "error": str(e)}
+            i = INFO.get(s, {})
+            return {"name": s, "state": i.get("state"), "error": i.get("error", "")}
+        with ThreadPoolExecutor(8) as ex:
+            res = list(ex.map(one, names))
+        bad = [r for r in res if r["state"] in (None, "unreachable", "error")]
+        return {"results": res, "ok": len(res) - len(bad), "failed": bad}
+    raise RemoteError("unknown op")
+
+
 # ---- app lock: a PIN asked when Kubeock starts and after some idle minutes ----
 LOCK_JSON = os.path.join(CONF, "lock.json")
 

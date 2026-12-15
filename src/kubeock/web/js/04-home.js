@@ -64,7 +64,7 @@ function renderHome(quiet){
   $('#home').innerHTML=`
   <div class="${wel?'hidden':''}">${pageHead(S.page==='pm2'?'bolt':'box',`${PGT[S.page]} servers`,L.ungrouped.length+L.groups.reduce((a,g)=>a+g.servers.length,0),
       S.hgroup?'Click a server to open it in its own tab':'Click a group to see its servers, or a server to open it in a tab'+(HC&&t?' · last checked '+t:''),
-      `<div class="tgroup"><button class="btn ghost" id="hrefresh" ${OD?'style="display:none"':''} title="${HC?'Check all servers again':'Status check is off: this checks all servers once (SSH to each)'}">${ic('restart',15)} ${HC?'Refresh':'Check all now'}</button><button class="btn ghost" id="hio" title="Export your server list to a file, or import servers from a file / pasted list">${ic('upload',15)} Import / Export</button><button class="btn ghost ${S.sel?'on':''}" id="hsel" title="Select several servers to move, label, connect or remove them together">${ic('check',15)} ${S.sel?'Done':'Select'}</button><button class="btn ghost" id="hgroup">${ic('folder',15)} New group</button></div><button class="btn primary" id="hadd">${ic('plus',15)} Add server</button>`)}
+      `<div class="tgroup"><button class="btn ghost" id="hrefresh" ${OD?'style="display:none"':''} title="${HC?'Check all servers again':'Status check is off: this checks all servers once (SSH to each)'}">${ic('restart',15)} ${HC?'Refresh':'Check all now'}</button><button class="btn ghost" id="hcon" title="${S.hgroup?'Connect to every server in this group':'Connect to every server on this page'}">${ic('plug',15)} Connect all</button><button class="btn ghost" id="hdis" title="${S.hgroup?'Close the SSH connection of every server in this group':'Close the SSH connection of every server on this page'} and forget their sudo passwords">${ic('x',15)} Disconnect all</button><button class="btn ghost" id="hio" title="Export your server list to a file, or import servers from a file / pasted list">${ic('upload',15)} Import / Export</button><button class="btn ghost ${S.sel?'on':''}" id="hsel" title="Select several servers to move, label, connect or remove them together">${ic('check',15)} ${S.sel?'Done':'Select'}</button><button class="btn ghost" id="hgroup">${ic('folder',15)} New group</button></div><button class="btn primary" id="hadd">${ic('plus',15)} Add server</button>`)}
     ${OD&&!empty?`<div class="hnote">${ic('plug',15)}<span>Kubeock connects only to the server you open — click a server to open it. Nothing is checked in the background.</span></div>`:''}
     ${!OD&&!HC&&!empty?`<div class="hnote">${ic('plug',15)}<span><b>Status check is off.</b> Servers connect only when you open them, so their state shows as unknown.</span><button class="btn sm" data-hcb="now">${ic('restart',13)} Check all now</button><button class="btn sm ghost" data-hcb="set">Turn on</button></div>`:''}</div>
   ${empty?(!(S.known||[]).length?welcomeHTML():`<div class="empty ecard"><div class="bigic">${ic(S.page==='pm2'?'bolt':'box',22)}</div><b>No servers on the ${PGT[S.page]} page yet</b>
@@ -73,7 +73,31 @@ function renderHome(quiet){
   const hq=$('#hq');if(hq){hq.oninput=()=>{S.hq=hq.value;renderHome(true)};if(hadFocus){hq.focus();hq.setSelectionRange(caret,caret)}}
   $('#hrefresh').onclick=e=>busy(e.currentTarget,()=>loadHome(true));$('#hadd').onclick=()=>addServer(S.hgroup||'');$('#hio').onclick=openServerIO;$('#hgroup').onclick=newGroup;
   $('#hsel').onclick=()=>selMode(!S.sel);$('#home').classList.toggle('selmode',!!S.sel);selBar();
+  $('#hcon').onclick=()=>connMany(scopeNames(),true);$('#hdis').onclick=()=>connMany(scopeNames(),false);connMark();
 }
+// connect / disconnect many servers at once (toolbar: the whole page or the open group; select bar: the ticked ones)
+function scopeNames(){const L=S.layout||{ungrouped:[],groups:[]},g=S.hgroup&&L.groups.find(x=>x.name===S.hgroup);
+  const all=g?gAll(L,g):[...L.ungrouped,...L.groups.flatMap(x=>x.servers)],have=new Set(S.fleet.map(x=>x.name));return [...new Set(all)].filter(n=>have.has(n))}
+// which servers have an open SSH connection: asks the local SSH control sockets only, nothing is sent to the servers
+async function connMark(force){const names=scopeNames();if(!names.length||S.view!=='home')return;
+  const now=Date.now(),k=S.page+'|'+(S.hgroup||'');if(!force&&connMark.t&&now-connMark.t<4000&&connMark.k===k){connPaint();return}
+  connMark.t=now;connMark.k=k;
+  try{const j=await api('/api/conns',{op:'status',servers:names});S.conn=new Set(j.connected||[])}catch(_){return}connPaint()}
+function connPaint(){const c=S.conn||new Set(),n=scopeNames().filter(x=>c.has(x)).length;
+  $$('#home [data-ds]').forEach(t=>{const on=c.has(t.dataset.ds);t.classList.toggle('conn',on);const d=t.querySelector('.cdot');
+    if(on&&!d){const e=document.createElement('span');e.className='cdot';e.title='Connected (SSH connection open)';t.querySelector('.tname .tn')?.after(e)}else if(!on&&d)d.outerHTML=''});
+  const b=$('#hdis');if(b&&!b.querySelector('.spin')){b.innerHTML=`${ic('x',15)} Disconnect all${n?` <span class="cnum">${n}</span>`:''}`}}
+async function connMany(names,on){names=[...new Set(names)];if(!names.length)return;
+  const open=names.filter(x=>(S.conn||new Set()).has(x)),pl=k=>`${k} server${k==1?'':'s'}`;
+  if(!on){if(!await confirmBox(`Close the SSH connection of <b>${pl(names.length)}</b>${open.length?` (${open.length} open now)`:''} and forget their sudo passwords?<br><span class="small">Open terminals, log streams and tunnels on them stop. The next action connects from scratch.</span>`,'Disconnect all',true))return}
+  else if(names.length>15&&!await confirmBox(`Connect to <b>${pl(names.length)}</b> now? (8 at a time)`,'Connect'))return;
+  const b=$(on?'#hcon':'#hdis'),h=b&&b.innerHTML;if(b){b.disabled=true;b.innerHTML=`<span class="spin"></span> ${on?'Connecting…':'Closing…'}`}
+  try{const j=await api('/api/conns',{op:on?'connect':'disconnect',servers:names});
+    if(on){const f=j.failed||[];toast(`Connected to ${pl(j.ok)}`+(f.length?`<br><span class="bad">${f.length} failed:</span> ${f.slice(0,6).map(x=>esc(x.name)).join(', ')}${f.length>6?'…':''}`:''),f.length?'warn':'ok')}
+    else toast(`Disconnected ${pl(j.closed)}`,'ok');
+    if(S.sel)S.sel.clear();connMark.t=0;await loadHome()}
+  catch(err){toast(esc(err.message),'bad')}
+  finally{const x=$(on?'#hcon':'#hdis');if(x&&x.querySelector('.spin')){x.disabled=false;x.innerHTML=h;connMark(true)}}}
 // servers are always shown A→Z, numbers in natural order (web-2 before web-10)
 function byName(a,b){return (byName.c||(byName.c=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'}))).compare(a,b)}
 // first start, no servers at all: a welcome page instead of an empty list
@@ -275,6 +299,7 @@ function selBar(){let b=$('#selbar');if(EMBED||!S.sel||S.view!=='home'){if(b)b.r
   const n=S.sel.size,L=S.layout||{groups:[]},dis=n?'':'disabled',names=[...S.sel];
   b.innerHTML=`<span class="small"><b style="font-size:14px">${n}</b> selected</span><span class="sep"></span>
     <button class="btn ghost sm" id="sb_move" ${dis} title="Move the selected servers to a group">${ic('folder',13)} Move to… ▾</button>
+    <button class="btn ghost sm" id="sb_con" ${dis} title="Connect to the selected servers">${ic('plug',13)} Connect</button><button class="btn ghost sm" id="sb_dis" ${dis} title="Close the SSH connection of the selected servers">${ic('x',13)} Disconnect</button>
     <button class="btn ghost sm" id="sb_kon" ${dis} ${OD?'style="display:none"':''} title="Keep their SSH connection open all the time">${ic('plug',13)} Always connected</button>
     <button class="btn ghost sm" id="sb_koff" ${dis} ${OD?'style="display:none"':''} title="Connect only when needed">Connect when needed</button>
     <span class="swrow" id="sb_tag" title="Colour label">${['',...Object.keys(TAGC)].map(c=>`<button class="sw ${c?'':'none'}" data-tc="${c}" style="--tg:${c?TAGC[c]:'transparent'}" title="${c?'Colour label: '+c:'Remove colour label'}" ${dis}></button>`).join('')}</span>
@@ -286,7 +311,7 @@ function selBar(){let b=$('#selbar');if(EMBED||!S.sel||S.view!=='home'){if(b)b.r
   $('#sb_move').onclick=e=>sbMoveMenu(e.currentTarget);
   const keep=async on=>{let ok=0;for(const x of names){try{await api('/api/keep',{server:x,on});ok++;for(const f of S.fleet)if(f.name===x)f.keep=on}catch(err){toast(esc(err.message),'bad')}}
     after(on?`${ok} server${ok==1?'':'s'} always connected`:`${ok} server${ok==1?'':'s'} connect only when needed`)};
-  $('#sb_kon').onclick=()=>keep(true);$('#sb_koff').onclick=()=>keep(false);
+  $('#sb_con').onclick=()=>connMany(names,true);$('#sb_dis').onclick=()=>connMany(names,false);$('#sb_kon').onclick=()=>keep(true);$('#sb_koff').onclick=()=>keep(false);
   $$('#sb_tag [data-tc]').forEach(x=>x.onclick=async()=>{const c=x.dataset.tc;for(const nm of names){const f=S.fleet.find(z=>z.name===nm)||{};
       try{const j=await api('/api/tag',{server:nm,c,l:(f.tag&&f.tag.l)||''});for(const z of S.fleet)if(z.name===nm)z.tag=j.tag}catch(err){toast(esc(err.message),'bad')}}
     if(typeof wtRender==='function')wtRender();after(c?`Colour label set on ${names.length} server${names.length==1?'':'s'}`:'Colour label removed')});

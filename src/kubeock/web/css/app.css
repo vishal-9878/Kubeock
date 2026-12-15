@@ -1045,3 +1045,7 @@ tr:hover .cpb,.stile:hover .cpb,.kcp:hover .cpb,#lsub .cpb,.kv2 .cpb,.cpb:focus-
 .fdhit span:first-child{text-align:right}.fdres mark{background:#e5a50a;color:#000;border-radius:2px}
 .fdrow .fbacts,.fdfile .fbacts{opacity:.6}.fdrow:hover .fbacts,.fdfile:hover .fbacts{opacity:1}
 .cm-goto{background:rgba(229,165,10,.22)!important}
+
+/* connect / disconnect all */
+.cdot{width:8px;height:8px;border-radius:50%;background:var(--ok,#22c55e);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok,#22c55e) 22%,transparent);flex:none;margin-left:2px}
+.cnum{display:inline-block;min-width:18px;padding:0 5px;margin-left:2px;border-radius:9px;font-size:11px;line-height:17px;background:color-mix(in srgb,var(--ok,#22c55e) 22%,transparent);color:var(--ok,#22c55e)}
