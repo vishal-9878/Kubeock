@@ -189,3 +189,11 @@ body.colrsing,body.colrsing *{cursor:col-resize!important;user-select:none!impor
 .pflist{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;max-height:46vh;overflow:auto}
 .pfrow{display:flex;gap:10px;align-items:center;padding:8px 12px;cursor:pointer;margin:0}.pfrow+.pfrow{border-top:1px solid var(--line)}
 .pfrow:hover{background:rgba(var(--a1rgb),.06)}.pfrow.dis{opacity:.5;cursor:not-allowed}.pfrow b{min-width:56px}
+
+/* container restarted at least once: a ring around its dot (like Lens) */
+.kdots i.rst{border-radius:50%!important;outline:1.5px solid var(--warn);outline-offset:1.5px;margin:0 3px!important}
+
+/* secret editor */
+.ksed .kh{display:flex;align-items:center;gap:6px}.ksed .kh .pill{font-size:10.5px}
+.ksval{width:100%;box-sizing:border-box;font-family:var(--mono,monospace);font-size:12.5px;padding:8px 10px;border-radius:8px;border:1px solid var(--line2);background:rgba(var(--wx),.04);color:var(--fg);resize:vertical;margin-top:6px}
+.ksmask{cursor:pointer;margin-top:6px}.ksk{flex:1;max-width:320px;font-family:var(--mono,monospace);font-size:12.5px;padding:4px 8px;border-radius:6px;border:1px solid var(--line2);background:transparent;color:var(--fg)}

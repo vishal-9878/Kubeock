@@ -529,11 +529,7 @@ async function kTab(t){const s=K.sel;if(!s)return;
       body.innerHTML=j.events.length?`<table class="kt"><thead><tr><th>Type</th><th>Reason</th><th>Message</th><th>Count</th><th>Source</th><th>Last seen</th></tr></thead><tbody>${j.events.map(e=>`<tr><td class="${e.type==='Warning'?'kc-warn':''}">${esc(e.type)}</td><td>${esc(e.reason)}</td><td class="msg">${esc(e.msg)}</td><td>${e.count}</td><td>${esc(e.src)}</td><td>${kAgo(e.t)}</td></tr>`).join('')}</tbody></table>`
         :`<div class="empty">No recent events. <span class="dim small">(Kubernetes keeps events for about an hour.)</span></div>`}catch(e){fail(e)}return}
   if(t==='data'){body.innerHTML=load;try{
-      if(s.kind==='secrets'){const j=await api('/api/k8s_secret',base);if(K.sel!==s)return;const keys=Object.keys(j.data);
-        const dec=v=>{try{const b=atob(v);try{return decodeURIComponent(escape(b))}catch(_){return b}}catch(_){return v}};
-        body.innerHTML=`<div class="dim small" style="margin-bottom:10px">Type <code>${esc(j.type)}</code>. Values stay hidden until you press <b>Show</b>.</div><div class="kdata">${keys.map(k=>`<div class="ksv"><div class="kh">${ic('lock',13)} ${esc(k)}<span class="grow"></span><button class="btn sm ghost" data-rev="${esc(k)}">Show</button><button class="btn sm ghost" data-cpy="${esc(k)}">${ic('copy',13)}</button></div><pre data-val="${esc(k)}">••••••••</pre></div>`).join('')||'<div class="empty">No data</div>'}</div>`;
-        $$('#kdb [data-rev]').forEach(b=>b.onclick=()=>{const k=b.dataset.rev,p=$(`#kdb pre[data-val="${CSS.escape(k)}"]`);const show=b.textContent==='Show';p.textContent=show?dec(j.data[k]):'••••••••';b.textContent=show?'Hide':'Show'});
-        $$('#kdb [data-cpy]').forEach(b=>b.onclick=()=>{navigator.clipboard?.writeText(dec(j.data[b.dataset.cpy]));toast('Copied','ok',1500)})}
+      if(s.kind==='secrets'){const j=await api('/api/k8s_secret',base);if(K.sel!==s)return;kSecretEd(s,body,j)}
       else{const j=await api('/api/k8s_yaml',base);if(K.sel!==s)return;body.innerHTML=`<pre class="kpre">${esc(j.yaml.replace(/^[\s\S]*?\ndata:\n/,'data:\n').replace(/\nkind:[\s\S]*$/,''))}</pre>`}
     }catch(e){fail(e)}return}
   if(t==='logs')return kLogs(s,body);
@@ -545,6 +541,42 @@ async function kTab(t){const s=K.sel;if(!s)return;
       else{const j=await api('/api/k8s_helm',{cid:K.cid,op:t,ns:s.ns,name:s.name,all:t==='values'&&s.allv});if(K.sel!==s)return;
         body.innerHTML=(t==='values'?`<div class="row" style="margin-bottom:10px"><span class="grow dim small">${s.allv?'All values (chart defaults + yours)':'Values you set (user-supplied)'}</span><button class="btn sm ghost" id="kallv">${s.allv?'Only mine':'Show all'}</button></div>`:'')+`<pre class="kpre">${esc(j.text||'(empty)')}</pre>`;
         $('#kallv')&&($('#kallv').onclick=()=>{s.allv=!s.allv;kTab('values')})}}catch(e){fail(e)}}}
+// Secret Data tab (like Lens): every key with its value hidden; the eye shows it and makes it editable; Save writes
+// only the changed / added / removed keys (the server refuses if someone changed the secret meanwhile).
+function kSecretEd(s,body,j){
+  const dec=v=>{try{const b=atob(v);try{return {t:decodeURIComponent(escape(b)),bin:false}}catch(_){return {t:b,bin:true}}}catch(_){return {t:v,bin:true}}};
+  const st={rv:j.rv,keys:Object.keys(j.data).sort().map(k=>{const d=dec(j.data[k]);return {k,orig:d.t,v:d.t,bin:d.bin,show:false,isNew:false,del:false}})};
+  const dirty=()=>st.keys.some(x=>x.isNew?(!x.del&&x.k):(x.del||x.v!==x.orig));
+  const draw=()=>{
+    body.innerHTML=`<div class="dim small" style="margin-bottom:10px">Type <code>${esc(j.type)}</code> · values stay hidden until you press ${ic('eye',12)}. Edit a value, then <b>Save</b>.</div>
+      <div class="kdata ksed">${st.keys.map((x,i)=>x.del?'':`<div class="ksv">
+        <div class="kh">${ic('lock',13)} ${x.isNew?`<input class="ksk" data-kn="${i}" placeholder="key name" value="${esc(x.k)}" spellcheck="false">`:`<b>${esc(x.k)}</b>`}
+          ${!x.isNew&&x.v!==x.orig?'<span class="pill warn">changed</span>':''}${x.bin?'<span class="pill" title="Not text: shown as is, cannot be edited here (use YAML)">binary</span>':''}<span class="grow"></span>
+          <button class="icon-btn sm" data-rev="${i}" title="${x.show?'Hide':'Show and edit'}">${ic(x.show?'eyeoff':'eye',14)}</button>
+          <button class="icon-btn sm" data-cpy="${i}" title="Copy value">${ic('copy',14)}</button>
+          <button class="icon-btn sm" data-del="${i}" title="Remove this key">${ic('trash',14)}</button></div>
+        ${x.show||x.isNew?`<textarea class="ksval" data-val="${i}" rows="${Math.min(12,Math.max(1,x.v.split('\n').length))}" spellcheck="false" ${x.bin?'readonly':''}>${esc(x.v)}</textarea>`:`<pre class="ksmask" data-rev2="${i}" title="Click to show">••••••••••••</pre>`}</div>`).join('')||'<div class="empty">No data</div>'}</div>
+      <div class="row" style="gap:8px;margin-top:12px"><button class="btn sm ghost" id="ksadd">${ic('plus',13)} Add key</button><span class="grow"></span>
+        <button class="btn sm ghost" id="ksundo" ${dirty()?'':'disabled'}>Undo changes</button><button class="btn sm primary" id="kssave" ${dirty()?'':'disabled'}>${ic('check',13)} Save</button></div>`;
+    const upd=()=>{const d=dirty();$('#kssave').disabled=!d;$('#ksundo').disabled=!d};
+    $$('#kdb [data-rev],#kdb [data-rev2]').forEach(b=>b.onclick=()=>{const x=st.keys[+(b.dataset.rev??b.dataset.rev2)];x.show=!x.show;draw()});
+    $$('#kdb [data-cpy]').forEach(b=>b.onclick=()=>{navigator.clipboard?.writeText(st.keys[+b.dataset.cpy].v);toast('Copied','ok',1500)});
+    $$('#kdb [data-del]').forEach(b=>b.onclick=()=>{const x=st.keys[+b.dataset.del];if(x.isNew)st.keys.splice(+b.dataset.del,1);else x.del=true;draw()});
+    $$('#kdb [data-val]').forEach(t=>t.oninput=()=>{const x=st.keys[+t.dataset.val];x.v=t.value;t.rows=Math.min(12,Math.max(1,t.value.split('\n').length));upd()});
+    $$('#kdb [data-kn]').forEach(t=>t.oninput=()=>{st.keys[+t.dataset.kn].k=t.value.trim();upd()});
+    $('#ksadd').onclick=()=>{st.keys.push({k:'',orig:'',v:'',bin:false,show:true,isNew:true,del:false});draw();const n=$$('#kdb [data-kn]');n.length&&n[n.length-1].focus()};
+    $('#ksundo').onclick=()=>{st.keys=st.keys.filter(x=>!x.isNew);st.keys.forEach(x=>{x.v=x.orig;x.del=false});draw()};
+    $('#kssave').onclick=()=>busy($('#kssave'),async()=>{
+      const set={},remove=[],have=new Set(st.keys.filter(x=>!x.isNew&&!x.del).map(x=>x.k));
+      for(const x of st.keys){if(x.isNew){if(x.del||!x.k)continue;if(!/^[-._a-zA-Z0-9]{1,253}$/.test(x.k)){toast(`Invalid key name <b>${esc(x.k)}</b>: letters, digits, - _ . only`,'bad');return}
+          if(have.has(x.k)||x.k in set){toast(`Key <b>${esc(x.k)}</b> is there already`,'bad');return}set[x.k]=x.v}
+        else if(x.del)remove.push(x.k);else if(x.v!==x.orig&&!x.bin)set[x.k]=x.v}
+      const n=Object.keys(set).length,m=remove.length;if(!n&&!m)return;
+      if(!await confirmBox(`Save secret <b>${esc(s.name)}</b> in <b>${esc(s.ns)}</b>?<br><span class="small">${n?`Set ${n} key${n==1?'':'s'}: ${Object.keys(set).map(esc).join(', ')}`:''}${n&&m?'<br>':''}${m?`<span class="bad">Remove ${m}: ${remove.map(esc).join(', ')}</span>`:''}<br>Pods read new values only after a restart (env vars) or after a short delay (mounted files).</span>`,'Save',!!m))return;
+      try{const r=await api('/api/k8s_secret',{cid:K.cid,ns:s.ns,name:s.name,op:'save',rv:st.rv,set,remove});if(K.sel!==s)return;
+        toast(`Secret <b>${esc(s.name)}</b> saved`,'ok');kSecretEd(s,body,r)}
+      catch(e){toast(esc(e.message),'bad',9000)}})};
+  draw()}
 async function kHelmAct(op,rev){const s=K.sel;if(!s)return;
   try{if(op==='uninstall'){if(!await confirmBox(`Uninstall Helm release <b>${esc(s.name)}</b> from <b>${esc(s.ns)}</b>? All its resources are deleted.`,'Uninstall',true))return;
       await api('/api/k8s_helm',{cid:K.cid,op,ns:s.ns,name:s.name});k8CloseD(true);toast(`<b>${esc(s.name)}</b> uninstalled`,'ok');k8Load();return}

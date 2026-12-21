@@ -2,6 +2,7 @@
 reached over SSH (kubectl / k3s / microk8s on the server). Nothing is installed anywhere: everything
 runs through the kubectl (and helm) that already exist locally or on the server."""
 import atexit
+import base64
 import calendar
 import json
 import os
@@ -340,7 +341,18 @@ def owner_c(o):
 
 
 def ctr_dot(c):
-    """(name, class, tooltip) for one container status: running+ready ok, waiting/not ready warn, crash/error bad, completed dim."""
+    """(name, class, tooltip) for one container status: running+ready ok, waiting/not ready warn, crash/error bad, completed dim.
+    A container that has restarted gets " rst" (a ring, like Lens) and the restarts in the tooltip."""
+    d = _ctr_dot(c)
+    n = c.get("restartCount") or 0
+    if n:
+        last = (c.get("lastState") or {}).get("terminated") or {}
+        d[1] += " rst"
+        d[2] += f" · restarted {n}× (last {_ago(ts(last.get('finishedAt')))}" + (f", {last['reason']}" if last.get("reason") else "") + ")"
+    return d
+
+
+def _ctr_dot(c):
     s = c.get("state") or {}
     if "running" in s:
         return [c.get("name", ""), "ok" if c.get("ready") else "warn", "running" + ("" if c.get("ready") else ", not ready")]
@@ -354,6 +366,25 @@ def ctr_dot(c):
     return [c.get("name", ""), "wait", "not started"]
 
 
+def _ago(t):
+    if not t:
+        return "time unknown"
+    d = max(0, int(time.time() - t))
+    return (f"{d}s" if d < 60 else f"{d // 60}m" if d < 3600 else f"{d // 3600}h" if d < 86400 else f"{d // 86400}d") + " ago"
+
+
+def restart_cell(p, restarts):
+    """Restart count as a plain number (like Lens); the tooltip says when and why it last restarted."""
+    if not restarts:
+        return "0"
+    cs = (p.get("status") or {}).get("containerStatuses") or []
+    lasts = [(ts(((c.get("lastState") or {}).get("terminated") or {}).get("finishedAt")) or 0, c) for c in cs if c.get("restartCount")]
+    t, c = max(lasts, key=lambda x: x[0]) if lasts else (0, {})
+    why = (((c.get("lastState") or {}).get("terminated") or {}).get("reason")) or ""
+    tip = f"{restarts} restart{'s' if restarts != 1 else ''} since the pod started · last {_ago(t)}" + (f" ({why})" if why else "")
+    return {"v": str(restarts), "c": "plain", "tip": tip}
+
+
 def pod_warn(p):
     """Short problems for the warning icon (what Lens shows under the triangle)."""
     st, out = p.get("status") or {}, []
@@ -365,9 +396,6 @@ def pod_warn(p):
             out.append(f'{c["name"]}: {s["terminated"].get("reason") or "Error"} (exit {s["terminated"].get("exitCode")})')
         elif "running" in s and not c.get("ready") and st.get("phase") == "Running":
             out.append(f'{c["name"]}: not ready')
-        last = (c.get("lastState") or {}).get("terminated")
-        if last and c.get("restartCount") and last.get("reason") not in (None, "Completed"):
-            out.append(f'{c["name"]}: restarted {c["restartCount"]}× (last: {last["reason"]})')
     for cd in st.get("conditions") or []:
         if cd.get("type") == "PodScheduled" and cd.get("status") == "False":
             out.append("Not scheduled: " + (cd.get("message") or cd.get("reason") or "")[:200])
@@ -437,8 +465,12 @@ def row_pods(p, top):
     cst = {c.get("name"): c for c in st.get("containerStatuses") or []}
     dots = [ctr_dot(cst[c["name"]]) if c["name"] in cst else [c["name"], "wait", "not started"] for c in spec.get("containers") or []]
     node = spec.get("nodeName", "")
-    return [C(f"{ready}/{total}", "ok" if ready == total and total else "warn"), {"dots": dots, "v": str(len(dots))}, C(reason, cls),
-            C(str(restarts), "warn" if restarts else ""), fmt_cpu(u[0]) if u else "", fmt_mem(u[1]) if u else "",
+    pts = tpl_ports(spec)
+    pv = ", ".join(str(x["port"]) + ("/UDP" if x["proto"] == "UDP" else "") for x in pts)
+    return [C(f"{ready}/{total}", "ok" if ready == total and total else "warn"), {"dots": dots, "v": str(len(dots))},
+            {"v": pv, "tip": ", ".join(f'{x["port"]}{"/" + x["proto"] if x["proto"] != "TCP" else ""}' + (f' ({x["name"]})' if x["name"] else "") for x in pts)} if pv else "",
+            C(reason, cls),
+            restart_cell(p, restarts), fmt_cpu(u[0]) if u else "", fmt_mem(u[1]) if u else "",
             {"v": node, "go": {"kind": "Node", "name": node}} if node else "", st.get("podIP", ""), st.get("qosClass", ""), owner_c(p)], cls, {
         "warn": pod_warn(p),
         "containers": [c["name"] for c in spec.get("containers") or []],
@@ -781,7 +813,7 @@ def row_generic(o, top):
 
 
 COLS = {
-    "pods": ["Ready", "Containers", "Status", "Restarts", "CPU", "Memory", "Node", "IP", "QoS", "Controlled by"],
+    "pods": ["Ready", "Containers", "Ports", "Status", "Restarts", "CPU", "Memory", "Node", "IP", "QoS", "Controlled by"],
     "replicationcontrollers": ["Desired", "Current", "Ready", "Selector"], "endpointslices": ["Address type", "Ports", "Endpoints"],
     "leases": ["Holder"], "mutatingwebhooks": ["Webhooks"], "validatingwebhooks": ["Webhooks"], "runtimeclasses": ["Handler"],
     "deployments": ["Ready", "Up-to-date", "Available", "Images"], "statefulsets": ["Ready", "Images"],
@@ -1187,11 +1219,42 @@ def r_logs(d):
     return {"text": U.text(out)}
 
 
+SECRET_KEY_RE = re.compile(r"^[-._a-zA-Z0-9]{1,253}$")
+
+
 def r_secret(d):
-    """Secret values (base64) - only fetched when the user presses Reveal."""
+    """Secret values (base64), fetched only when the Data tab is opened. op=save: set / add / remove keys.
+    set: {key: text} (encoded here), remove: [key]. Fails if the secret changed since it was read (rv)."""
+    cid = d.get("cid")
     ns, name = chk_ns(d.get("ns", ""), allow_empty=False), chk_name(d.get("name", ""))
-    j = kjson(d.get("cid"), ["get", "secret", name, "-n", ns])
-    return {"data": j.get("data") or {}, "type": j.get("type", "")}
+    j = kjson(cid, ["get", "secret", name, "-n", ns])
+    rv = (j.get("metadata") or {}).get("resourceVersion", "")
+    if d.get("op") != "save":
+        return {"data": j.get("data") or {}, "type": j.get("type", ""), "rv": rv}
+    U.guard(d, gkey(cid), f"change secret {name}")
+    if d.get("rv") and d["rv"] != rv:
+        raise KErr("this secret was changed by someone else since you opened it - reopen it and try again")
+    sets, rem = d.get("set") or {}, d.get("remove") or []
+    if not isinstance(sets, dict) or not isinstance(rem, list) or not (sets or rem):
+        raise KErr("nothing to save")
+    for k in list(sets) + rem:
+        if not isinstance(k, str) or not SECRET_KEY_RE.match(k):
+            raise KErr(f"invalid key name: {str(k)[:60]!r} (letters, digits, - _ . only)")
+    data = dict(j.get("data") or {})
+    for k in rem:
+        data.pop(k, None)
+    for k, v in sets.items():
+        data[k] = base64.b64encode(str(v).encode("utf-8")).decode()
+    j["data"] = data
+    j.pop("stringData", None)
+    md = j.get("metadata") or {}
+    for f in ("managedFields", "creationTimestamp", "uid", "generation"):
+        md.pop(f, None)
+    md["resourceVersion"] = rv            # replace refuses if it changed meanwhile
+    kcall(cid, ["replace", "-f", "-"], stdin=json.dumps(j).encode(), timeout=60)
+    j2 = kjson(cid, ["get", "secret", name, "-n", ns])
+    return {"data": j2.get("data") or {}, "type": j2.get("type", ""), "rv": (j2.get("metadata") or {}).get("resourceVersion", ""),
+            "changed": sorted(sets), "removed": sorted(rem)}
 
 
 def r_helm(d):
