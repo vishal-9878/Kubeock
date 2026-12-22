@@ -26,21 +26,34 @@ def _port_free(p):
 
 def _tun_pub(i, t):
     alive = t["proc"].poll() is None
-    return {"id": i, "server": t["server"], "lport": t["lport"], "rhost": t["rhost"], "rport": t["rport"],
+    return {"id": i, "type": t.get("type", "L"), "server": t["server"], "lport": t["lport"], "rhost": t["rhost"], "rport": t["rport"],
             "alive": alive, "err": "" if alive else (t["err"].strip().splitlines() or ["stopped"])[-1], "started": t["started"]}
 
 
-def _tun_start(server, lport, rhost, rport):
+def _tun_start(server, lport, rhost, rport, kind="L"):
+    """kind L: a port of the server on this computer (ssh -L). D: a SOCKS proxy on this computer that goes out
+    through the server (ssh -D). R: a port on the server (its 127.0.0.1 only) that leads to rhost:lport as seen
+    from this computer (ssh -R)."""
     # its own connection (not the shared one): it must not keep the shared connection open, nor die with it
+    h = '[' + rhost + ']' if ':' in rhost else rhost
+    fwd = {"L": ["-L", f"127.0.0.1:{lport}:{h}:{rport}"], "D": ["-D", f"127.0.0.1:{lport}"],
+           "R": ["-R", f"127.0.0.1:{rport}:{h}:{lport}"]}[kind]
     argv = (["ssh", "-o", "ControlMaster=no", "-o", "ControlPath=none"] + SSH[1:] +
-            ["-N", "-o", "ExitOnForwardFailure=yes", "-L", f"127.0.0.1:{lport}:{'[' + rhost + ']' if ':' in rhost else rhost}:{rport}"] + target(server))
+            ["-N", "-o", "ExitOnForwardFailure=yes"] + fwd + target(server))
     pr = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-    t = {"server": server, "lport": lport, "rhost": rhost, "rport": rport, "proc": pr, "err": "", "started": time.time()}
+    t = {"type": kind, "server": server, "lport": lport, "rhost": rhost, "rport": rport, "proc": pr, "err": "", "started": time.time()}
 
     def drain():
         for line in pr.stderr:
             t["err"] = (t["err"] + line.decode("utf-8", "replace"))[-2000:]
     threading.Thread(target=drain, daemon=True).start()
+    if kind == "R":                # nothing listens here: ssh exits within a few seconds if the server refuses the port
+        for _ in range(25):
+            if pr.poll() is not None:
+                time.sleep(.1)
+                raise RemoteError(f"{server}: " + ((t["err"].strip().splitlines() or ["ssh exited"])[-1]))
+            time.sleep(.2)
+        return t
     for _ in range(40):            # up to ~8 s: wait until the local port answers or ssh gives up
         if pr.poll() is not None:
             time.sleep(.1)
@@ -97,27 +110,41 @@ def r_tunnel(d):
         return {"ports": [{"port": k, "addr": v} for k, v in sorted(ports.items()) if k < 32768]}   # not client-side ephemeral ports
     if op != "start":
         raise RemoteError("bad op")
+    kind = d.get("type") or "L"
+    if kind not in ("L", "D", "R"):
+        raise RemoteError("type: L, D or R")
     try:
         rport, lport = int(d.get("rport") or 0), int(d.get("lport") or 0)
     except (TypeError, ValueError):
         raise RemoteError("ports must be numbers")
     rhost = str(d.get("rhost") or "127.0.0.1").strip()
-    if not 0 < rport < 65536 or not 0 <= lport < 65536:
+    if kind == "D":
+        rport, rhost = 0, "socks"
+        if not 0 <= lport < 65536:
+            raise RemoteError("port must be 1-65535")
+    elif kind == "R":
+        if not 0 < rport < 65536 or not 0 < lport < 65536:
+            raise RemoteError("give the port on the server and the port on this computer (1-65535)")
+    elif not 0 < rport < 65536 or not 0 <= lport < 65536:
         raise RemoteError("port must be 1-65535")
     if not re.fullmatch(r"[A-Za-z0-9._:-]{1,253}", rhost):
         raise RemoteError("remote host: an IP or hostname")
     with TUN_LOCK:
         for i, t in TUNNELS.items():
-            if t["proc"].poll() is None and (t["server"], t["rhost"], t["rport"]) == (server, rhost, rport) and lport in (0, t["lport"]):
+            if t["proc"].poll() is None and (t.get("type", "L"), t["server"], t["rhost"], t["rport"]) == (kind, server, rhost, rport) and lport in (0, t["lport"]):
                 return {"tunnel": _tun_pub(i, t), "existed": True}
-    if lport:
+    if kind == "R":
+        pass                       # the port is opened on the server; lport is where it leads on this computer
+    elif kind == "D" and not lport:
+        lport = _port_free(1080) or _port_free(0)
+    elif lport:
         if lport < 1024:
             raise RemoteError("local port: use 1024 or higher")
         if not _port_free(lport):
             raise RemoteError(f"local port {lport} is already in use on this computer")
     else:                          # the same number if it is free here, else any free port
         lport = (rport >= 1024 and _port_free(rport)) or _port_free(0)
-    t = _tun_start(server, lport, rhost, rport)
+    t = _tun_start(server, lport, rhost, rport, kind)
     with TUN_LOCK:
         i = secrets.token_hex(4)
         TUNNELS[i] = t

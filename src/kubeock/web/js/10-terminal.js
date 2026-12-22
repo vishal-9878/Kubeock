@@ -3,7 +3,9 @@ const T={tabs:[],cur:null,seq:0,lib:null};
 function loadTermLib(){if(T.lib)return T.lib;
   const add=(tag,attrs)=>new Promise((res,rej)=>{const e=document.createElement(tag);Object.assign(e,attrs);e.onload=res;e.onerror=()=>rej(new Error('could not load terminal library (internet needed for cdn.jsdelivr.net)'));document.head.appendChild(e)});
   T.lib=Promise.all([add('link',{rel:'stylesheet',href:'https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.min.css'}),
-    add('script',{src:'https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js'})]).then(()=>add('script',{src:'https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js'}));
+    add('script',{src:'https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js'})]).then(()=>add('script',{src:'https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js'}))
+    .then(()=>Promise.all([add('script',{src:'https://cdn.jsdelivr.net/npm/xterm-addon-search@0.13.0/lib/xterm-addon-search.min.js'}).catch(()=>{}),
+      add('script',{src:'https://cdn.jsdelivr.net/npm/xterm-addon-web-links@0.9.0/lib/xterm-addon-web-links.min.js'}).catch(()=>{})]));   // optional: find and clickable links
   T.lib.catch(()=>{T.lib=null});return T.lib}
 async function openTerm(server,opts){opts=opts||{};
   if(NOPTY){toast('The web terminal needs Linux, macOS or WSL. Everything else works on Windows.','bad',6000);return}
@@ -11,12 +13,10 @@ async function openTerm(server,opts){opts=opts||{};
   // measure with the real font: a fit made with the fallback font gives the wrong number of columns
   try{await Promise.race([document.fonts.load('13px "JetBrains Mono"'),new Promise(r=>setTimeout(r,1500))])}catch(_){}
   const id=++T.seq,el=document.createElement('div');el.className='tbody';$('#tbodies').appendChild(el);
-  const term=new Terminal({cursorBlink:true,fontFamily:'"JetBrains Mono",ui-monospace,monospace',fontSize:13,lineHeight:1.15,scrollback:10000,allowProposedApi:true,
-    theme:{background:'#05060a',foreground:'#d7dbea',cursor:'#9d8bff',selectionBackground:'rgba(124,92,255,.35)',black:'#1b1e2b',brightBlack:'#5c6378',
-      red:'#ff5c7a',green:'#22e3a1',yellow:'#ffc94d',blue:'#7aa2ff',magenta:'#c49bff',cyan:'#22d3ee',white:'#d7dbea'}});
+  const term=new Terminal({cursorBlink:true,fontFamily:'"JetBrains Mono",ui-monospace,monospace',fontSize:T.fs||13,lineHeight:1.15,scrollback:10000,allowProposedApi:true,theme:termTheme()});
   const fit=new FitAddon.FitAddon();term.loadAddon(fit);term.open(el);
   const tab={id,server,container:opts.container||'',k8s:opts.k8s||null,db:opts.db||'',dbn:opts.dbn||'',dbl:opts.dbl||'',el,term,fit,ws:null,state:'connecting',sg:{pending:true,y:null,x:0,suf:''}};T.tabs.push(tab);
-  tab.sg.el=document.createElement('div');tab.sg.el.className='tsg';el.appendChild(tab.sg.el);
+  termAddons(tab);tab.sg.el=document.createElement('div');tab.sg.el.className='tsg';el.appendChild(tab.sg.el);
   tab.lbl=document.createElement('div');tab.lbl.className='tplabel';el.appendChild(tab.lbl);
   const focusPane=()=>{if(T.split>1&&T.cur!==id){T.cur=id;layoutTerms(false);renderTermTabs()}};
   el.addEventListener('mousedown',focusPane,true);term.textarea&&term.textarea.addEventListener('focus',focusPane);
@@ -30,6 +30,7 @@ async function openTerm(server,opts){opts=opts||{};
   term.attachCustomKeyEventHandler(e=>{
     if(e.type==='keydown'&&!e.altKey&&!e.metaKey&&!e.shiftKey&&tab.sg.suf&&((!e.ctrlKey&&(e.key==='ArrowRight'||e.key==='End'))||(e.ctrlKey&&e.key==='ArrowRight'))){
       if(sgAccept(tab,e.ctrlKey)){e.preventDefault();return false}}
+    if(termKeys(tab,e)){e.preventDefault();return false}
     if(e.type!=='keydown'||!e.ctrlKey||e.altKey||e.metaKey)return true;const k=e.key.toLowerCase();
     if(e.shiftKey&&k==='c'){e.preventDefault();termCopy(term);return false}                 // Ctrl+Shift+C: copy
     if(e.shiftKey&&k==='v'){e.preventDefault();termPaste(term);return false}                // Ctrl+Shift+V: paste
@@ -133,12 +134,13 @@ $('#tbc').onchange=e=>{T.bcast=e.target.checked;bcUI();const t=curTab();if(t)t.t
 // snippets: saved commands (the same list as Run command) typed into the terminal without Enter
 async function snipOpen(btn){let p=$('#snipp');if(p){p.remove();return}const t=curTab();if(!t)return;
   p=document.createElement('div');p.id='snipp';p.className='k8nsp';document.body.appendChild(p);
-  const r=btn.getBoundingClientRect();p.style.left=Math.max(8,Math.min(r.left,innerWidth-330))+'px';p.style.bottom=(innerHeight-r.top+6)+'px';p.style.width='320px';
+  const r=btn.getBoundingClientRect();p.style.left=Math.max(8,Math.min(r.left,innerWidth-330))+'px';if(r.top>380)p.style.bottom=(innerHeight-r.top+6)+'px';else{p.style.top=(r.bottom+6)+'px';p.style.maxHeight=(innerHeight-r.bottom-16)+'px';p.style.overflow='auto'}p.style.width='320px';
   p.innerHTML='<div class="dim small" style="padding:10px"><span class="spin"></span> loading…</div>';
   const close=()=>{p.remove();removeEventListener('pointerdown',off,true)},off=e=>{if(!p.contains(e.target)&&e.target!==btn)close()};setTimeout(()=>addEventListener('pointerdown',off,true));
   let L=[];try{L=(await api('/api/cmds',{op:'list'})).cmds}catch(e){p.innerHTML=`<div class="err" style="padding:10px">${esc(e.message)}</div>`;return}
   p.innerHTML=`<div class="search"><span>${ic('search',14)}</span><input id="snipq" placeholder="Search saved commands…" autocomplete="off"></div><div class="k8nsl" id="snipl"></div>
-    <div class="k8nsf"><span class="dim small">Save new ones in <b>Run command</b>. ${T.bcast&&T.split>1?'Broadcast is on: goes to all panes.':''}</span></div>`;
+    <div class="k8nsf"><button class="btn ghost sm" id="snipadd">+ New snippet</button><span class="dim small">${T.bcast&&T.split>1?'Broadcast is on: goes to all panes.':''}</span></div>`;
+  $('#snipadd').onclick=()=>{close();snipNew()};
   const draw=q=>{const f=L.filter(c=>!q||(c.name+' '+c.cmd).toLowerCase().includes(q));
     $('#snipl').innerHTML=f.map(c=>`<div class="k8nso" data-sid="${esc(c.id)}" title="${esc(c.cmd)}"><div style="min-width:0"><b>${esc(c.name)}</b><div class="mono dim small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.cmd)}</div></div></div>`).join('')
       ||`<div class="dim small" style="padding:10px">${L.length?'No match':'No saved commands yet'}</div>`};
@@ -161,7 +163,7 @@ function layoutTerms(refit){const B=$('#tbodies');B.className=T.split>1?'split l
   else{T.panes=T.panes.slice(0,T.split).map(x=>T.tabs.some(t=>t.id===x)?x:null);while(T.panes.length<T.split)T.panes.push(null);
     if(T.cur!=null&&!T.panes.includes(T.cur)&&T.tabs.some(t=>t.id===T.cur)){const k=T.panes.indexOf(null);T.panes[k<0?0:k]=T.cur}
     T.tabs.forEach(t=>{const k=T.panes.indexOf(t.id);t.el.classList.toggle('on',k>=0);t.el.classList.toggle('focus',t.id===T.cur);t.el.style.order=k;
-      if(t.lbl)t.lbl.textContent=t.server+(t.container?' › '+t.container:'')+(t.db?' › '+(t.dbn||t.dbl):'')});
+      if(t.lbl)t.lbl.textContent=t.title||t.server+(t.container?' › '+t.container:'')+(t.db?' › '+(t.dbn||t.dbl):'')});
     T.panes.forEach((x,k)=>{if(x!=null)return;const e=document.createElement('div');e.className='tempty';e.style.order=k;
       const others=T.tabs.filter(t=>!T.panes.includes(t.id)),cur=curTab(),names=[...new Set([...(S.known||[]).map(n=>n.name),...S.fleet.map(f=>f.name),...T.tabs.map(t=>t.server)])];
       e.innerHTML=`<div class="dim">Empty pane</div>${others.length?`<div class="row" style="gap:6px;flex-wrap:wrap;justify-content:center">${others.map(t=>`<button class="btn sm" data-tput="${t.id}">${esc(t.server)}${t.container?' › '+esc(t.container):''}</button>`).join('')}</div><div class="dim small">or</div>`:''}
@@ -171,7 +173,7 @@ function layoutTerms(refit){const B=$('#tbodies');B.className=T.split>1?'split l
       B.appendChild(e)})}
   if(refit)requestAnimationFrame(()=>T.tabs.forEach(t=>{if(t.el.isConnected&&t.el.classList.contains('on')&&t.el.offsetWidth)try{t.fit.fit()}catch(_){}}))}
 function renderTermTabs(){
-  $('#ttabs').innerHTML=T.tabs.map(t=>`<a class="ttab ${t.id===T.cur?'on':''}" data-tid="${t.id}"><i class="tdot ${t.state}"></i>${esc(t.server)}${t.container?` <span class="dim">›</span> ${esc(t.container)}`:''}${t.db?` <span class="dim">›</span> ${ic('disk',12)} ${esc(t.dbn||t.dbl)}`:''}<span class="tx" data-tclose="${t.id}" title="Close session">${ic('x',12)}</span></a>`).join('');
+  $('#ttabs').innerHTML=T.tabs.map(t=>`<a class="ttab ${t.id===T.cur?'on':''}" data-tid="${t.id}"><i class="tdot ${t.state}"></i>${t.title?esc(t.title):esc(t.server)+(t.container?` <span class="dim">›</span> ${esc(t.container)}`:'')+(t.db?` <span class="dim">›</span> ${ic('disk',12)} ${esc(t.dbn||t.dbl)}`:'')}<span class="tx" data-tclose="${t.id}" title="Close session">${ic('x',12)}</span></a>`).join('');
   const n=T.tabs.length;$('#termbtn').classList.toggle('hidden',!n);$('#termbtn span').innerHTML=`Terminal<em>${n}</em>`;
   const t=curTab();$('#trecon').classList.toggle('hidden',!t||t.state!=='closed');$('#tsudo').classList.toggle('hidden',!!(t&&(t.db||t.k8s)));$('#tfiles').classList.toggle('hidden',!!(t&&t.k8s))}
 function showTermPanel(){$('#termp').classList.remove('hidden');layoutTerms(true);const t=curTab();if(t)requestAnimationFrame(()=>t.term.focus())}

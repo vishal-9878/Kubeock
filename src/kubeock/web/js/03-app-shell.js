@@ -52,29 +52,43 @@ if(!EMBED)offBtn();else{const b=$('#topoff');if(b)b.classList.add('hidden')}
 function tunRows(server){const ls=TUN.filter(t=>!server||t.server===server);
   if(!ls.length)return `<div class="dim small" style="padding:10px 2px">No tunnels${server?' for this server':''} yet.</div>`;
   return ls.map(t=>`<div class="tunrow ${t.alive?'':'dead'}"><span class="tdot"></span>
-    <div class="grow" style="min-width:0">${server?'':`<b>${esc(t.server)}</b> · `}<a href="http://localhost:${t.lport}" target="_blank" rel="noopener" class="mono">localhost:${t.lport}</a> <span class="dim">→</span> <span class="mono">${esc(t.rhost)}:${t.rport}</span>
+    <div class="grow" style="min-width:0">${server?'':`<b>${esc(t.server)}</b> · `}${t.type==='D'?`<span class="tunty">SOCKS</span> <span class="mono">localhost:${t.lport}</span> <span class="dim">→ out through the server</span>`
+      :t.type==='R'?`<span class="tunty">-R</span> <span class="mono">server 127.0.0.1:${t.rport}</span> <span class="dim">→ this computer</span> <span class="mono">${esc(t.rhost)}:${t.lport}</span>`
+      :`<a href="http://localhost:${t.lport}" target="_blank" rel="noopener" class="mono">localhost:${t.lport}</a> <span class="dim">→</span> <span class="mono">${esc(t.rhost)}:${t.rport}</span>`}
       ${t.alive?'':`<div class="small" style="color:var(--bad)">${esc(t.err||'stopped')}</div>`}</div>
-    <button class="btn ghost sm" data-tcopy="localhost:${t.lport}" title="Copy address">${ic('copy',13)}</button>
+    <button class="btn ghost sm" data-tcopy="${t.type==='R'?'127.0.0.1:'+t.rport:t.type==='D'?'socks5://127.0.0.1:'+t.lport:'localhost:'+t.lport}" title="Copy address">${ic('copy',13)}</button>
     ${t.alive?`<button class="btn ghost sm" data-tstop="${t.id}">${ic('stop',12)} Stop</button>`:`<button class="btn ghost sm" data-tre="${t.id}">${ic('restart',12)} Start again</button><button class="btn ghost sm" data-tdel="${t.id}" title="Remove from the list">${ic('x',12)}</button>`}</div>`).join('')}
 async function openTunnel(server){await tunRefresh();
   modal(`<div class="form"><h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('link',18)}</span> Port forward${server?` · ${esc(server)}`:'s'}</h3>
     <p class="small mut" style="margin:-4px 0 10px">Opens a port of the server on <b>this computer</b> (like <code>ssh -L</code>), e.g. a database or an admin page that is not open to the internet. Only this computer can use it; it closes when Kubeock quits.</p>
-    ${server?`<label>Listening on ${esc(server)}</label><div id="tports" class="tports"><span class="dim small">loading…</span></div>
-    <div class="two" style="grid-template-columns:110px 1fr 130px;margin-top:6px"><div><label>Remote port</label><input id="t_rport" placeholder="5432"></div>
-      <div><label>Remote host <span class="dim">(as seen from the server)</span></label><input id="t_rhost" value="127.0.0.1"></div>
-      <div><label>Local port</label><input id="t_lport" placeholder="same if free"></div></div>
+    ${server?`<div class="seg ttype" id="t_type"><button data-ty="L" class="on">Local <code>-L</code></button><button data-ty="D">SOCKS proxy <code>-D</code></button><button data-ty="R">Remote <code>-R</code></button></div>
+    <p class="small dim" id="t_help" style="margin:6px 0 8px"></p>
+    <div id="t_lsn"><label>Listening on ${esc(server)}</label><div id="tports" class="tports"><span class="dim small">loading…</span></div></div>
+    <div class="two" style="grid-template-columns:110px 1fr 130px;margin-top:6px"><div id="t_rpw"><label id="t_rpl">Remote port</label><input id="t_rport" placeholder="5432"></div>
+      <div id="t_rhw"><label id="t_rhl">Remote host <span class="dim">(as seen from the server)</span></label><input id="t_rhost" value="127.0.0.1"></div>
+      <div><label id="t_lpl">Local port</label><input id="t_lport" placeholder="same if free"></div></div>
     <div class="row end" style="margin-top:8px"><span id="t_err" class="err grow"></span><button class="btn primary" id="t_go">${ic('link',14)} Start</button></div>
     <div class="msep"></div>`:''}
     <div id="tlist">${tunRows(server)}</div>
     <div class="row end" style="margin-top:12px"><button class="btn ghost" id="mno">Close</button></div></div>`,'wide');
   $('#mno').onclick=closeModal;
   const redraw=()=>{if($('#tlist'))$('#tlist').innerHTML=tunRows(server);tunBtn()};
-  const start=async(sv,rport,rhost,lport,btn)=>{if(btn)btn.disabled=true;$('#t_err')&&($('#t_err').textContent='');
-    try{const j=await api('/api/tunnel',{op:'start',server:sv,rport,rhost,lport});await tunRefresh();redraw();
-      toast(`${j.existed?'Already open':'Tunnel open'}: <b>localhost:${j.tunnel.lport}</b> → ${esc(sv)} ${esc(j.tunnel.rhost)}:${j.tunnel.rport}`,'ok',6000)}
+  const start=async(sv,rport,rhost,lport,btn,type)=>{if(btn)btn.disabled=true;$('#t_err')&&($('#t_err').textContent='');type=type||'L';
+    try{const j=await api('/api/tunnel',{op:'start',server:sv,rport,rhost,lport,type});await tunRefresh();redraw();const u=j.tunnel;
+      toast(`${j.existed?'Already open':'Tunnel open'}: `+(type==='D'?`SOCKS proxy <b>127.0.0.1:${u.lport}</b> → out through ${esc(sv)}`:type==='R'?`${esc(sv)} <b>127.0.0.1:${u.rport}</b> → this computer ${esc(u.rhost)}:${u.lport}`:`<b>localhost:${u.lport}</b> → ${esc(sv)} ${esc(u.rhost)}:${u.rport}`),'ok',6000)}
     catch(e){if($('#t_err'))$('#t_err').textContent=e.message;else toast(esc(e.message),'bad')}finally{if(btn)btn.disabled=false}};
   if(server){
-    $('#t_go').onclick=e=>{const rp=$('#t_rport').value.trim();if(!rp){$('#t_rport').focus();return}start(server,rp,$('#t_rhost').value.trim(),$('#t_lport').value.trim(),e.currentTarget)};
+    let ty='L';const HELP={L:'A port of the server on this computer, e.g. a database or an admin page that is not open to the internet.',
+      D:'A SOCKS5 proxy on this computer: set it in a browser (or <code>curl --socks5-hostname</code>) and the traffic goes out through the server — reach every host the server can reach.',
+      R:'The other way round: a port on the server (on its 127.0.0.1 only) that leads to a port on <b>this computer</b> — e.g. let the server reach a dev app running here.'};
+    const setTy=v=>{ty=v;$$('#t_type [data-ty]').forEach(b=>b.classList.toggle('on',b.dataset.ty===v));$('#t_help').innerHTML=HELP[v];
+      $('#t_lsn').classList.toggle('hidden',v!=='L');$('#t_rpw').classList.toggle('hidden',v==='D');$('#t_rhw').classList.toggle('hidden',v==='D');
+      $('#t_rpl').textContent=v==='R'?'Port on the server':'Remote port';$('#t_rhl').innerHTML=v==='R'?'Host <span class="dim">(as seen from this computer)</span>':'Remote host <span class="dim">(as seen from the server)</span>';
+      $('#t_lpl').textContent=v==='R'?'Port on this computer':'Local port';$('#t_lport').placeholder=v==='D'?'1080 if free':v==='R'?'3000':'same if free';$('#t_rport').placeholder=v==='R'?'9000':'5432'};
+    setTy('L');$('#t_type').onclick=e=>{const b=e.target.closest('[data-ty]');if(b)setTy(b.dataset.ty)};
+    $('#t_go').onclick=e=>{const rp=$('#t_rport').value.trim(),lp=$('#t_lport').value.trim();
+      if(ty!=='D'&&!rp){$('#t_rport').focus();return}if(ty==='R'&&!lp){$('#t_lport').focus();return}
+      start(server,ty==='D'?0:rp,$('#t_rhost').value.trim(),lp,e.currentTarget,ty)};
     $('#t_rport').onkeydown=e=>{if(e.key==='Enter')$('#t_go').click()};$('#t_rport').focus();
     api('/api/tunnel',{op:'ports',server}).then(j=>{const el=$('#tports');if(!el)return;
       el.innerHTML=j.ports.length?j.ports.map(p=>`<button class="pchip" data-pp="${p.port}" data-pa="${esc(p.addr)}" title="listening on ${esc(p.addr)}:${p.port}">${p.port}${PORTN[p.port]?` <span class="dim">${PORTN[p.port]}</span>`:''}</button>`).join(''):'<span class="dim small">nothing found (ss / netstat not available?) — type the port below</span>';
@@ -84,7 +98,7 @@ async function openTunnel(server){await tunRefresh();
     if(c){try{await navigator.clipboard.writeText(c.dataset.tcopy);toast('Copied '+esc(c.dataset.tcopy),'ok')}catch(_){}}
     else if(st||dl){try{TUN=(await api('/api/tunnel',{op:dl?'forget':'stop',id:(st||dl).dataset[st?'tstop':'tdel']})).tunnels}catch(err){toast(esc(err.message),'bad')}redraw()}
     else if(re){const t=TUN.find(x=>x.id===re.dataset.tre);if(!t)return;try{TUN=(await api('/api/tunnel',{op:'forget',id:t.id})).tunnels}catch(_){}
-      await start(t.server,t.rport,t.rhost,t.lport,re)}}}
+      await start(t.server,t.rport,t.type==='D'?'':t.rhost,t.lport,re,t.type)}}}
 const PORTN={22:'ssh',80:'http',443:'https',3000:'web',3306:'mysql',5432:'postgres',6379:'redis',8080:'web',8000:'web',9000:'web',27017:'mongo',5672:'rabbitmq',15672:'rabbitmq ui',9200:'elastic',5601:'kibana',9090:'prometheus',3100:'loki',8443:'https',11211:'memcached',2375:'docker',2376:'docker',9443:'portainer',1433:'mssql',1521:'oracle',53:'dns',25:'smtp'};
 if(!EMBED)tunRefresh();
 
