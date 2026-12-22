@@ -72,8 +72,10 @@ def r_conns(d):
     from concurrent.futures import ThreadPoolExecutor
     from .core import HOSTS, INFO, SUDO_PW, ssh_close
     known = servers()
-    names = [s for s in (d.get("servers") or []) if s in known]
     op = d.get("op") or "status"
+    if op in ("all_status", "all_off"):
+        return _everything(known, op == "all_off")
+    names = [s for s in (d.get("servers") or []) if s in known]
     if op == "status":
         with ThreadPoolExecutor(16) as ex:
             return {"connected": [s for s, ok in zip(names, ex.map(_is_open, names)) if ok]}
@@ -101,6 +103,48 @@ def r_conns(d):
         bad = [r for r in res if r["state"] in (None, "unreachable", "error")]
         return {"results": res, "ok": len(res) - len(bad), "failed": bad}
     raise RemoteError("unknown op")
+
+
+def _everything(known, off):
+    """The 'Disconnect everything' button. all_status: what is open now (local checks only, nothing is sent).
+    all_off: close every server's SSH connection (clusters reached over SSH included), stop every Kubernetes
+    port forward and every server tunnel, and forget sudo passwords / host details."""
+    from concurrent.futures import ThreadPoolExecutor
+    from .core import HOSTS, INFO, SUDO_PW, ssh_close
+    from . import k8s, tunnels
+    with ThreadPoolExecutor(16) as ex:
+        open_ = [s for s, ok in zip(known, ex.map(_is_open, known)) if ok]
+    pfs = [e for e in k8s.pf_list() if not e.get("dead")]
+    with tunnels.TUN_LOCK:
+        tun = [i for i, t in tunnels.TUNNELS.items() if t["proc"].poll() is None]
+    if not off:
+        with tunnels.TUN_LOCK:
+            tl = [tunnels._tun_pub(i, tunnels.TUNNELS[i]) for i in tun if i in tunnels.TUNNELS]
+        return {"servers": open_, "tunnels": tl,
+                "forwards": [{k: e.get(k) for k in ("id", "cid", "kind", "ns", "name", "port", "local", "pname")} for e in pfs]}
+    with k8s.PF_LOCK:                                    # port forwards first: they hold their own ssh / kubectl
+        stopped = list(k8s.PF.values())
+        k8s.PF.clear()
+    for e in stopped:
+        k8s._kill(e["proc"])
+    with tunnels.TUN_LOCK:
+        gone = list(tunnels.TUNNELS.values())
+        tunnels.TUNNELS.clear()
+    for t in gone:
+        if t["proc"].poll() is None:
+            t["proc"].terminate()
+
+    def one(s):
+        ssh_close(s)
+        SUDO_PW.pop(s, None)
+        INFO.pop(s, None)
+        HOSTS.pop(s, None)
+    with ThreadPoolExecutor(16) as ex:
+        list(ex.map(one, open_))
+    for s in known:                                      # forgotten even when the connection had already closed
+        SUDO_PW.pop(s, None)
+    k8s.KMODE.clear()
+    return {"servers": len(open_), "forwards": len(pfs), "tunnels": len(tun)}
 
 
 # ---- app lock: a PIN asked when Kubeock starts and after some idle minutes ----

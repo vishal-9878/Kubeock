@@ -33,6 +33,22 @@ async function tunRefresh(){if(EMBED)return;try{TUN=(await api('/api/tunnel',{op
 function tunBtn(){const b=$('#toptun');if(!b)return;const on=TUN.filter(t=>t.alive).length;
   b.innerHTML=`${ic('link',15)}<span class="sb-l">Tunnels</span><em>${on}</em>`;b.classList.toggle('hidden',!TUN.length);b.classList.toggle('dead',TUN.length>on);b.onclick=()=>openTunnel(null)}
 if(!EMBED)setInterval(()=>{if(TUN.length&&!LOCKUI)tunRefresh()},15000);
+// "Disconnect everything": every SSH connection (clusters over SSH too), k8s port forwards, tunnels, and the live refresh / follow toggles here
+const OFF_TOGGLES=['#flive','#k8live','#klf','#lauto','#svfol','#plfol','#lxlive'];
+function offBtn(){const b=$('#topoff');if(!b)return;b.innerHTML=`${ic('plug',15)}<span class="sb-l">Disconnect everything</span>`;b.onclick=allOff}
+async function allOff(){const b=$('#topoff');let st;try{st=await api('/api/conns',{op:'all_status'})}catch(e){return toast(esc(e.message),'bad')}
+  const live=OFF_TOGGLES.filter(x=>$(x)&&$(x).checked).length+($$('[id^="ftail-"]').length?1:0),n=st.servers.length,pl=(k,w)=>`${k} ${w}${k==1?'':'s'}`;
+  const parts=[n&&`<b>${pl(n,'SSH connection')}</b>`,st.forwards.length&&`<b>${pl(st.forwards.length,'Kubernetes port forward')}</b>`,st.tunnels.length&&`<b>${pl(st.tunnels.length,'tunnel')}</b>`,live&&`<b>${pl(live,'live refresh / follow')}</b>`].filter(Boolean);
+  if(!parts.length)return toast('Nothing is connected right now','ok');
+  if(!await confirmBox(`Close everything that is open now?<br>${parts.join(' · ')}<br><span class="small">Open terminals on those servers stop too and sudo passwords are forgotten. Nothing reconnects until you open a server or cluster again.</span>`,'Disconnect everything',true))return;
+  OFF_TOGGLES.forEach(x=>{const c=$(x);if(c&&c.checked){c.checked=false;c.dispatchEvent(new Event('change'))}});
+  if(typeof K!=='undefined'){K.live=false;clearInterval(K.logT);K.logT=null}
+  if($$('[id^="ftail-"]').length)closeDlg2();
+  if(b)b.disabled=true;try{const j=await api('/api/conns',{op:'all_off'});
+    toast(`Disconnected: ${pl(j.servers,'server')}, ${pl(j.forwards,'port forward')}, ${pl(j.tunnels,'tunnel')}`,'ok');S.conn=new Set();
+    await tunRefresh();if(S.view==='home'&&typeof connPaint==='function')connPaint();if(S.view==='dash'&&typeof lStatus==='function')lStatus()}
+  catch(e){toast(esc(e.message),'bad')}finally{if(b)b.disabled=false}}
+if(!EMBED)offBtn();else{const b=$('#topoff');if(b)b.classList.add('hidden')}
 function tunRows(server){const ls=TUN.filter(t=>!server||t.server===server);
   if(!ls.length)return `<div class="dim small" style="padding:10px 2px">No tunnels${server?' for this server':''} yet.</div>`;
   return ls.map(t=>`<div class="tunrow ${t.alive?'':'dead'}"><span class="tdot"></span>
@@ -122,6 +138,7 @@ function openKeys(){const km=keymap(),K=k=>`<kbd>${esc(k)}</kbd>`;
 
 // ---------- what's new ----------
 const WHATSNEW=[
+  {v:'1.0.6',items:['New <b>Dashboard</b> like the Lens catalog: every Docker / PM2 server and cluster in one table with tabs, filter, sorting, group, last opened and status','<b>Connected now</b> strip on the Dashboard: open SSH connections, port forwards and tunnels — close one with ×','<b>Disconnect everything</b> (sidebar › Operations): closes every SSH connection, port forward and tunnel and stops live refresh / log follow in one click']},
   {v:'1.0.5',items:['Kubernetes pods like Lens: an old restart no longer shows the warning triangle — a container that restarted gets a ring around its dot (hover: how many times, when, why), and a new <b>Ports</b> column','<b>Secrets</b>: show, edit, add or remove keys in the Data tab and <b>Save</b> — only the changed keys are written, and it refuses if someone else changed the secret meanwhile']},
   {v:'1.0.4',items:['<b>Connect all / Disconnect all</b> on the Docker and PM2 pages (or inside a group): open or close the SSH connection of every server with one click','A green dot shows which servers have an open connection (checked on this computer only, nothing is sent to the servers)','Select mode: Connect / Disconnect just the ticked servers']},
   {v:'1.0.3',items:['Kubernetes <b>port forward</b>: every port of a pod, service, deployment or <b>statefulset</b> with its name (amqp 5672, management 15672…) — tick several and start them together','The local port is the <b>same number</b> as in the cluster when it is free (15672 → 127.0.0.1:15672), or type your own; a forward that already runs is reused']},
