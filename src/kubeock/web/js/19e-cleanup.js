@@ -17,7 +17,7 @@ async function openFleetClean(){
 // step 1: which servers (remembered). Quick picks: a group, the dashboard's watched servers, all, none
 async function fcPick(){const b=$('#fcb');if(!b)return;
   $('#fcre').style.display='none';$('#fcch').style.display='none';$('#fcsum').innerHTML='';
-  b.innerHTML=`<div class="dim" style="padding:20px"><span class="spin"></span> loading servers…</div>`;
+  b.innerHTML=`<div class="uisk"><i></i><i></i><i></i><i></i><span class="dim small"><span class="spin"></span> loading servers…</span></div>`;
   const L={};try{await Promise.all(['docker','pm2'].map(pg=>api('/api/layout_get',{page:pg}).then(r=>L[pg]=r.layout)))}catch(e){b.innerHTML=`<div class="err">${esc(e.message)}</div>`;return}
   if(!$('#fcb'))return;
   const secs=[];for(const pg of ['docker','pm2']){const l=L[pg]||{groups:[],ungrouped:[]};

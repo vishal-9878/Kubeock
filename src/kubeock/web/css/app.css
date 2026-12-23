@@ -1132,3 +1132,14 @@ tr:hover .cpb,.stile:hover .cpb,.kcp:hover .cpb,#lsub .cpb,.kv2 .cpb,.cpb:focus-
 .cegd{overflow:hidden;text-overflow:ellipsis;margin-left:auto;max-width:45%}
 .cegs{font:700 11px var(--mono);width:14px;text-align:center}.cegs.gM{color:#e5a50a}.cegs.gA,.cegs.gN{color:var(--ok)}.cegs.gD{color:var(--bad)}.cegs.gR{color:#7aa2ff}.cegs.gU{color:var(--bad)}
 .tlrow{cursor:default}.tlrow [data-tlo]{cursor:pointer;display:inline-flex;align-items:center;gap:8px}.tlrow .tx{cursor:pointer;opacity:.6}.tlrow .tx:hover{opacity:1;color:var(--bad)}
+
+.gstk{margin-left:8px;padding:3px 9px!important;font-size:12px}
+.stkm .tsi.bad{color:var(--bad)}
+.iwrap{overflow:auto}.isec{margin-bottom:12px}.isec h4{margin:0 0 6px;font-size:13px;display:flex;gap:6px;align-items:center}
+.itbl td{vertical-align:top}.ival{word-break:break-all}.imask{color:var(--mut)}.imask a{cursor:pointer;color:var(--at);margin-left:4px}
+/* skeleton loader for lists / modals (glassy shimmer, same as the Docker page) */
+.uisk{display:flex;flex-direction:column;gap:10px;padding:18px 4px}
+.uisk i{display:block;height:38px;border-radius:10px;background:linear-gradient(90deg,rgba(var(--wx),.04) 25%,rgba(var(--wx),.09) 37%,rgba(var(--wx),.04) 63%);background-size:400% 100%;animation:sh 1.4s ease infinite}
+.uisk i:nth-child(2){width:92%}.uisk i:nth-child(3){width:84%}.uisk i:nth-child(4){width:70%}
+.uisk>span{margin-top:2px}
+.btn:active:not(:disabled),.act:active:not(:disabled){transform:translateY(1px)}

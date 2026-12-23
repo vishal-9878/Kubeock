@@ -98,6 +98,8 @@ def record(path, d, res):
         return
     if r == "tunnel" and op is None:
         return
+    if r == "compose" and d.get("cmd") in ("ps", "logs"):
+        return
     st = "ok" if res.get("ok") else "asked" if any(k in res for k in ("need_sudo", "protected", "danger")) else "failed"
     if st == "asked":                      # the UI asks (sudo / type the name / dangerous) and sends it again: log that one
         return

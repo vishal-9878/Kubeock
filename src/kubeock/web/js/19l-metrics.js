@@ -3,7 +3,7 @@ const MX={res:null,sel:null,range:'24h'};
 const MXC=[['cpu','CPU',1,'#38bdf8'],['mem','Memory',2,'#a78bfa'],['disk','Disk',3,'#34d399']];
 async function openMetrics(server){
   modal(`<div class="form mxm"><h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('activity',18)}</span> Metrics <span class="dim small" style="font-weight:400">CPU, memory and disk over time · disk forecast</span></h3>
-    <div id="mxb"><div class="dim" style="padding:20px"><span class="spin"></span> loading…</div></div>
+    <div id="mxb"><div class="uisk"><i></i><i></i><i></i><i></i><span class="dim small"><span class="spin"></span> loading…</span></div></div>
     <div class="row" style="gap:8px;margin-top:12px;align-items:center;flex-wrap:wrap"><label class="toggle" style="margin:0"><input type="checkbox" id="mxon"><span></span><div class="small">collect every</div></label><input id="mxev" type="number" min="1" max="60" style="width:60px!important"><span class="small">min</span>
       <span class="small dim grow">sampled over SSH while Kubeock runs, only on servers the dashboard checks · kept 7 days</span>
       <button class="btn ghost" id="mxnow">${ic('restart',14)} Sample now</button><button class="btn ghost" id="mno">Close</button></div></div>`,'xwide');

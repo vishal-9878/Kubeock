@@ -2,7 +2,7 @@
 const MN={list:[],t:null};
 async function openMonitors(){
   modal(`<div class="form mnm"><h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('globe',18)}</span> Monitors <span class="dim small" style="font-weight:400">websites, APIs and SSL certificates — checked while Kubeock runs</span></h3>
-    <div id="mnf"></div><div id="mnl"><div class="dim" style="padding:20px"><span class="spin"></span> loading…</div></div>
+    <div id="mnf"></div><div id="mnl"><div class="uisk"><i></i><i></i><i></i><i></i><span class="dim small"><span class="spin"></span> loading…</span></div></div>
     <div class="row" style="gap:8px;margin-top:12px;align-items:center"><span class="small dim grow" id="mnsum"></span><button class="btn ghost" id="mno">Close</button><button class="btn primary" id="mnadd">${ic('plus',14)} Add monitor</button></div></div>`,'xwide');
   $('#mno').onclick=()=>{clearInterval(MN.t);closeModal()};$('#mnadd').onclick=()=>mnForm(null);
   await mnLoad();clearInterval(MN.t);MN.t=setInterval(()=>{if(!$('#mnl'))return clearInterval(MN.t);mnLoad()},20000)}

@@ -4,7 +4,7 @@ const BKK={db:['disk','Database'],volume:['box','Docker volume'],files:['folder'
 const BKE={postgres:'PostgreSQL',mysql:'MySQL / MariaDB',mongo:'MongoDB'};
 async function openBackups(){
   modal(`<div class="form bkm"><h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('archive',18)}</span> Backups <span class="dim small" style="font-weight:400">databases, Docker volumes and folders — saved on the server, checked, old ones removed</span></h3>
-    <div id="bkb"><div class="dim" style="padding:20px"><span class="spin"></span> loading…</div></div>
+    <div id="bkb"><div class="uisk"><i></i><i></i><i></i><i></i><span class="dim small"><span class="spin"></span> loading…</span></div></div>
     <div class="row" style="gap:8px;margin-top:12px"><span class="grow"></span><button class="btn ghost" id="mno">Close</button><button class="btn primary" id="bknew">${ic('plus',14)} New backup</button></div></div>`,'xwide');
   $('#mno').onclick=closeModal;$('#bknew').onclick=()=>bkEdit(null);bkList()}
 async function bkList(){let j;try{j=await api('/api/backups',{op:'list'})}catch(e){$('#bkb')&&($('#bkb').innerHTML=`<div class="err">${esc(e.message)}</div>`);return}

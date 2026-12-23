@@ -1135,12 +1135,28 @@ def r_events(d):
 def r_apply(d):
     """Save edited YAML (replace: exact edit, fails if someone changed it meanwhile) or create from YAML (apply)."""
     cid = d.get("cid")
-    U.guard(d, gkey(cid), "change resources in this cluster")
     y = d.get("yaml") or ""
     if not y.strip():
         raise KErr("empty YAML")
-    mode = "replace" if d.get("mode") == "replace" else "apply"
     ns = chk_ns(d.get("ns", ""))
+    if d.get("op") == "diff":              # what would change: kubectl diff (server-side dry run, changes nothing)
+        rc, out, err = kexec(cid, ["diff", "-f", "-"] + (["-n", ns] if ns else []), stdin=y.encode(), timeout=60)
+        if rc > 1:
+            raise KErr(_clean_err(err or out.decode("utf-8", "replace")))
+        keep = []
+        for l in U.text(out).splitlines():          # readable: no temp paths, no server-set generation counter
+            if l.startswith("diff -u -N "):
+                continue
+            m = re.match(r"(---|\+\+\+) \S*/(LIVE|MERGED)-\d+/([^\s]+)", l)
+            if m:
+                keep.append(f"{m.group(1)} {m.group(3)} ({'now in the cluster' if m.group(2) == 'LIVE' else 'after saving'})")
+                continue
+            if re.match(r"[-+]  generation: \d+$", l):
+                continue
+            keep.append(l)
+        return {"diff": "\n".join(keep), "same": rc == 0}
+    U.guard(d, gkey(cid), "change resources in this cluster")
+    mode = "replace" if d.get("mode") == "replace" else "apply"
     args = [mode, "-f", "-"] + (["-n", ns] if ns and mode == "apply" else [])
     return {"output": kcall(cid, args, stdin=y.encode(), timeout=60).strip()}
 
@@ -1158,7 +1174,8 @@ def r_action(d):
             "scale": f"scale {items[0]['name']}", "restart": f"restart {items[0]['name']}", "trigger": f"run job from {items[0]['name']}",
             "suspend": f"suspend {items[0]['name']}", "resume": f"resume {items[0]['name']}", "cordon": f"cordon node {items[0]['name']}",
             "uncordon": f"uncordon node {items[0]['name']}", "drain": f"drain node {items[0]['name']}",
-            "image": f"change the image of {items[0]['name']}", "undo": f"roll back {items[0]['name']}"}.get(op)
+            "image": f"change the image of {items[0]['name']}", "undo": f"roll back {items[0]['name']}",
+            "pause_rollout": f"pause the rollout of {items[0]['name']}", "resume_rollout": f"resume the rollout of {items[0]['name']}"}.get(op)
     if not what:
         raise KErr("bad action")
     U.guard(d, gkey(cid), what)
@@ -1193,17 +1210,66 @@ def r_action(d):
             raise KErr("not a valid image name")
         return {"output": kcall(cid, ["set", "image", f"{res}/{it['name']}", f"{ctr}={img}"] + nsa).strip()}
     if op == "undo":
-        return {"output": kcall(cid, ["rollout", "undo", f"{res}/{it['name']}"] + nsa).strip()}
+        rev = int(d.get("revision") or 0)
+        return {"output": kcall(cid, ["rollout", "undo", f"{res}/{it['name']}"] + ([f"--to-revision={rev}"] if rev > 0 else []) + nsa).strip()}
+    if op in ("pause_rollout", "resume_rollout"):
+        return {"output": kcall(cid, ["rollout", op.split("_")[0], f"{res}/{it['name']}"] + nsa).strip()}
     if op == "drain":
         return {"output": kcall(cid, ["drain", it["name"], "--ignore-daemonsets", "--delete-emptydir-data", "--timeout=120s"],
                                 timeout=150).strip()}
+
+
+def r_rollouts(d):
+    """Revisions of a deployment (its ReplicaSets), newest first: revision, images, when, pods, change cause."""
+    cid = d.get("cid")
+    ns, name = chk_ns(d.get("ns", ""), allow_empty=False), chk_name(d.get("name", ""))
+    dep = kjson(cid, ["get", "deployments", name, "-n", ns])
+    cur = ((dep.get("metadata") or {}).get("annotations") or {}).get("deployment.kubernetes.io/revision", "")
+    rs = kjson(cid, ["get", "replicasets", "-n", ns])
+    out = []
+    for r in rs.get("items") or []:
+        m = r.get("metadata") or {}
+        if not any(o.get("kind") == "Deployment" and o.get("name") == name for o in m.get("ownerReferences") or []):
+            continue
+        an = m.get("annotations") or {}
+        rev = an.get("deployment.kubernetes.io/revision", "")
+        cs = ((r.get("spec") or {}).get("template") or {}).get("spec", {}).get("containers") or []
+        out.append({"revision": int(rev) if rev.isdigit() else 0, "name": m.get("name"), "created": m.get("creationTimestamp", ""),
+                    "images": [c.get("image", "") for c in cs], "pods": (r.get("status") or {}).get("replicas", 0),
+                    "cause": an.get("kubernetes.io/change-cause", ""), "current": rev == cur})
+    out.sort(key=lambda x: -x["revision"])
+    paused = bool((dep.get("spec") or {}).get("paused"))
+    return {"revisions": out, "paused": paused,
+            "containers": [c.get("name") for c in ((dep.get("spec") or {}).get("template") or {}).get("spec", {}).get("containers") or []]}
 
 
 def r_logs(d):
     cid = d.get("cid")
     ns, pod = chk_ns(d.get("ns", ""), allow_empty=False), chk_name(d.get("name", ""))
     tail = max(10, min(int(d.get("tail", 500)), 20000))
-    args = ["logs", pod, "-n", ns, f"--tail={tail}"]
+    since = str(d.get("since") or "")
+    if since and not re.fullmatch(r"\d{1,5}[smh]", since):
+        raise KErr("since: like 10m, 2h, 30s")
+    if d.get("workload"):                 # every pod of a deployment / statefulset / daemonset / job, merged (like stern)
+        res, _ = resolve(d["workload"])
+        o = kjson(cid, ["get", res, pod, "-n", ns])
+        ml = ((o.get("spec") or {}).get("selector") or {}).get("matchLabels") or {}
+        if not ml:
+            raise KErr("this workload has no label selector")
+        sel = ",".join(f"{k}={v}" for k, v in sorted(ml.items()))
+        args = ["logs", "-l", sel, "-n", ns, f"--tail={max(10, tail // 4)}", "--prefix", "--all-containers", "--max-log-requests=30", "--ignore-errors"]
+        if since:
+            args.append(f"--since={since}")
+        if d.get("timestamps"):
+            args.append("--timestamps")
+        rc, out, err = kexec(cid, args, timeout=90)
+        if rc != 0 and not out:
+            raise KErr(_clean_err(err))
+        lines = U.text(out).splitlines()
+        if d.get("timestamps"):         # interleave by time when timestamps are on
+            lines.sort(key=lambda l: l.split("] ", 1)[-1][:35])
+        return {"text": "\n".join(lines[-tail:]), "selector": sel}
+    args = ["logs", pod, "-n", ns, f"--tail={tail}"] + ([f"--since={since}"] if since else [])
     c = d.get("container", "")
     if c == "*":
         args += ["--all-containers", "--prefix"]
@@ -1806,4 +1872,4 @@ def fs_upload(handler, qs, n):
 ROUTES = {"/api/k8s_clusters": r_clusters, "/api/k8s_cfg": r_cfg, "/api/k8s_info": r_info, "/api/k8s_ns": r_ns,
           "/api/k8s_list": r_list, "/api/k8s_overview": r_overview, "/api/k8s_yaml": r_yaml, "/api/k8s_describe": r_describe,
           "/api/k8s_events": r_events, "/api/k8s_apply": r_apply, "/api/k8s_action": r_action, "/api/k8s_logs": r_logs,
-          "/api/k8s_secret": r_secret, "/api/k8s_helm": r_helm, "/api/k8s_pf": r_pf, "/api/k8s_fs": r_fs}
+          "/api/k8s_secret": r_secret, "/api/k8s_helm": r_helm, "/api/k8s_pf": r_pf, "/api/k8s_fs": r_fs, "/api/k8s_rollouts": r_rollouts}

@@ -83,7 +83,7 @@ def out_of(rc, out, err):
 
 def r_action(d):
     c = get_c(d); a = d["action"]
-    if a not in ("restart", "stop", "start"):
+    if a not in ("restart", "stop", "start", "pause", "unpause", "kill"):
         raise RemoteError("bad action")
     guard(d, c["server"], f"{a} container {c['name']}")
     return out_of(*drun(c["server"], f"$D {a} {q(c['name'])}", timeout=180))
@@ -315,7 +315,9 @@ def r_compose(d):
         raise RemoteError("not a docker compose container")
     p = compose_prefix(c)
     cmd = {"up": f"{p} up -d", "pull": f"{p} pull && $C -p {q(c['project'])} " + " ".join("-f " + q(f) for f in c["files"]) + " up -d",
-           "ps": f"{p} ps", "restart-svc": f"{p} restart {q(c['service'])}"}.get(d["cmd"])
+           "ps": f"{p} ps", "restart-svc": f"{p} restart {q(c['service'])}",
+           "down": f"{p} down", "stop": f"{p} stop", "start": f"{p} start", "restart": f"{p} restart",
+           "logs": f"{p} logs --no-color --tail {max(10, min(int(d.get('tail') or 300), 5000))}" + (" -t" if d.get("timestamps") else "")}.get(d["cmd"])
     if d["cmd"] == "rebuild":           # up -d with options, for this service or the whole project
         o = d.get("opts") or {}
         svc = f" {q(c['service'])}" if o.get("service", True) and c.get("service") else ""
@@ -326,7 +328,7 @@ def r_compose(d):
         what = f"docker compose up -d{flags}{svc} ({c['project']})"
     else:
         what = f"docker compose {d['cmd']} ({c['project']})"
-    if d["cmd"] != "ps":
+    if d["cmd"] not in ("ps", "logs"):
         guard(d, c["server"], what)
     if not cmd:
         raise RemoteError("bad compose command")
@@ -335,7 +337,11 @@ def r_compose(d):
 
 def r_logs(d):
     c = get_c(d); tail = max(10, min(int(d.get("tail", 300)), 20000))
-    rc, out, err = drun(c["server"], f"$D logs --tail {tail} {q(c['name'])} 2>&1", timeout=60)
+    since = str(d.get("since") or "")
+    if since and not re.fullmatch(r"\d{1,5}[smh]", since):
+        raise RemoteError("since: like 10m, 2h, 30s")
+    extra = (f" --since {since}" if since else "") + (" -t" if d.get("timestamps") else "")
+    rc, out, err = drun(c["server"], f"$D logs --tail {tail}{extra} {q(c['name'])} 2>&1", timeout=60)
     return {"output": text(out) + err}
 
 
@@ -344,7 +350,29 @@ def r_inspect(d):
     rc, out, err = drun(c["server"], f"$D inspect {q(c['name'])}")
     if rc != 0:
         raise RemoteError(err)
-    return {"output": json.dumps(json.loads(out), indent=2)}
+    j = json.loads(out)
+    return {"output": json.dumps(j, indent=2), "info": _inspect_info(j[0] if isinstance(j, list) and j else {})}
+
+
+def _inspect_info(o):
+    """The parts people look for, as tables: env, ports, mounts, networks, labels, restart policy, health."""
+    cf, hc, ns = o.get("Config") or {}, o.get("HostConfig") or {}, (o.get("NetworkSettings") or {})
+    st = o.get("State") or {}
+    ports = []
+    for k, v in (ns.get("Ports") or {}).items():
+        for b in v or [None]:
+            ports.append({"container": k, "host": f"{b.get('HostIp') or '0.0.0.0'}:{b.get('HostPort')}" if b else ""})
+    h = st.get("Health") or {}
+    return {"env": [e.split("=", 1) + ([""] if "=" not in e else []) for e in cf.get("Env") or []],
+            "ports": ports,
+            "mounts": [{"type": m.get("Type"), "src": m.get("Name") or m.get("Source"), "dst": m.get("Destination"), "rw": m.get("RW")} for m in o.get("Mounts") or []],
+            "networks": [{"name": n, "ip": v.get("IPAddress"), "aliases": [a for a in v.get("Aliases") or [] if len(a) < 40]} for n, v in (ns.get("Networks") or {}).items()],
+            "labels": sorted((cf.get("Labels") or {}).items()),
+            "restart": (hc.get("RestartPolicy") or {}).get("Name") or "no",
+            "health": {"status": h.get("Status"), "fails": h.get("FailingStreak"), "last": ((h.get("Log") or [{}])[-1] or {}).get("Output", "")[:500]} if h else None,
+            "cmd": " ".join(cf.get("Cmd") or []), "entrypoint": " ".join(cf.get("Entrypoint") or []) if isinstance(cf.get("Entrypoint"), list) else (cf.get("Entrypoint") or ""),
+            "image": cf.get("Image"), "created": o.get("Created", "")[:19], "started": st.get("StartedAt", "")[:19], "restarts": o.get("RestartCount", 0),
+            "user": cf.get("User") or "root (default)", "workdir": cf.get("WorkingDir") or "/", "memory": hc.get("Memory") or 0, "cpus": (hc.get("NanoCpus") or 0) / 1e9}
 
 
 def r_exec(d):

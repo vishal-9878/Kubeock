@@ -5,7 +5,7 @@ async function openDeploy(){
    <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><nav class="ksub dptabs" id="dptabs"><a data-dt="compose">${ic('box',13)} Docker Compose</a><a data-dt="k8s">${ic('k8s',13)} Kubernetes</a></nav>
      <div class="search grow" style="min-width:200px"><span>${ic('search',14)}</span><input id="dpq" placeholder="Filter by name, server, image, namespace…" value="${esc(DPC.q)}" autocomplete="off"></div>
      <button class="btn ghost sm" id="dpre">${ic('restart',13)} Refresh</button></div>
-   <div id="dpb" class="dpb"><div class="dim" style="padding:20px"><span class="spin"></span> loading…</div></div>
+   <div id="dpb" class="dpb"><div class="uisk"><i></i><i></i><i></i><i></i><span class="dim small"><span class="spin"></span> loading…</span></div></div>
    <pre id="dpout" class="wfout dpout ${DPC.out?'':'hidden'}">${esc(DPC.out)}</pre>
    <div class="row end" style="gap:8px;margin-top:10px"><span class="dim small grow" id="dpnote"></span><button class="btn ghost" id="mno">Close</button></div></div>`,'xwide');
   $('#mno').onclick=closeModal;

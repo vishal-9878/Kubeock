@@ -19,6 +19,8 @@ function renderDetail(){
       <button class="act" data-a="restart">${ic('restart',15)}<span>Restart</span></button>
       <button class="act danger" data-a="stop">${ic('stop',13)}<span>Stop</span></button>
       <button class="act" data-a="start">${ic('play',13)}<span>Start</span></button>
+      ${/paused/i.test(c.status)?`<button class="act" data-a="unpause">${ic('play',13)}<span>Unpause</span></button>`:`<button class="act" data-a="pause" ${c.running?'':'disabled'} title="Freeze all processes (docker pause)">${ic('stop',13)}<span>Pause</span></button>`}
+      <button class="act danger" data-a="kill" ${c.running?'':'disabled'} title="Stop at once with SIGKILL (no graceful shutdown)">${ic('x',13)}<span>Kill</span></button>
       <button class="act danger" id="crm" title="Delete this container">${ic('trash',14)}<span>Remove</span></button>
       <span class="vsep"></span>
       <button class="act accent" data-c="up" ${dis}>${ic('up',15)}<span>Compose up -d</span></button>
@@ -203,15 +205,18 @@ async function save(btn,content){const c=S.sel;
 function stopLogs(){clearInterval(S.logTimer);S.logTimer=null}
 function logs(b,c){
   b.innerHTML=`<div class="row"><select id="ltail"><option value="100">Last 100</option><option value="300" selected>Last 300</option><option value="1000">Last 1000</option><option value="5000">Last 5000</option></select>
+   <select id="lsince" style="width:auto"><option value="">any time</option><option value="5m">5 min</option><option value="30m">30 min</option><option value="1h">1 hour</option><option value="6h">6 hours</option><option value="24h">24 hours</option></select>
+   <label class="small" style="display:flex;gap:5px;align-items:center;margin:0"><input type="checkbox" id="lts"> time</label>
    <div class="search" style="min-width:160px"><span>${ic('search',14)}</span><input id="lgrep" placeholder="Filter lines…"></div>
-   <label class="toggle"><input type="checkbox" id="lauto"><span></span>Follow</label><button class="btn" id="lref">${ic('restart',14)}</button></div>
+   <label class="toggle"><input type="checkbox" id="lauto"><span></span>Follow</label><button class="btn" id="lref">${ic('restart',14)}</button><button class="btn ghost" id="ldl" title="Download">${ic('download',14)}</button></div>
    <pre id="logs" class="term chrome" style="flex:1;min-height:340px"><span class="spin"></span></pre>`;
   let text='';
   const show=()=>{const g=$('#lgrep')?.value.toLowerCase(),el=$('#logs');if(!el)return;const atBottom=el.scrollHeight-el.scrollTop-el.clientHeight<60;
     const lines=g?text.split('\n').filter(l=>l.toLowerCase().includes(g)).join('\n'):text;el.innerHTML=colorHL(lines,$('#lgrep').value);
     if(atBottom||!el.dataset.init){el.scrollTop=el.scrollHeight;el.dataset.init=1}};
-  const load=async()=>{try{const j=await api('/api/logs',{server:c.server,name:c.name,tail:$('#ltail').value});text=j.output||'(no logs)';show()}catch(e){text='ERROR: '+e.message;show()}};
-  $('#lref').onclick=load;$('#ltail').onchange=load;$('#lgrep').oninput=show;
+  const load=async()=>{try{const j=await api('/api/logs',{server:c.server,name:c.name,tail:$('#ltail').value,since:$('#lsince').value,timestamps:$('#lts').checked});text=j.output||'(no logs)';show()}catch(e){text='ERROR: '+e.message;show()}};
+  $('#lref').onclick=load;$('#ltail').onchange=load;$('#lsince').onchange=load;$('#lts').onchange=load;$('#lgrep').oninput=show;
+  $('#ldl').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));a.download=`${c.name}-${c.server}.log`;document.body.appendChild(a);a.click();a.remove()};
   $('#lauto').onchange=e=>{stopLogs();if(e.target.checked){S.logTimer=setInterval(load,3000);load()}};
   load();
 }
@@ -229,7 +234,7 @@ function exec(b,c){
 }
 // --- inspect ---
 async function inspect(b,c){b.innerHTML='<pre id="ins" class="term" style="flex:1"><span class="spin"></span></pre>';
-  try{const j=await api('/api/inspect',{server:c.server,name:c.name});
+  try{const j=await api('/api/inspect',{server:c.server,name:c.name});if(inspectInfo(b,c,j))return;
     $('#ins').innerHTML=esc(j.output).replace(/(&quot;[^&]*?&quot;)(\s*:)/g,'<span class="p">$1</span>$2').replace(/:\s(&quot;.*?&quot;)/g,': <span class="ok">$1</span>')}
   catch(e){$('#ins').textContent=e.message}}
 

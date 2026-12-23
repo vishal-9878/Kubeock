@@ -6,7 +6,7 @@ const kcLv=d=>d==null?'':d<7?'bad':d<30?'warn':'ok';
 async function openKubeconfig(){
   modal(`<div class="form kcfgm"><div class="kctop"><h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('k8s',18)}</span> Kubeconfig <span class="dim small" style="font-weight:400" id="kcsub">clusters of this computer — add, update certificates, clean up</span></h3>
       <div class="kctopb"><button class="btn ghost sm" id="kcbk">${ic('archive',14)} Backups</button><button class="btn ghost sm" id="kcre">${ic('restart',14)} Refresh</button><button class="btn primary" id="kcadd">${ic('plus',14)} Add cluster</button></div></div>
-    <div id="kcf"></div><div id="kcl"><div class="dim" style="padding:20px"><span class="spin"></span> reading kubeconfig…</div></div>
+    <div id="kcf"></div><div id="kcl"><div class="uisk"><i></i><i></i><i></i><i></i><span class="dim small"><span class="spin"></span> reading kubeconfig…</span></div></div>
     <div class="row" style="gap:8px;margin-top:12px;align-items:center"><span class="grow"></span><button class="btn ghost" id="kco">Close</button></div></div>`,'xwide');
   $('#kco').onclick=closeModal;$('#kcadd').onclick=kcAddForm;$('#kcbk').onclick=kcBackups;$('#kcre').onclick=()=>kcLoad(true);
   $('#kcl').onclick=kcClick;await kcLoad(true)}

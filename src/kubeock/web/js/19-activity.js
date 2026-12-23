@@ -10,7 +10,7 @@ async function openActivity(){
    <div class="row" style="gap:8px;align-items:center"><div class="search grow"><span>${ic('search',14)}</span><input id="actq" placeholder="Filter: server, container, command, pod…" value="${esc(AHIST.q)}" autocomplete="off"></div>
      <select id="actst" style="width:auto"><option value="">All</option><option value="ok" ${AHIST.st==='ok'?'selected':''}>Succeeded</option><option value="failed" ${AHIST.st==='failed'?'selected':''}>Failed</option></select>
      <button class="btn ghost sm" id="actre">${ic('restart',13)}</button><button class="btn ghost sm" id="actcsv" title="Save as CSV">${ic('download',13)} CSV</button><button class="btn ghost sm" id="actclr">${ic('trash',13)} Clear</button></div>
-   <div id="actl" class="actl"><div class="dim" style="padding:20px"><span class="spin"></span> loading…</div></div>
+   <div id="actl" class="actl"><div class="uisk"><i></i><i></i><i></i><i></i><span class="dim small"><span class="spin"></span> loading…</span></div></div>
    <div class="row end" style="margin-top:10px"><span class="dim small grow" id="actf"></span><button class="btn ghost" id="mno">Close</button></div></div>`,'xwide');
   $('#mno').onclick=closeModal;
   let tm;$('#actq').oninput=e=>{AHIST.q=e.target.value;clearTimeout(tm);tm=setTimeout(actLoad,250)};$('#actst').onchange=e=>{AHIST.st=e.target.value;actLoad()};$('#actre').onclick=actLoad;

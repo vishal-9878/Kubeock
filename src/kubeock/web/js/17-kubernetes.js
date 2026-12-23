@@ -256,7 +256,7 @@ function renderK8Head(){const c=kCl(),nsd=kNamespaced()&&K.kind!=='helm';
   $('#k8ns')&&($('#k8ns').onclick=e=>{e.stopPropagation();kNsPick()});
   $('#k8q')&&($('#k8q').oninput=e=>{K.q=e.target.value;renderK8Table()})}
 async function k8Load(quiet){if(!K.cid)return;const seq=++K.seq,cid=K.cid,kind=K.kind;
-  if(!quiet&&!K.data)$('#k8body').innerHTML=`<div class="mut" style="padding:40px;text-align:center"><span class="spin"></span> loading…</div>`;
+  if(!quiet&&!K.data)$('#k8body').innerHTML=`<div class="uisk"><i></i><i></i><i></i><i></i><span class="dim small"><span class="spin"></span> loading…</span></div>`;
   try{
     if(kind==='overview'){const j=await api('/api/k8s_overview',{cid,ns:K.ns});if(seq!==K.seq)return;renderK8Over(j);return}
     if(kind==='pf'){const j=await api('/api/k8s_pf',{op:'list'});if(seq!==K.seq)return;renderK8Pf(j.forwards);return}
@@ -475,7 +475,8 @@ async function k8Detail(r,kind){if(K.sel&&!await k8CloseD())return;
   K.sel.tab=K.kind==='helm'&&!kind?'values':'overview';kDHead();kTab(K.sel.tab);
   $$('#k8body tbody tr').forEach(t=>{const x=K.view[+t.dataset.i];t.classList.toggle('on',!!x&&x.name===r.name&&x.ns===r.ns)})}
 function kTabs(){const k=K.sel.kind;if(K.kind==='helm'&&k==='helm')return[['values','Values'],['history','History'],['manifest','Manifest'],['notes','Notes']];
-  const t=[['overview','Overview'],['yaml','YAML'],['events','Events']];if(k==='pods')t.splice(1,0,['logs','Logs'],['files','Files']);if(k==='nodes')t.splice(1,0,['files','Files']);if(k==='secrets'||k==='configmaps')t.splice(1,0,['data','Data']);return t}
+  const t=[['overview','Overview'],['yaml','YAML'],['events','Events']];if(k==='pods')t.splice(1,0,['logs','Logs'],['files','Files']);if(k==='nodes')t.splice(1,0,['files','Files']);if(k==='secrets'||k==='configmaps')t.splice(1,0,['data','Data']);
+  if(['deployments','statefulsets','daemonsets','jobs'].includes(k))t.splice(1,0,['wlogs','Logs']);if(k==='deployments')t.splice(1,0,['revs','History']);return t}
 function kDHead(){const s=K.sel;if(!s)return;const r=s.row||{},k=s.kind,x=r.x||{};
   const b=(op,label,icon,cls)=>`<button class="btn sm ${cls||''}" data-da="${op}">${ic(icon,13)} ${label}</button>`;
   let acts='';
@@ -513,6 +514,7 @@ async function kTab(t){const s=K.sel;if(!s)return;
   const base={cid:K.cid,kind:s.kind,namespaced:s.namespaced,ns:s.ns,name:s.name};
   const load=`<div class="mut" style="padding:30px;text-align:center"><span class="spin"></span></div>`;
   const fail=e=>{if(K.sel===s&&s.tab===t)body.innerHTML=`<div class="note bad" style="white-space:pre-wrap">${esc(e.message)}</div>`};
+  body.onclick=null;if(t==='revs')return kRevs(s,body);if(t==='wlogs')return kWLogs(s,body);
   if(t==='overview'){body.innerHTML=load;try{const j=await api('/api/k8s_describe',base);if(K.sel!==s||s.tab!==t)return;
       body.innerHTML=`<pre class="kpre">${esc(j.text).replace(/^([A-Z][\w ()/-]*:)/gm,'<span class="k">$1</span>')}</pre>`}catch(e){fail(e)}return}
   if(t==='yaml'){body.innerHTML=load;try{const j=await api('/api/k8s_yaml',base);if(K.sel!==s||s.tab!==t)return;K.yorig=j.yaml;
@@ -523,6 +525,7 @@ async function kTab(t){const s=K.sel;if(!s)return;
       else{const ta=document.createElement('textarea');ta.value=j.yaml;ta.style.cssText='width:100%;height:100%;background:#05060a;color:#d7dbea;border:0;font:12.5px/1.5 var(--mono);padding:10px';$('#kyed').appendChild(ta);K.cm=ta}
       $('#kyrel').onclick=async()=>{if(kDirty()&&!await confirmBox('Discard your YAML changes?','Discard',true))return;kTab('yaml')};
       $('#kysave').onclick=()=>busy($('#kysave'),async()=>{const y=K.cm.getValue?K.cm.getValue():K.cm.value;if(y===K.yorig){toast('No changes','info',1500);return}
+        if(!await kDiffConfirm(y,s.ns,'Save '+s.name))return;
         try{const r=await api('/api/k8s_apply',{cid:K.cid,yaml:y,mode:'replace'});toast(esc(r.output||'saved'),'ok');K.yorig=y;setTimeout(()=>{k8Load(true);if(K.sel===s&&s.tab==='yaml')kTab('yaml')},700)}
         catch(e){toast(esc(e.message),'bad',9000)}})}catch(e){fail(e)}return}
   if(t==='events'){body.innerHTML=load;try{const j=await api('/api/k8s_events',{...base,objkind:KOBJ[s.kind]||(K.cr?K.cr.kind:'')});if(K.sel!==s||s.tab!==t)return;
@@ -880,6 +883,7 @@ function k8Create(){
   $$('#mbox [data-tpl]').forEach(b=>b.onclick=()=>set(KTPL[b.dataset.tpl]));setTimeout(()=>ed.focus&&ed.focus(),50);
   $('#mno').onclick=async()=>{if(get().trim()&&!await choose2('Discard this YAML?','',[['y','Discard','danger']]))return;closeModal()};
   $('#myes').onclick=()=>busy($('#myes'),async()=>{if(!get().trim()){$('#kcerr').textContent='Nothing to apply';return}
+    if(!await kDiffConfirm(get(),kNs1(),'Apply'))return;
     try{const j=await api('/api/k8s_apply',{cid:K.cid,yaml:get(),mode:'apply',ns:kNs1()});closeModal();toast(esc(j.output||'applied').replace(/\n/g,'<br>'),'ok',6000);k8Load()}
     catch(e){if($('#kcerr'))$('#kcerr').textContent=e.message}})}
 

@@ -3,7 +3,7 @@ const DB={};
 function openDb(server){Object.assign(DB,{server,data:null,files:null,sys:false,busy:false});
   modal(`<h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('disk',18)}</span> Databases · ${esc(server)}</h3>
    <p class="small mut" style="margin:2px 0 0">MySQL / MariaDB in Docker containers or installed on the server. Export makes a <code>.sql.gz</code> backup on the server that you can download; import loads a <code>.sql</code> or <code>.sql.gz</code> file.</p>
-   <div id="dbbody" style="margin-top:10px"><div class="mut" style="padding:24px;text-align:center"><span class="spin"></span> looking for databases…</div></div>
+   <div id="dbbody" style="margin-top:10px"><div class="uisk"><i></i><i></i><i></i><i></i><span class="dim small"><span class="spin"></span> looking for databases…</span></div></div>
    <div id="dbpane"></div>
    <div class="dbsec"><div class="row" style="gap:8px"><b>${ic('folder',14)} Backup files on the server</b><span class="dim small mono" id="dbdir" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left"></span><span class="grow"></span>
      <button class="btn sm" id="dbup" title="Upload a .sql or .sql.gz file from this computer, then import it">${ic('upload',13)} Upload .sql…</button><input type="file" id="dbfile" accept=".sql,.gz" class="hidden">

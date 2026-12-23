@@ -197,3 +197,5 @@ body.colrsing,body.colrsing *{cursor:col-resize!important;user-select:none!impor
 .ksed .kh{display:flex;align-items:center;gap:6px}.ksed .kh .pill{font-size:10.5px}
 .ksval{width:100%;box-sizing:border-box;font-family:var(--mono,monospace);font-size:12.5px;padding:8px 10px;border-radius:8px;border:1px solid var(--line2);background:rgba(var(--wx),.04);color:var(--fg);resize:vertical;margin-top:6px}
 .ksmask{cursor:pointer;margin-top:6px}.ksk{flex:1;max-width:320px;font-family:var(--mono,monospace);font-size:12.5px;padding:4px 8px;border-radius:6px;border:1px solid var(--line2);background:transparent;color:var(--fg)}
+.kwlp{color:#7aa2ff}.klog mark{background:#ffb02066;color:inherit}
+.kt tr.on td{background:color-mix(in srgb,var(--a1) 10%,transparent)}

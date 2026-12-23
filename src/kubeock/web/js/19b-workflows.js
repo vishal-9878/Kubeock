@@ -5,7 +5,7 @@ async function wfRefs(){try{const [i,k]=await Promise.all([api('/api/index',{}),
   WFX.srv=(i.servers||[]).map(s=>s.name);WFX.ctr=i.containers||[];WFX.cl=(k.clusters||[]).filter(c=>!c.hidden)}catch(_){}}
 async function openWorkflows(){
   modal(`<div class="form wfm"><h3><span class="bigic" style="width:36px;height:36px;border-radius:11px">${ic('layers',18)}</span> Workflows <span class="dim small" style="font-weight:400">several steps, one click — deploy, restart, maintenance</span></h3>
-   <div id="wfl"><div class="dim" style="padding:20px"><span class="spin"></span> loading…</div></div>
+   <div id="wfl"><div class="uisk"><i></i><i></i><i></i><i></i><span class="dim small"><span class="spin"></span> loading…</span></div></div>
    <div class="row end" style="gap:8px;margin-top:12px"><button class="btn ghost" id="mno">Close</button><button class="btn primary" id="wfnew">${ic('plus',14)} New workflow</button></div></div>`,'xwide');
   $('#mno').onclick=closeModal;$('#wfnew').onclick=()=>wfEdit(null);wfList()}
 async function wfList(){let j;try{j=await api('/api/workflow',{op:'list'})}catch(e){$('#wfl')&&($('#wfl').innerHTML=`<div class="err">${esc(e.message)}</div>`);return}

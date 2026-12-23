@@ -63,7 +63,7 @@ function renderRows(quiet){
     const allp=arr.every(c=>S.picked.has(c.server+'/'+c.name));
     return `<div class="grp ${quiet?'':'anim'}" style="animation-delay:${Math.min(gi,8)*40}ms"><div class="ghead" data-g="${esc(k)}"><input type="checkbox" class="ck" data-gpick="${esc(k)}" ${allp?'checked':''} title="Select all in this group"><span class="chev ${col?'':'open'}">${ic('chev',14)}</span><span class="gico">${ic(arr[0].project?'box':'term',14)}</span>
       <b>${esc(k)}</b><span class="dim mono small" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0">${esc(arr[0].project?arr[0].workdir:'')}</span><span class="grow"></span>
-      <span class="gcount"><span style="color:var(--ok)">●</span> ${run}/${arr.length}</span></div>
+      <span class="gcount"><span style="color:var(--ok)">●</span> ${run}/${arr.length}</span>${arr.some(c=>c.files&&c.files.length)?`<button class="btn ghost sm gstk" data-stk="${esc(k)}" title="Actions for the whole stack: up, pull, restart, stop, start, down, logs">${ic('layers',13)} Stack ▾</button>`:''}</div>
       ${col?'':arr.map(row).join('')}</div>`}).join('');
 }
 function row(c){
@@ -82,6 +82,7 @@ $('#rows').addEventListener('click',e=>{
   const pk=e.target.closest('[data-pick]');if(pk){e.stopPropagation();S.picked.has(pk.dataset.pick)?S.picked.delete(pk.dataset.pick):S.picked.add(pk.dataset.pick);renderRows(true);return}
   const gp=e.target.closest('[data-gpick]');if(gp){e.stopPropagation();const arr=groupItems(gp.dataset.gpick),all=arr.every(c=>S.picked.has(c.server+'/'+c.name));
     arr.forEach(c=>all?S.picked.delete(c.server+'/'+c.name):S.picked.add(c.server+'/'+c.name));renderRows(true);return}
+  const sk=e.target.closest('[data-stk]');if(sk){e.stopPropagation();stackMenu(sk,sk.dataset.stk);return}
   const g=e.target.closest('[data-g]');if(g){S.collapsed[g.dataset.g]=!S.collapsed[g.dataset.g];renderRows();return}
   const r=e.target.closest('.crow');if(r){const c=S.containers.find(x=>x.server===r.dataset.s&&x.name===r.dataset.n);if(c)select(c)}
 });

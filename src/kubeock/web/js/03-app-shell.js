@@ -34,7 +34,7 @@ function tunBtn(){const b=$('#toptun');if(!b)return;const on=TUN.filter(t=>t.ali
   b.innerHTML=`${ic('link',15)}<span class="sb-l">Tunnels</span><em>${on}</em>`;b.classList.toggle('hidden',!TUN.length);b.classList.toggle('dead',TUN.length>on);b.onclick=()=>openTunnel(null)}
 if(!EMBED)setInterval(()=>{if(TUN.length&&!LOCKUI)tunRefresh()},15000);
 // "Disconnect everything": every SSH connection (clusters over SSH too), k8s port forwards, tunnels, and the live refresh / follow toggles here
-const OFF_TOGGLES=['#flive','#k8live','#klf','#lauto','#svfol','#plfol','#lxlive'];
+const OFF_TOGGLES=['#flive','#k8live','#klf','#kwlf','#lauto','#svfol','#plfol','#lxlive'];
 function offBtn(){const b=$('#topoff');if(!b)return;b.innerHTML=`${ic('plug',15)}<span class="sb-l">Disconnect everything</span>`;b.onclick=allOff}
 async function allOff(){const b=$('#topoff');let st;try{st=await api('/api/conns',{op:'all_status'})}catch(e){return toast(esc(e.message),'bad')}
   const live=OFF_TOGGLES.filter(x=>$(x)&&$(x).checked).length+($$('[id^="ftail-"]').length?1:0),n=st.servers.length,pl=(k,w)=>`${k} ${w}${k==1?'':'s'}`;
@@ -152,6 +152,13 @@ function openKeys(){const km=keymap(),K=k=>`<kbd>${esc(k)}</kbd>`;
 
 // ---------- what's new ----------
 const WHATSNEW=[
+  {v:'1.0.7',items:['<b>Kubernetes</b>: see the diff before saving or applying YAML · deployment <b>History</b> tab: roll back to any revision, set image, pause / resume · <b>Logs</b> of all pods of a deployment / statefulset / daemonset / job merged, with time filter',
+    '<b>Docker</b>: <b>Stack ▾</b> menu on every compose project (up, pull, restart, stop, start, down, logs of all services) · Pause / Unpause / Kill · logs with time filter, timestamps and download · Inspect as tables (env, ports, mounts, networks, labels, health)',
+    '<b>Code editor</b> (Files › Code): file tree, tabs, Ctrl+P go to file, Ctrl+Shift+F search in the folder, Ctrl+S save, Git tab with diffs',
+    '<b>⇄ This computer</b> (Files): copy files and folders between your computer and a server, two panes, drag and drop',
+    '<b>Terminal</b>: find (Ctrl+Shift+F), font size, 8 colour themes, clickable links, save output, rename tabs, new snippets, saved layouts',
+    'Port forwards: <b>SOCKS proxy (-D)</b> and <b>remote (-R)</b> besides local · <b>Ctrl+Shift+P</b> commands with actions for what is open and recent commands',
+    'Settings: <b>AI tools (MCP)</b> for Claude Code and other AI clients (read-only, off by default) · <b>Sync</b>: move your setup to another computer in one encrypted file']},
   {v:'1.0.6',items:['New <b>Dashboard</b> like the Lens catalog: every Docker / PM2 server and cluster in one table with tabs, filter, sorting, group, last opened and status','<b>Connected now</b> strip on the Dashboard: open SSH connections, port forwards and tunnels — close one with ×','<b>Disconnect everything</b> (sidebar › Operations): closes every SSH connection, port forward and tunnel and stops live refresh / log follow in one click']},
   {v:'1.0.5',items:['Kubernetes pods like Lens: an old restart no longer shows the warning triangle — a container that restarted gets a ring around its dot (hover: how many times, when, why), and a new <b>Ports</b> column','<b>Secrets</b>: show, edit, add or remove keys in the Data tab and <b>Save</b> — only the changed keys are written, and it refuses if someone else changed the secret meanwhile']},
   {v:'1.0.4',items:['<b>Connect all / Disconnect all</b> on the Docker and PM2 pages (or inside a group): open or close the SSH connection of every server with one click','A green dot shows which servers have an open connection (checked on this computer only, nothing is sent to the servers)','Select mode: Connect / Disconnect just the ticked servers']},
