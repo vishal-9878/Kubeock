@@ -86,13 +86,31 @@ function tsetDraw(p){p.innerHTML=`<div class="tsrow"><span>Font size</span><span
   <button class="tsi" data-ta="clear">${ic('x',14)} Clear the screen</button>
   <button class="tsi" data-ta="rename">${ic('edit',14)} Rename tab <kbd>double-click</kbd></button>
   <button class="tsi" data-ta="snip">${ic('play',14)} Save selection as a snippet</button>
+  <div class="tsl">Layouts <span style="text-transform:none;letter-spacing:0">(split + open servers)</span></div>
+  ${tlGet().map((l,i)=>`<div class="tsi tlrow"><span class="grow" data-tlo="${i}" title="Open: ${esc(l.tabs.map(t=>t.server+(t.container?' › '+t.container:'')).join(', '))}">${ic('term',14)} ${esc(l.name)} <span class="dim small">${l.tabs.length} · ${esc(l.split)}</span></span><span class="tx" data-tld="${i}" title="Delete">${ic('x',11)}</span></div>`).join('')}
+  <button class="tsi" data-ta="tlsave">${ic('plus',14)} Save the open terminals as a layout</button>
   <div class="dim small" style="padding:8px 4px 2px">Ctrl+= / Ctrl+− change the font size · Ctrl+click opens a link</div>`}
 function tsetOpen(btn){let p=$('#tsetp');if(p){p.remove();return}
   p=document.createElement('div');p.id='tsetp';p.className='k8nsp tsetp';document.body.appendChild(p);
   const r=btn.getBoundingClientRect();p.style.left=Math.max(8,Math.min(r.right-300,innerWidth-310))+'px';p.style.width='300px';
   tsetDraw(p);if(r.top>p.offsetHeight+16)p.style.bottom=(innerHeight-r.top+6)+'px';else{p.style.top=(r.bottom+6)+'px';p.style.maxHeight=(innerHeight-r.bottom-16)+'px';p.style.overflow='auto'}const close=()=>{p.remove();removeEventListener('pointerdown',off,true)},off=e=>{if(!p.contains(e.target)&&!btn.contains(e.target))close()};setTimeout(()=>addEventListener('pointerdown',off,true));
   p.onclick=e=>{const f=e.target.closest('[data-tf]');if(f)return termFont(+f.dataset.tf);
+    const td=e.target.closest('[data-tld]');if(td){const a=tlGet();a.splice(+td.dataset.tld,1);tlSet(a);return tsetDraw(p)}
+    const to=e.target.closest('[data-tlo]');if(to){close();return tlOpen(tlGet()[+to.dataset.tlo])}
     const th=e.target.closest('[data-tt]');if(th){T.theme=th.dataset.tt;lsSet('kubeock.ttheme',T.theme);return termApply()}
     const a=e.target.closest('[data-ta]');if(!a)return;close();const t=curTab();
-    ({find:termFind,save:termSave,clear:()=>{if(t){t.term.clear();t.term.focus()}},rename:()=>t&&termRename(t.id),snip:snipNew})[a.dataset.ta]()}}
+    ({find:termFind,save:termSave,clear:()=>{if(t){t.term.clear();t.term.focus()}},rename:()=>t&&termRename(t.id),snip:snipNew,tlsave:tlSave})[a.dataset.ta]()}}
 termBg();$('#tset').onclick=e=>tsetOpen(e.currentTarget);$('#tfind').onclick=termFind;
+
+// ---- terminal layouts: the split and which servers are open, reopened in one click (kept in this browser) ----
+function tlGet(){try{return JSON.parse(localStorage.getItem('kubeock.tlayouts'))||[]}catch(_){return []}}
+function tlSet(a){lsSet('kubeock.tlayouts',JSON.stringify(a.slice(0,30)))}
+function tlSave(){const order=T.split>1?T.panes.filter(x=>x!=null):T.tabs.map(t=>t.id);
+  const tabs=[...order,...T.tabs.map(t=>t.id).filter(x=>!order.includes(x))].map(id=>T.tabs.find(t=>t.id===id)).filter(t=>t&&!t.db&&!t.k8s&&!t.container).map(t=>({server:t.server,container:t.container||'',title:t.title||''}));
+  if(!tabs.length)return toast('Open a server terminal first (container, database and Kubernetes shells are not saved)','info');
+  modal(`<h3>${ic('term',18)} Save layout</h3><input id="tln" placeholder="e.g. prod web servers" maxlength="40"><p class="small dim">${tabs.length} terminal${tabs.length>1?'s':''}: ${esc(tabs.map(t=>t.server+(t.container?' › '+t.container:'')).join(', '))} · split ${esc(T.layout)}</p>
+    <div class="row end"><button class="btn ghost" id="tlno">Cancel</button><button class="btn primary" id="tlok">Save</button></div>`);
+  const i=$('#tln');i.focus();const ok=()=>{const n=i.value.trim()||tabs.map(t=>t.server).join(' + ');tlSet([{name:n,split:T.layout,tabs},...tlGet().filter(x=>x.name!==n)]);closeModal();toast(`Layout <b>${esc(n)}</b> saved — open it from the Aa menu`,'ok')};
+  $('#tlok').onclick=ok;$('#tlno').onclick=closeModal;i.onkeydown=e=>{if(e.key==='Enter')ok();if(e.key==='Escape')closeModal()}}
+async function tlOpen(l){if(!l)return;setSplit(l.split||'1');
+  for(const t of l.tabs){await openTerm(t.server,t.container?{container:t.container}:{});const c=curTab();if(c&&t.title){c.title=t.title;renderTermTabs();layoutTerms(false)}}}

@@ -22,13 +22,14 @@ MUT = {
     "pm2_action": "PM2", "pm2_save": "PM2 save", "cleanup": "Disk cleanup", "cleanup_fleet": "Disk cleanup (many servers)", "bigfiles": "Big files", "alerts": "Alert settings", "monitors": "Monitors", "metrics": "Metrics settings", "backups": "Backups", "kubeconfig": "Kubeconfig", "multirun": "Run command", "cmds": "Saved commands",
     "fwrite": "Edit file", "chmod": "Change permissions", "fop": "Files", "tunnel": "Port forward", "settings": "Settings", "tag": "Server label",
     "protect": "Protection", "xfer": "Copy between servers", "svc_action": "System service", "db_query": "SQL query",
-    "db_restore": "Restore database", "db_import": "Import database", "db_rmfile": "Delete backup file", "keep": "Keep connected", "disconnect": "Disconnect / reconnect", "conns": "Connect / disconnect several servers",
+    "db_restore": "Restore database", "db_import": "Import database", "db_rmfile": "Delete backup file", "keep": "Keep connected", "disconnect": "Disconnect / reconnect", "conns": "Connect / disconnect several servers", "mcp": "AI tools (MCP) on / off", "sync": "Export / import setup", "lxfer": "Copy between this computer and a server",
     "k8s_cfg": "Kubernetes clusters", "k8s_apply": "Kubernetes apply", "k8s_action": "Kubernetes", "k8s_helm": "Helm",
     "k8s_pf": "Kubernetes port forward", "k8s_fs": "Pod / node files", "k8s_secret": "Kubernetes secret",
     "workflow": "Workflow", "vault": "Vault", "sshkeys": "SSH keys", "deploy": "Deployment",
 }
 READ_OPS = {"list", "ls", "get", "history", "manifest", "notes", "values", "ports", "read", "status", "close", "preview",
-            "check", "show", "unlock", "lock", "scan", "find", "notify", "summary", "now", "detect", "files", "ping", "expiring", "oldlogs", "grep", "tail", ""}
+            "check", "show", "unlock", "lock", "scan", "find", "notify", "summary", "now", "detect", "files", "ping", "expiring", "oldlogs", "grep", "tail",
+            "all_status", "inspect", "diff", ""}
 SAFE = ("server", "servers", "name", "host", "names", "action", "op", "kind", "cid", "ns", "user", "id", "path", "dest", "src",
         "target", "image", "replicas", "project", "file", "db", "dbn", "cmd", "sql", "group", "tag", "on", "force", "to",
         "from", "arg", "container", "release", "chart", "workflow", "step", "key", "port", "lport", "paths", "ctx", "new", "mode", "before")

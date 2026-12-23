@@ -808,3 +808,38 @@ def _c_fop(d):
     if m or "@@OK" not in o:
         raise RemoteError((m[1] if m else o.strip()[-300:]) or f"{op} failed")
     return {"done": desc}
+
+
+# ---- git in the code editor (read-only: branch, changed files, diff of one file) ----
+def r_fgit(d):
+    s, p = d["server"], _clean_path(d.get("path"))
+    P = _rpath(p)
+    pre = (f'P={P}; command -v git >/dev/null || {{ echo @@NOGIT; exit 0; }}; cd "$P" 2>/dev/null || {{ echo @@NODIR; exit 0; }}; '
+           'R=$(git rev-parse --show-toplevel 2>/dev/null) || { echo @@NOREPO; exit 0; }; echo "@@ROOT $R"; ')
+    if d.get("op") == "diff":
+        f = str(d.get("file") or "")
+        if not f or "\0" in f or "\n" in f:
+            raise RemoteError("which file?")
+        script = pre + f'cd "$R" && {{ git diff HEAD --no-color -- {q(f)} 2>/dev/null; git ls-files --others --exclude-standard -- {q(f)} | head -1 | grep -q . && git diff --no-color --no-index /dev/null {q(f)}; }} | head -c 2000000'
+    else:
+        script = pre + 'cd "$R" && echo "@@BRANCH $(git rev-parse --abbrev-ref HEAD 2>/dev/null)" && git status --porcelain=v1 -uall 2>/dev/null | head -2000'
+    rc, out, err = srun(s, script, timeout=60, lazy=True)
+    o = out.decode("utf-8", "replace")
+    for k, msg in (("@@NOGIT", "git is not installed on the server"), ("@@NODIR", f"{p}: no such folder"), ("@@NOREPO", "")):
+        if o.startswith(k) or ("\n" + k) in o:
+            if k == "@@NOREPO":
+                return {"repo": False}
+            raise RemoteError(msg)
+    root = next((l[7:] for l in o.splitlines() if l.startswith("@@ROOT ")), p)
+    if d.get("op") == "diff":
+        return {"repo": True, "root": root, "diff": "\n".join(l for l in o.splitlines() if not l.startswith("@@ROOT "))}
+    branch, files = "", []
+    for l in o.splitlines():
+        if l.startswith("@@BRANCH "):
+            branch = l[9:]
+        elif len(l) > 3 and not l.startswith("@@"):
+            st, name = l[:2], l[3:]
+            if " -> " in name:
+                name = name.split(" -> ", 1)[1]
+            files.append({"st": st.strip() or st, "path": name.strip('"')})
+    return {"repo": True, "root": root, "branch": branch, "files": files}

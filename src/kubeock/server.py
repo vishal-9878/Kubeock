@@ -159,6 +159,17 @@ class H(BaseHTTPRequestHandler):
         self._send(404, "not found", "text/plain")
 
     def do_POST(self):
+        if self.path == "/mcp" and self._host_ok() and not self.headers.get("Origin"):   # `kubeock mcp` (own token, read-only tools)
+            if not MCP.check_token(self.headers.get("X-Kubeock-MCP")):
+                return self._send(403, "forbidden", "text/plain")
+            if access.LOCKED:
+                return self._send(200, json.dumps({"ok": False, "error": "Kubeock is locked - unlock it with your PIN"}), "application/json")
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                res = {"ok": True, **MCP.call(json.loads(self.rfile.read(n) or b"{}"))}
+            except Exception as e:
+                res = {"ok": False, "error": str(e)}
+            return self._send(200, json.dumps(res, default=str), "application/json")
         if not self._host_ok() or self.headers.get("X-Kubeock") != TOKEN:
             return self._send(403, "forbidden", "text/plain")
         u = urlparse(self.path)
@@ -252,6 +263,14 @@ from kubeock import workflows as WF        # saved multi-step runs
 ROUTES.update(WF.ROUTES)
 from kubeock import vault as VAULT        # encrypted secrets + SSH keys
 ROUTES.update(VAULT.ROUTES)
+from kubeock import mcpsrv as MCP         # read-only tools for AI clients (off until turned on)
+ROUTES.update(MCP.ROUTES)
+from kubeock import sync as SYNC          # encrypted export / import of the setup to another computer
+ROUTES.update(SYNC.ROUTES)
+from kubeock import localfs as LFS        # two-pane copy: this computer <-> a server
+ROUTES.update(LFS.ROUTES)
+from kubeock.files import r_fgit
+ROUTES["/api/fgit"] = r_fgit
 from kubeock import logsx as LOGSX        # logs explorer (read-only search across servers / a cluster)
 ROUTES.update(LOGSX.ROUTES)
 from kubeock import k8sdiag as K8DIAG     # pod troubleshooter (read-only)
@@ -392,6 +411,7 @@ def main():
     MON.start()                    # uptime monitors
     METRICS.start()                # metrics history sampler
     BACKUPS.start_scheduler()      # scheduled backups
+    MCP.startup()                  # AI tools (MCP): keep the port in CONF/mcp.json current
     if not IS_WIN:
         threading.Thread(target=_keeper, daemon=True).start()
 

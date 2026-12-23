@@ -10,6 +10,9 @@ def main():
     if len(sys.argv) > 1 and sys.argv[1] in ("-V", "--version"):
         print("kubeock", __version__)
         return
+    if len(sys.argv) > 1 and sys.argv[1] == "mcp":       # stdio MCP server for AI clients (Claude Code...)
+        from kubeock.mcpsrv import main as mcp_main
+        return mcp_main()
     if len(sys.argv) > 1 and sys.argv[1] in ("web", "gui", "ui"):
         from kubeock.ui import main as ui_main
         sys.argv = [sys.argv[0]]

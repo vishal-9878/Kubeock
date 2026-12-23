@@ -68,6 +68,8 @@ async function openSettings(){
       <div ${OD?'style="display:none"':''}><div class="srow" style="margin-top:12px"><span>Always connected</span><span class="dim small grow">these keep one SSH connection open all the time</span>
         <a class="small" id="st_kall" style="cursor:pointer;color:var(--at)">All</a><a class="small" id="st_knone" style="cursor:pointer;color:var(--at)">None</a></div>
       <div class="kplist" id="st_keep">${names.map(n=>`<label><input type="checkbox" data-kp="${esc(n)}" ${keep.has(n)?'checked':''}> <b>${esc(n)}</b>${tagChip(fleetTag(n))}</label>`).join('')||'<div class="dim small" style="padding:10px">No servers yet</div>'}</div></div></div>
+    <div class="sset"><h4>${ic('bolt',15)} AI tools (MCP)</h4><div id="st_mcp"></div></div>
+    <div class="sset"><h4>${ic('send',15)} Sync to another computer</h4><div id="st_sync"></div></div>
     <div class="sset"><h4>${ic('lock',15)} App lock</h4><div id="st_lock"></div></div>
     <div class="sset"><h4>${ic('info',15)} About</h4>
       <div class="about"><img src="/logo.svg" alt=""><div><div class="about-n">Kube<b class="wmk">ock</b> <span class="about-v">v${esc(j.version||'')}</span></div>
@@ -84,7 +86,7 @@ async function openSettings(){
   $$('#st_acc [data-acc]').forEach(b=>b.onclick=()=>{$$('#st_acc [data-acc]').forEach(x=>x.classList.toggle('on',x===b));applyLook(null,b.dataset.acc);save({accent:b.dataset.acc})});
   $$('#st_fx [data-v]').forEach(b=>b.onclick=()=>{$$('#st_fx [data-v]').forEach(x=>x.classList.toggle('on',x===b));if(!window.FX)return;
     if(b.dataset.v==='off')FX.set(false);else{FX.setMode(b.dataset.v);if(!FX.on)FX.set(true)}});
-  lockSettings();
+  lockSettings();mcpSettings();if(typeof syncSettings==='function')syncSettings();
   $('#st_new').onclick=()=>{closeModal();openWhatsNew(WHATSNEW.slice(0,6),true)};$('#st_keys').onclick=()=>{closeModal();openKeys()};
   $('#st_wg').onchange=e=>{try{localStorage.setItem('kubeock.widgets',e.target.checked?'1':'0')}catch(_){}if(S.view==='home')renderHome(true)};
   $('#st_od').onchange=async e=>{await save({ondemand:e.target.checked});toast(e.target.checked?'Kubeock now connects only to what you open — reloading…':'Status checks and monitoring are back on — reloading…','ok');setTimeout(()=>location.reload(),900)};
@@ -157,3 +159,42 @@ function xferWatch(job,src,dst){XF.job=job;
       else if(j.state==='error')toast(`Copy failed: ${esc(j.error)}`,'bad',9000)}};
   clearInterval(XF.timer);XF.timer=setInterval(tick,1000);tick()}
 
+
+// AI tools (MCP): Claude Code, Claude Desktop, Cursor... can use Kubeock's read-only tools while the app runs
+async function mcpSettings(){const el=$('#st_mcp');if(!el)return;let j;try{j=await api('/api/mcp',{op:'status'})}catch(e){el.innerHTML=`<div class="err small">${esc(e.message)}</div>`;return}
+  const cfg=JSON.stringify(j.json,null,2);
+  el.innerHTML=`<div class="srow" style="margin-top:0"><span>Let AI clients use Kubeock</span><label class="toggle"><input type="checkbox" id="st_mcpon" ${j.enabled?'checked':''}><span></span>read-only: ${j.tools.length} tools (servers, containers, PM2, clusters, problems, logs, activity) — nothing can be changed</label></div>
+    ${j.enabled?`<div class="small mut" style="margin:8px 0 4px">Claude Code — run once in a terminal:</div>
+      <div class="mcpcmd"><code>${esc(j.claude_code)}</code><button class="btn ghost sm" data-cpy="${esc(j.claude_code)}">${ic('copy',12)}</button></div>
+      <div class="small mut" style="margin:10px 0 4px">Claude Desktop / Cursor / other clients — add to their MCP config:</div>
+      <div class="mcpcmd"><pre>${esc(cfg)}</pre><button class="btn ghost sm" data-cpy="${esc(cfg)}">${ic('copy',12)}</button></div>
+      <div class="dim small" style="margin-top:6px">Works while Kubeock is open (and unlocked). The data is what Kubeock has seen: with “Connect only to what I open” that is the servers and clusters you opened. Turn it off to cut every client off at once.</div>`
+      :'<div class="dim small" style="margin-top:4px">Off: no AI client can reach Kubeock.</div>'}`;
+  $('#st_mcpon').onchange=async e=>{try{await api('/api/mcp',{op:e.target.checked?'enable':'disable'});toast(e.target.checked?'AI tools (MCP) on':'AI tools (MCP) off — clients are cut off','ok')}catch(er){toast(esc(er.message),'bad')}mcpSettings()};
+  el.onclick=async e=>{const b=e.target.closest('[data-cpy]');if(b){const ok=await clipWrite(b.dataset.cpy);toast(ok?'Copied':'Could not copy',ok?'ok':'bad',1200)}}}
+
+// sync: one encrypted file with the whole setup, to carry to another computer
+async function syncSettings(){const el=$('#st_sync');if(!el)return;
+  el.innerHTML=`<div class="dim small" style="margin:0 0 8px">One file, encrypted with a password you choose: servers, groups, tags, snippets, workflows, settings, cluster settings and the vault (still locked by its own master password). Not included: the app lock PIN, AI / alert keys, history. No cloud — copy the file any way you like.</div>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><input type="password" id="sy_pw" placeholder="Password for the file (8+ characters)" autocomplete="new-password" style="flex:1;min-width:220px">
+      <button class="btn sm primary" id="sy_exp">${ic('download',13)} Export</button><button class="btn sm" id="sy_imp">${ic('upload',13)} Import a file…</button><input type="file" id="sy_file" accept=".kbsync,application/json" class="hidden"></div>
+    <div id="sy_out" style="margin-top:8px"></div>`;
+  const pw=()=>$('#sy_pw').value,out=$('#sy_out');
+  $('#sy_exp').onclick=async e=>{if(pw().length<8){$('#sy_pw').focus();return toast('Type a password of at least 8 characters first','bad')}
+    await busy(e.currentTarget,async()=>{try{const j=await api('/api/sync',{op:'export',password:pw()});
+      const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([j.data],{type:'application/json'}));a.download=j.name;document.body.appendChild(a);a.click();a.remove();
+      out.innerHTML=`<div class="note good">${ic('check',14)} Exported ${j.count} parts to <b>${esc(j.name)}</b> (your Downloads). Keep the password — the file cannot be opened without it.</div>`}
+    catch(er){toast(esc(er.message),'bad')}})};
+  $('#sy_imp').onclick=()=>{if(pw().length<8){$('#sy_pw').focus();return toast('Type the password of the file first','bad')}$('#sy_file').click()};
+  $('#sy_file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const data=await f.text();
+    let j;try{j=await api('/api/sync',{op:'inspect',data,password:pw()})}catch(er){out.innerHTML=`<div class="note bad">${esc(er.message)}</div>`;return}
+    out.innerHTML=`<div class="note"><b>${esc(f.name)}</b> — from ${esc(j.from||'?')}, Kubeock ${esc(j.version||'?')}, ${j.made?new Date(j.made*1000).toLocaleString():''}
+      <div class="sylist">${j.files.map(x=>`<label><input type="checkbox" data-sy="${esc(x.name)}" checked> ${esc(x.label)} <span class="dim small">${esc(x.info)}${x.here?' · replaces the one here':''}</span></label>`).join('')}</div>
+      <div class="dim small">The files here are moved to a backup folder first. Restart Kubeock after importing.</div>
+      <div class="row end" style="margin-top:6px"><button class="btn ghost sm" id="sy_no">Cancel</button><button class="btn sm primary" id="sy_go">${ic('upload',13)} Import selected</button></div></div>`;
+    $('#sy_no').onclick=()=>{out.innerHTML=''};
+    $('#sy_go').onclick=async ev=>{const files=$$('#sy_out [data-sy]').filter(c=>c.checked).map(c=>c.dataset.sy);if(!files.length)return toast('Pick at least one part','bad');
+      if(!await confirmBox(`Replace <b>${files.length}</b> part${files.length>1?'s':''} of this computer's setup with the ones from the file?<br><span class="small">The current files are kept in a backup folder.</span>`,'Import',true))return;
+      await busy(ev.currentTarget,async()=>{try{const r=await api('/api/sync',{op:'import',data,password:pw(),files});
+        out.innerHTML=`<div class="note good">${ic('check',14)} Imported ${r.imported.length} part${r.imported.length>1?'s':''}. Old files: <code>${esc(r.backup)}</code><br><b>Restart Kubeock</b> to use everything.</div>`}
+      catch(er){toast(esc(er.message),'bad')}})}}}

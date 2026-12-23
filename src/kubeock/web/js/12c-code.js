@@ -17,7 +17,7 @@ async function openCode(server,root){
       <button class="btn ghost sm" id="cesr" title="Search text in every file of the folder">${ic('search',13)} Search <kbd>Ctrl ⇧ F</kbd></button>
       <button class="btn ghost sm" id="ceterm" title="Terminal on this server">${ic('term',13)} Terminal</button>
       <button class="btn ghost sm" id="cex" title="Close the editor">${ic('x',14)}</button></div>
-    <div class="cebody"><div class="ceside"><div class="cesb"><button data-cs="files" class="on">Explorer</button><button data-cs="search">Search</button></div><div id="cepane"></div></div>
+    <div class="cebody"><div class="ceside"><div class="cesb"><button data-cs="files" class="on">Explorer</button><button data-cs="search">Search</button><button data-cs="git">Git</button></div><div id="cepane"></div></div>
       <div class="cemain"><div id="cetabs" class="cetabs"></div><div id="ceed" class="ceed"></div>
         <div class="cestat"><span id="cest1" class="grow"></span><label class="small" title="Keep a copy of the old file next to it (name.bak.date) when saving"><input type="checkbox" id="cebak" ${CE.bak?'checked':''}> backup on save</label><span id="cest2" class="dim small"></span></div></div></div>`;
   v.classList.remove('hidden');
@@ -31,7 +31,23 @@ async function openCode(server,root){
 async function ceLs(p){if(CE.dirs[p])return CE.dirs[p];const j=await api('/api/ls',{server:CE.server,path:p});
   if(j.kind!=='dir')throw new Error(p+' is not a folder');CE.dirs[p]=j.items;return j.items}
 function ceSide(s){CE.side=s;$$('.cesb [data-cs]').forEach(b=>b.classList.toggle('on',b.dataset.cs===s));
-  if(s==='files')ceTree();else ceSearchPane()}
+  if(s==='files')ceTree();else if(s==='git')ceGit();else ceSearchPane()}
+// ---- git: branch, changed files, diff (read-only) ----
+async function ceGit(){const el=$('#cepane');if(!el)return;el.innerHTML='<div class="dim small" style="padding:10px"><span class="spin"></span> git status…</div>';
+  let j;try{j=await api('/api/fgit',{server:CE.server,path:CE.root})}catch(e){el.innerHTML=`<div class="err small" style="padding:10px">${esc(e.message)}</div>`;return}
+  if(CE.side!=='git')return;
+  if(!j.repo){el.innerHTML='<div class="dim small" style="padding:10px">This folder is not inside a git repository.</div>';return}
+  const lab={M:'modified',A:'added',D:'deleted',R:'renamed','??':'new',U:'conflict'};
+  el.innerHTML=`<div class="cegit"><div class="row" style="gap:6px;padding:8px"><b>${ic('layers',13)} ${esc(j.branch||'?')}</b><span class="dim small grow">${j.files.length} changed</span><button class="btn ghost sm" id="cegr" title="Refresh">${ic('restart',12)}</button></div>
+    ${j.files.map(f=>{const k=f.st.trim()[0]==='?'?'??':f.st.trim()[0];return `<div class="cegf" data-gf="${esc(f.path)}" title="${esc(f.path)} — ${lab[k]||f.st}"><span class="cegs g${esc(k==='??'?'N':k)}">${esc(k==='??'?'U':k)}</span><span class="cen">${esc(f.path.split('/').pop())}</span><span class="dim small mono cegd">${esc(f.path.replace(/\/?[^\/]*$/,''))}</span></div>`}).join('')||'<div class="dim small" style="padding:4px 10px">No changes</div>'}
+    <div class="dim small" style="padding:8px 10px">Read-only: commit and push from the terminal.</div></div>`;
+  $('#cegr').onclick=ceGit;
+  el.onclick=async e=>{const r=e.target.closest('[data-gf]');if(!r)return;const f=r.dataset.gf;
+    let d;try{d=await api('/api/fgit',{server:CE.server,path:CE.root,op:'diff',file:f})}catch(er){return toast(esc(er.message),'bad')}
+    const full=d.root.replace(/\/$/,'')+'/'+f;
+    dlg2(`<h3>${ic('layers',18)} ${esc(f)} <span class="dim small">diff against the last commit</span></h3><pre class="term chrome diff" style="max-height:62vh;overflow:auto">${d.diff?diffHtml(d.diff):'<span class="dim">No text changes (binary or only the mode changed)</span>'}</pre>
+      <div class="row end" style="margin-top:8px"><button class="btn ghost" id="d2no">Close</button><button class="btn primary" id="cegopen">${ic('edit',13)} Open file</button></div>`);
+    $('#d2no').onclick=closeDlg2;$('#cegopen').onclick=()=>{closeDlg2();ceOpen(full)}}}
 async function ceTree(){const el=$('#cepane');if(!el||CE.side!=='files')return;
   if(!CE.dirs[CE.root]){el.innerHTML='<div class="dim small" style="padding:10px"><span class="spin"></span> loading…</div>';
     try{await ceLs(CE.root)}catch(e){el.innerHTML=`<div class="err small" style="padding:10px">${esc(e.message)}</div>`;return}}
